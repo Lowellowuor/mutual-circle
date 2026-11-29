@@ -7,6 +7,7 @@ Neon notes:
   - Pooled hostname (-pooler) is PgBouncer; statement_cache_size=0 avoids
     "prepared statement already exists" errors.
 """
+import os
 import logging
 from typing import Optional
 from urllib.parse import urlparse
@@ -39,7 +40,7 @@ async def get_pool() -> asyncpg.Pool:
         settings.database_url_main,
         min_size=1,
         max_size=5,
-        command_timeout=10,
+        command_timeout=int(os.getenv("DB_COMMAND_TIMEOUT", "10")),
         ssl=ssl_mode,
         statement_cache_size=0,
     )
