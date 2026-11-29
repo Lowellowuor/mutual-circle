@@ -54,3 +54,6 @@ _*.log
 
 # Tier 2 photo evidence - runtime user-uploaded files
 backend/uploads/
+
+.vercel
+.env*
