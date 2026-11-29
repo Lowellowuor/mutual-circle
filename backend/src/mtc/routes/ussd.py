@@ -9,6 +9,7 @@ from mtc.tokens.hmac import issue_token
 from mtc.requests_.swap import create_swap
 from mtc.requests_.pool import create_pool
 from mtc.vouchers.verify_pin import verify_and_redeem_pin
+from mtc.money import kes_to_pence
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ussd", tags=["ussd"])
@@ -119,7 +120,7 @@ async def ussd_inbound(
             categories = {"1": "utility", "2": "school_fee", "3": "hospital_invoice"}
             cat = categories.get(parts[1])
             try:
-                amount_pence = int(float(parts[2]) * 100)
+                amount_pence = kes_to_pence(parts[2])
                 hashed_obj = parts[3]
                 await create_pool(conn, token_hash=token, category=cat, hashed_object_id=hashed_obj, amount_pence=amount_pence)
                 return "END Request submitted! We will notify you via SMS."

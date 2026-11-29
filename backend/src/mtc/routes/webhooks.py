@@ -1,5 +1,6 @@
 """Third-party webhooks — Chui lockers, etc."""
 import logging
+import hmac
 
 import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -19,9 +20,18 @@ class ChuiWebhookBody(BaseModel):
 
 
 def verify_chui_secret(x_webhook_secret: str = Header(...)):
-    """Verify the secret provided by Chui to prevent spoofing."""
-    expected = settings.partner_hmac_key or "dev-chui-secret"
-    if x_webhook_secret != expected:
+    """Verify the secret provided by Chui to prevent spoofing.
+
+    Constant-time compare. In production the secret MUST be configured
+    (enforced at startup by _validate_secrets); in development we fall
+    back to a documented dev value so tests aren't blocked.
+    """
+    expected = settings.partner_hmac_key
+    if not expected:
+        if settings.environment == "production":
+            raise HTTPException(500, "Webhook secret not configured")
+        expected = "dev-chui-secret"
+    if not hmac.compare_digest(x_webhook_secret, expected):
         logger.warning("Chui webhook rejected: invalid secret")
         raise HTTPException(401, "Invalid webhook secret")
     return x_webhook_secret

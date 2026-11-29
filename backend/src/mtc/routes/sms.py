@@ -9,6 +9,7 @@ from mtc.crypto import encrypt_phone, hash_phone
 from mtc.tokens.hmac import issue_token
 from mtc.requests_.swap import create_swap
 from mtc.requests_.pool import create_pool
+from mtc.money import kes_to_pence
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sms", tags=["sms"])
@@ -187,12 +188,9 @@ async def sms_inbound(
 
     elif step == "POOL_AMOUNT":
         try:
-            amount = float(msg)
-            if amount <= 0:
-                raise ValueError
+            ctx["amount_pence"] = kes_to_pence(msg)
         except ValueError:
             return {"reply": "Invalid amount. Reply with a number."}
-        ctx["amount_pence"] = int(amount * 100)
         await save_state("POOL_ACC", ctx)
         return {"reply": "Enter the account/meter/invoice number:"}
 

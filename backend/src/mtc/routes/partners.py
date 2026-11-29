@@ -11,10 +11,11 @@ import io
 
 import asyncpg
 import logging
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from mtc.db.main import get_conn
+from mtc.auth.partner_signing import verify_partner_key
 
 logger = logging.getLogger(__name__)
 
@@ -26,9 +27,18 @@ async def require_partner(
     x_partner_key: str = Header(..., alias="X-Partner-Key"),
     conn: asyncpg.Connection = Depends(get_conn),
 ) -> dict:
+    """Verify the signed X-Partner-Key and return the partner row.
+
+    Mirrors partner.py::require_partner_signed. Signed form is
+    <raw-key>.<hex-sig>. Unsigned keys are accepted only in
+    non-production when PARTNER_HMAC_KEY is unset.
+    """
+    raw_key = verify_partner_key(x_partner_key)
+    if raw_key is None:
+        raise HTTPException(401, "Invalid partner key signature")
     row = await conn.fetchrow(
         "SELECT * FROM partners WHERE api_key = $1 AND active = TRUE",
-        x_partner_key,
+        raw_key,
     )
     if row is None:
         raise HTTPException(401, "Invalid partner key")
