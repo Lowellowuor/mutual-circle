@@ -16,12 +16,12 @@ from mtc.ledger.verify import verify_chain
 async def clean_conn():
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute("TRUNCATE ledger_entries")
+        await conn.execute("TRUNCATE ledger_postings, ledger_entries")
         try:
             yield conn
         finally:
             try:
-                await conn.execute("TRUNCATE ledger_entries")
+                await conn.execute("TRUNCATE ledger_postings, ledger_entries")
             except Exception:
                 pass
 

@@ -93,3 +93,62 @@ async def test_role_enforcement(client, clean_db):
 
     assert (await client.get("/fulfilment/queue", headers=headers)).status_code == 403
     assert (await client.get("/audit/ocr-queue", headers=headers)).status_code == 200
+
+# --- Partner auth regression tests (Phase 0.2) ---
+
+import uuid
+
+
+async def _seed_test_partner(conn, api_key):
+    pid = str(uuid.uuid4())
+    await conn.execute(
+        "INSERT INTO partners (id, name, type, api_key, active) "
+        "VALUES ($1, 'Test Partner', 'retail', $2, TRUE)",
+        pid, api_key,
+    )
+    return pid
+
+
+async def _delete_test_partner(conn, pid):
+    await conn.execute("DELETE FROM partners WHERE id = $1", pid)
+
+
+async def test_partners_route_rejects_unsigned_key(client, clean_db):
+    """Regression: /partners/* used to accept raw keys with no HMAC."""
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        pid = await _seed_test_partner(conn, "raw-key-unsigned")
+    try:
+        r = await client.get(
+            "/partners/me", headers={"X-Partner-Key": "raw-key-unsigned"}
+        )
+        assert r.status_code == 401, r.text
+        from mtc.auth.partner_signing import sign_partner_key
+        signed = sign_partner_key("raw-key-unsigned")
+        r = await client.get(
+            "/partners/me", headers={"X-Partner-Key": signed}
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["id"] == pid
+    finally:
+        async with pool.acquire() as conn:
+            await _delete_test_partner(conn, pid)
+
+
+async def test_partner_statement_csv_returns_200(client, clean_db):
+    """Regression: partner_statement used Response without importing it."""
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        pid = await _seed_test_partner(conn, "csv-test-key")
+    try:
+        from mtc.auth.partner_signing import sign_partner_key
+        signed = sign_partner_key("csv-test-key")
+        r = await client.get(
+            "/partners/me/statement.csv",
+            headers={"X-Partner-Key": signed},
+        )
+        assert r.status_code == 200, r.text
+        assert r.headers["content-type"].startswith("text/csv")
+    finally:
+        async with pool.acquire() as conn:
+            await _delete_test_partner(conn, pid)

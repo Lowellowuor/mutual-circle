@@ -36,6 +36,7 @@ from urllib.parse import urlencode
 import asyncpg
 
 from mtc.config import settings
+from mtc.ledger.post import post_transaction
 from mtc.paystack.client import (
     PaystackError,
     initialize_transaction,
@@ -127,6 +128,23 @@ async def mark_paid(conn: asyncpg.Connection, payment: Any, tx: dict[str, Any]) 
             f"UPDATE {table} SET {col} = 'paid' WHERE id = $1 AND {col} <> 'paid'",
             row["target_id"],
         )
+
+        # Phase 2.4/2.5: money-in posts to the double-entry journal.
+        # Pledges use a distinct category so reconcile can split them
+        # without joining back to the pledges table on every read.
+        if table in ("donor_contributions", "pledges"):
+            category = "donation" if table == "donor_contributions" else "pledge"
+            await post_transaction(
+                conn,
+                object_hash=f"{category}-{row['target_id']}",
+                category=category,
+                amount_pence=payment["amount_pence"],
+                settled_by_hash=payment["donor_hash"],
+                postings=[
+                    ("CASH", payment["amount_pence"]),
+                    ("DONATIONS_IN", -payment["amount_pence"]),
+                ],
+            )
 
     if result == "UPDATE 0":
         # Money moved twice for one target (e.g. a stale checkout was
