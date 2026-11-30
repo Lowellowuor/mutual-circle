@@ -160,3 +160,72 @@ async def test_duplicate_object_rejected(clean_ledger):
                 amount_pence=500, settled_by_hash="s1",
                 postings=[("CASH", 500), ("DONATIONS_IN", -500)],
             )
+
+# --- Dispatch integration tests (Phase 1b-2a) ---
+
+async def test_dispatch_posts_to_ledger(clean_ledger):
+    """Dispatch a pool request - assert reconcile shows the fulfilment."""
+    import json
+    import uuid
+
+    from mtc.admin.dispatch import dispatch_pool_request
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        # Seed a request in 'verified' state ready for dispatch
+        rid = str(uuid.uuid4())
+        await conn.execute(
+            """INSERT INTO requests
+               (id, token_hash, type, category, amount_pence, tier,
+                hashed_object_id, status)
+               VALUES ($1, 'tok-dispatch-1', 'pool', 'utility', 80000,
+                       2, 'obj-dispatch-1', 'verified')""",
+            rid,
+        )
+        try:
+            await dispatch_pool_request(conn, request_id=rid, staff_id="staff-1")
+            result = await reconcile(conn)
+            assert result["reconciled"] is True
+            assert result["fulfilments_out_pence"] == 80000
+            assert result["cash_pence"] == -80000
+            assert result["cash_delta_pence"] == 0
+        finally:
+            await conn.execute(
+                "DELETE FROM requests WHERE id = $1", rid
+            )
+
+
+async def test_dispatch_duplicate_object_still_rejected(clean_ledger):
+    """After switching to post_transaction, duplicate detection still works."""
+    import uuid
+
+    from mtc.admin.dispatch import DispatchConflict, dispatch_pool_request
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        # First dispatch succeeds
+        rid1 = str(uuid.uuid4())
+        await conn.execute(
+            """INSERT INTO requests
+               (id, token_hash, type, category, amount_pence, tier,
+                hashed_object_id, status)
+               VALUES ($1, 'tok-dup-1', 'pool', 'utility', 50000, 2,
+                       'obj-dup-1', 'verified')""",
+            rid1,
+        )
+        rid2 = str(uuid.uuid4())
+        await conn.execute(
+            """INSERT INTO requests
+               (id, token_hash, type, category, amount_pence, tier,
+                hashed_object_id, status)
+               VALUES ($1, 'tok-dup-2', 'pool', 'utility', 50000, 2,
+                       'obj-dup-1', 'verified')""",
+            rid2,
+        )
+        try:
+            await dispatch_pool_request(conn, request_id=rid1, staff_id="staff-1")
+            # Second dispatch with same object_hash must fail
+            with pytest.raises(DispatchConflict):
+                await dispatch_pool_request(conn, request_id=rid2, staff_id="staff-1")
+        finally:
+            await conn.execute("DELETE FROM requests WHERE id = ANY($1)", [rid1, rid2])

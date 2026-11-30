@@ -15,6 +15,7 @@ from mtc.audit.log import list_audit
 from mtc.auth.deps import require_role
 from mtc.config import settings
 from mtc.db.main import get_conn
+from mtc.ledger.reconcile import reconcile
 
 _BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 _EVIDENCE_DIR = _BACKEND_ROOT / settings.evidence_storage_dir
@@ -178,3 +179,16 @@ async def evidence_reject_route(
         raise HTTPException(404, "Request not found")
     except EvidenceConflict as e:
         raise HTTPException(409, detail=e.reason)
+
+
+@router.get("/reconcile")
+async def reconcile_endpoint(
+    session: dict = Depends(require_audit),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Double-entry ledger reconciliation report.
+
+    Returns the accounting identity check: SUM(postings) == 0 and the
+    derived cash position. reconciled=True means the ledger is sound.
+    """
+    return await reconcile(conn)

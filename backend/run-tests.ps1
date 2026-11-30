@@ -1,3 +1,29 @@
+# === docker auto-start ===
+$ErrorActionPreference = "SilentlyContinue"
+docker info 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Docker engine down - launching Docker Desktop..."
+    Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+    $deadline = (Get-Date).AddSeconds(180)
+    while ((Get-Date) -lt $deadline) {
+        docker info 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { break }
+        Start-Sleep -Seconds 3
+    }
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: Docker did not start in 180s"; exit 1 }
+    Write-Host "Docker engine up"
+}
+docker ps --filter name=mtc-test-db --format "{{.Names}}" 2>$null | Select-String -Quiet "mtc-test-db"
+if (-not $?) {
+    Write-Host "mtc-test-db not running - starting..."
+    docker start mtc-test-db 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Host "ERROR: mtc-test-db missing. Recreate it."; exit 1 }
+    Start-Sleep -Seconds 5
+    Write-Host "mtc-test-db started"
+}
+$ErrorActionPreference = "Continue"
+# === end docker auto-start ===
+
 # Source this before running pytest locally:
 #   . .\run-tests.ps1
 $env:PYTHONPATH = "src"

@@ -16,7 +16,8 @@ import secrets
 import asyncpg
 
 from mtc.audit.log import append_audit
-from mtc.ledger.append import DuplicateObjectError, append_entry
+from mtc.ledger.append import DuplicateObjectError
+from mtc.ledger.post import post_transaction
 from mtc.notifications.service import notify
 
 
@@ -48,12 +49,16 @@ async def dispatch_pool_request(
         receipt = "MPESA-" + secrets.token_hex(4).upper()
 
         try:
-            await append_entry(
+            await post_transaction(
                 conn,
                 object_hash=req["hashed_object_id"],
                 category=req["category"],
                 amount_pence=req["amount_pence"],
                 settled_by_hash=staff_id,
+                postings=[
+                    ("FULFILMENTS_OUT", req["amount_pence"]),
+                    ("CASH", -req["amount_pence"]),
+                ],
             )
         except DuplicateObjectError:
             raise DispatchConflict(
