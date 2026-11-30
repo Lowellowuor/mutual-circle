@@ -36,6 +36,7 @@ from urllib.parse import urlencode
 import asyncpg
 
 from mtc.config import settings
+from mtc.ledger.post import post_transaction
 from mtc.paystack.client import (
     PaystackError,
     initialize_transaction,
@@ -127,6 +128,21 @@ async def mark_paid(conn: asyncpg.Connection, payment: Any, tx: dict[str, Any]) 
             f"UPDATE {table} SET {col} = 'paid' WHERE id = $1 AND {col} <> 'paid'",
             row["target_id"],
         )
+
+        # Phase 2.4: donation money-in posts to the double-entry journal.
+        # Pledges are recorded separately (Phase 2.5 - restricted funds).
+        if table == "donor_contributions":
+            await post_transaction(
+                conn,
+                object_hash=f"donation-{row['target_id']}",
+                category="donation",
+                amount_pence=payment["amount_pence"],
+                settled_by_hash=payment["donor_hash"],
+                postings=[
+                    ("CASH", payment["amount_pence"]),
+                    ("DONATIONS_IN", -payment["amount_pence"]),
+                ],
+            )
 
     if result == "UPDATE 0":
         # Money moved twice for one target (e.g. a stale checkout was

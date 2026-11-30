@@ -46,6 +46,14 @@ class FakeConn:
                 if isinstance(value, Exception):
                     raise value
                 return value(*args) if callable(value) else value
+        # Phase 2.4: allow ledger reads/writes in all FakeConn tests.
+        # post_transaction -> append_entry does two fetchrows; mark_paid
+        # calls it after the payment row is flipped to paid. Tests don't
+        # need to assert on ledger content, so return safe defaults.
+        if "INSERT INTO ledger_entries" in sql:
+            return {"id": uuid.uuid4()}
+        if "SELECT entry_hash FROM ledger_entries" in sql:
+            return None  # empty chain in unit tests
         if isinstance(default, AssertionError):
             raise default
         return default

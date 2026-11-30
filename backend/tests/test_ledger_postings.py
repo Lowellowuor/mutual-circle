@@ -229,3 +229,62 @@ async def test_dispatch_duplicate_object_still_rejected(clean_ledger):
                 await dispatch_pool_request(conn, request_id=rid2, staff_id="staff-1")
         finally:
             await conn.execute("DELETE FROM requests WHERE id = ANY($1)", [rid1, rid2])
+
+# --- mark_paid integration (Phase 2.4) ---
+
+async def test_mark_paid_donation_posts_to_ledger(clean_ledger):
+    """A successful donation payment must create a balanced journal entry."""
+    import uuid
+
+    from mtc.paystack.payments import mark_paid
+
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        # Seed a donor_contribution and its paystack_payments row
+        contrib_id = str(uuid.uuid4())
+        await conn.execute(
+            """INSERT INTO donor_contributions
+               (id, donor_hash, amount_pence, status)
+               VALUES ($1, 'donor-test-p24', 50000, 'pending_payment')""",
+            contrib_id,
+        )
+        reference = f"mc-don-{uuid.uuid4().hex[:12]}"
+        await conn.execute(
+            """INSERT INTO paystack_payments
+               (reference, target_table, target_id, donor_hash,
+                amount_pence, currency, status)
+               VALUES ($1, 'donor_contributions', $2, 'donor-test-p24',
+                       50000, 'KES', 'pending')""",
+            reference, contrib_id,
+        )
+        try:
+            payment = await conn.fetchrow(
+                "SELECT reference, target_table, target_id, donor_hash, "
+                "amount_pence, currency, status "
+                "FROM paystack_payments WHERE reference = $1",
+                reference,
+            )
+            tx = {
+                "id": 999,
+                "status": "success",
+                "reference": reference,
+                "amount": 50000,
+                "currency": "KES",
+                "channel": "card",
+            }
+            marked = await mark_paid(conn, payment, tx)
+            assert marked is True
+
+            result = await reconcile(conn)
+            assert result["reconciled"] is True
+            assert result["donations_in_pence"] == 50000
+            assert result["cash_pence"] == 50000
+            assert result["fulfilments_out_pence"] == 0
+            assert result["cash_delta_pence"] == 0
+        finally:
+            await conn.execute(
+                "DELETE FROM paystack_payments WHERE reference = $1", reference,
+            )
+            await conn.execute(
+                "DELETE FROM donor_contributions WHERE id = $1", contrib_id,
+            )
