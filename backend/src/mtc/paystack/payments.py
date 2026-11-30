@@ -129,13 +129,15 @@ async def mark_paid(conn: asyncpg.Connection, payment: Any, tx: dict[str, Any]) 
             row["target_id"],
         )
 
-        # Phase 2.4: donation money-in posts to the double-entry journal.
-        # Pledges are recorded separately (Phase 2.5 - restricted funds).
-        if table == "donor_contributions":
+        # Phase 2.4/2.5: money-in posts to the double-entry journal.
+        # Pledges use a distinct category so reconcile can split them
+        # without joining back to the pledges table on every read.
+        if table in ("donor_contributions", "pledges"):
+            category = "donation" if table == "donor_contributions" else "pledge"
             await post_transaction(
                 conn,
-                object_hash=f"donation-{row['target_id']}",
-                category="donation",
+                object_hash=f"{category}-{row['target_id']}",
+                category=category,
                 amount_pence=payment["amount_pence"],
                 settled_by_hash=payment["donor_hash"],
                 postings=[
