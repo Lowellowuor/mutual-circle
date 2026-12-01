@@ -1,15 +1,4 @@
-"""Staff session management — JWT + DB-backed revocation.
-
-The JWT payload carries only:
-  - sub  (staff_id)
-  - role
-  - sid  (session row id, used for revocation)
-  - exp
-
-No PHI, no phone numbers, nothing sensitive. If a session needs to be
-revoked, set revoked_at on the session row — the token becomes inert
-without needing to blacklist the JWT itself.
-"""
+"""Staff session management - JWT + DB-backed revocation + MFA state."""
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -29,13 +18,14 @@ async def create_session(
     *,
     staff_id: str,
     role: str,
+    mfa_verified: bool = False,
 ) -> dict:
     expires_at = datetime.now(timezone.utc) + timedelta(hours=SESSION_HOURS)
     row = await conn.fetchrow(
-        """INSERT INTO staff_sessions (staff_id, role, expires_at)
-           VALUES ($1, $2, $3)
+        """INSERT INTO staff_sessions (staff_id, role, expires_at, mfa_verified)
+           VALUES ($1, $2, $3, $4)
            RETURNING id""",
-        staff_id, role, expires_at,
+        staff_id, role, expires_at, mfa_verified,
     )
     session_id = str(row["id"])
     token = jwt.encode(
@@ -43,12 +33,18 @@ async def create_session(
             "sub": staff_id,
             "role": role,
             "sid": session_id,
+            "mfa": mfa_verified,
             "exp": expires_at,
         },
         settings.jwt_secret,
         algorithm=ALGORITHM,
     )
-    return {"session_token": token, "expires_at": expires_at.isoformat(), "session_id": session_id}
+    return {
+        "session_token": token,
+        "expires_at": expires_at.isoformat(),
+        "session_id": session_id,
+        "mfa_verified": mfa_verified,
+    }
 
 
 async def verify_session_token(conn: asyncpg.Connection, token: str) -> dict | None:
@@ -64,7 +60,7 @@ async def verify_session_token(conn: asyncpg.Connection, token: str) -> dict | N
         return None
 
     row = await conn.fetchrow(
-        """SELECT id, staff_id, role, expires_at, revoked_at
+        """SELECT id, staff_id, role, expires_at, revoked_at, mfa_verified
            FROM staff_sessions WHERE id = $1""",
         session_id,
     )
@@ -81,6 +77,7 @@ async def verify_session_token(conn: asyncpg.Connection, token: str) -> dict | N
         "session_id": str(row["id"]),
         "staff_id": row["staff_id"],
         "role": row["role"],
+        "mfa_verified": bool(row["mfa_verified"]),
         "expires_at": row["expires_at"].isoformat(),
     }
 
