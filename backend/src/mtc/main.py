@@ -45,6 +45,7 @@ _REQUIRED_SECRETS = (
     "LEDGER_HMAC_KEY",
     "TOKEN_HMAC_KEY_CURRENT",
     "PARTNER_HMAC_KEY",
+    "CHUI_WEBHOOK_SECRET",
     "PAYSTACK_SECRET_KEY",
     "AT_API_KEY",
 )
@@ -66,6 +67,7 @@ def _validate_secrets() -> None:
         "LEDGER_HMAC_KEY": settings.ledger_hmac_key,
         "TOKEN_HMAC_KEY_CURRENT": settings.token_hmac_key_current,
         "PARTNER_HMAC_KEY": settings.partner_hmac_key,
+        "CHUI_WEBHOOK_SECRET": settings.chui_webhook_secret,
         "PAYSTACK_SECRET_KEY": settings.paystack_secret_key,
         "AT_API_KEY": settings.at_api_key,
     }

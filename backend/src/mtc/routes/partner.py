@@ -16,7 +16,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from mtc.auth.partner_signing import verify_partner_key
+from mtc.auth.partner_signing import authenticate_partner_request
 from mtc.rate_limit.counter import check_ip_rate_limit, RateLimitExceeded
 from fastapi import Request
 from mtc.db.main import get_conn
@@ -62,7 +62,7 @@ class RedeemBody(BaseModel):
 async def redeem(
     body: RedeemBody,
     request: Request,
-    partner: dict = Depends(require_partner_signed),
+    partner: dict = Depends(authenticate_partner_request),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Redeem a voucher PIN at this partner's till.
@@ -86,7 +86,7 @@ async def redeem(
 
 @router.get("/redemptions")
 async def list_redemptions(
-    partner: dict = Depends(require_partner_signed),
+    partner: dict = Depends(authenticate_partner_request),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """This partner's redemptions only.

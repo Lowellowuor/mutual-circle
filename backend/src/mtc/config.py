@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     messaging_encryption_key: str = ""
     jwt_secret: str = ""
     partner_hmac_key: str = ""
+    chui_webhook_secret: str = ""
 
 
     # Paystack (donations + pledges). The secret key lives only in

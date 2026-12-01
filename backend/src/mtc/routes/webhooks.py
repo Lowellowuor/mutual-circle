@@ -26,7 +26,7 @@ def verify_chui_secret(x_webhook_secret: str = Header(...)):
     (enforced at startup by _validate_secrets); in development we fall
     back to a documented dev value so tests aren't blocked.
     """
-    expected = settings.partner_hmac_key
+    expected = settings.chui_webhook_secret
     if not expected:
         if settings.environment == "production":
             raise HTTPException(500, "Webhook secret not configured")
