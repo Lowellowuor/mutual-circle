@@ -23,6 +23,7 @@ from mtc.routes.webhooks import router as webhooks_router
 from mtc.routes.surveys import router as surveys_router
 from mtc.routes.helplines import router as helplines_router
 from mtc.routes.ledger_public import router as ledger_public_router
+from mtc.routes.ledger_anchors import router as ledger_anchors_router
 from mtc.routes.payments import router as payments_router
 from mtc.routes.notifications import router as notifications_router
 from mtc.routes.opportunities import router as opportunities_router
@@ -262,6 +263,7 @@ app.include_router(helplines_router)
 app.include_router(stats_router)
 app.include_router(notifications_router)
 app.include_router(ledger_public_router)
+app.include_router(ledger_anchors_router)
 app.include_router(partners_router)
 app.include_router(payments_router)
 app.include_router(sms_router)

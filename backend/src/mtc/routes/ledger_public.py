@@ -1,18 +1,23 @@
 """Public ledger verification — no auth, proves the trust claim.
 
-This is the entire differentiator: anyone can verify that the pooled amount
-is real and the chain is unbroken. If we can't offer this, the tamper-evidence
-claim is invisible.
+What this proves: the operator published exactly this snapshot of the
+ledger at (or before) the signed anchor time. Anyone holding the anchor
+HMAC key (the operator + named auditors under written agreement) can
+confirm this. See docs/ledger-anchoring.md for the trust model.
+
+What this does NOT prove: that the internal HMAC chain is unforgeable
+by the operator (they hold the key), or that third parties without the
+shared key can verify. Ed25519 upgrade path is documented.
 """
-import csv
-import io
+import hashlib
 from typing import Sequence
 
 import asyncpg
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from mtc.db.main import get_conn
 from mtc.ledger.append import compute_entry_hash
+from mtc.ledger.anchors import render_ledger_csv
 
 router = APIRouter(prefix="/ledger", tags=["ledger-public"])
 
@@ -85,31 +90,64 @@ async def public_ledger(
 
 
 @router.get("/public.csv")
-async def public_ledger_csv(conn: asyncpg.Connection = Depends(get_conn)):
-    """Download the full ledger as CSV. No auth — it's public."""
+async def public_ledger_csv(
+    anchor_id: int | None = Query(None, ge=1),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Download the ledger as CSV.
+
+    Without anchor_id: returns the current full ledger.
+    With anchor_id=N: returns the ledger as-of anchor N - the exact rows
+    whose CSV bytes were hashed into that anchor's snapshot_sha256.
+    Returns HTTP 500 (anchor_mismatch) if the recomputed SHA does not
+    match the anchor digest, which signals that the underlying ledger has
+    been altered since the anchor was published.
+    """
+    if anchor_id is not None:
+        anchor = await conn.fetchrow(
+            "SELECT entry_count, snapshot_sha256 FROM ledger_anchors WHERE id = $1",
+            anchor_id,
+        )
+        if anchor is None:
+            raise HTTPException(404, "Anchor not found")
+        rows = await conn.fetch(
+            """SELECT id, object_hash, category, amount_pence,
+                      settled_by_hash, previous_entry_hash, entry_hash, created_at
+               FROM ledger_entries
+               ORDER BY created_at ASC, id ASC
+               LIMIT $1""",
+            anchor["entry_count"],
+        )
+        content = render_ledger_csv(rows).decode("utf-8")
+        actual_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        if actual_sha != anchor["snapshot_sha256"]:
+            raise HTTPException(
+                500,
+                detail={
+                    "reason": "anchor_mismatch",
+                    "message": "Recomputed CSV does not match the anchor's snapshot.",
+                    "expected_prefix": anchor["snapshot_sha256"][:16],
+                    "actual_prefix": actual_sha[:16],
+                },
+            )
+        return Response(
+            content=content,
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="mutual-circle-ledger-{anchor_id}.csv"'
+                ),
+                "X-Anchor-Match": "true",
+            },
+        )
     rows = await conn.fetch(
         "SELECT id, object_hash, category, amount_pence, settled_by_hash, "
         "previous_entry_hash, entry_hash, created_at "
         "FROM ledger_entries ORDER BY created_at ASC, id ASC"
     )
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow([
-        "id", "object_hash", "category", "amount_pence",
-        "previous_entry_hash", "entry_hash", "created_at",
-    ])
-    for r in rows:
-        writer.writerow([
-            str(r["id"]),
-            r["object_hash"],
-            r["category"],
-            r["amount_pence"],
-            r["previous_entry_hash"],
-            r["entry_hash"],
-            r["created_at"].isoformat(),
-        ])
+    content = render_ledger_csv(rows).decode("utf-8")
     return Response(
-        content=buf.getvalue(),
+        content=content,
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="mutual-circle-ledger.csv"'},
     )
