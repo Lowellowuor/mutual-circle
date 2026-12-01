@@ -19,6 +19,7 @@ from mtc.audit.log import append_audit
 from mtc.ledger.append import DuplicateObjectError
 from mtc.ledger.post import post_transaction
 from mtc.notifications.service import notify
+from mtc.outbox.store import enqueue_outbox
 
 
 class DispatchConflict(Exception):
@@ -80,6 +81,19 @@ async def dispatch_pool_request(
             action=f"Dispatched {request_id} (receipt {receipt})",
             target_hash=req["hashed_object_id"],
             metadata={"receipt": receipt, "amount_pence": req["amount_pence"]},
+        )
+
+        await enqueue_outbox(
+            conn,
+            idempotency_key=f"pool_dispatched:{request_id}",
+            topic="pool_dispatched",
+            payload={
+                "request_id": str(request_id),
+                "receipt": receipt,
+                "category": req["category"],
+                "amount_pence": req["amount_pence"],
+                "hashed_object_id": req["hashed_object_id"],
+            },
         )
 
     await notify(
