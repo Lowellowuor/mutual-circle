@@ -15,6 +15,7 @@ import logging
 
 import asyncpg
 
+from mtc.outbox.store import enqueue_outbox
 from mtc.sms.service import send_sms
 
 logger = logging.getLogger(__name__)
@@ -111,10 +112,25 @@ async def notify(
                 "Notification %s sent via SMS (msg_id=%s)",
                 notification_id, result.get("message_id"),
             )
-        else:
-            logger.warning(
-                "SMS failed for notification %s: %s",
-                notification_id, result.get("error") or result.get("status"),
-            )
+            return
+        logger.warning(
+            "SMS failed for notification %s: %s -- queueing outbox retry",
+            notification_id, result.get("error") or result.get("status"),
+        )
     except Exception as exc:
-        logger.warning("SMS send raised for notification %s: %s", notification_id, exc)
+        logger.warning("SMS send raised for notification %s: %s -- queueing outbox retry", notification_id, exc)
+
+    if notification_id is not None:
+        try:
+            await enqueue_outbox(
+                conn,
+                idempotency_key=f"sms:{notification_id}",
+                topic="sms_delivery",
+                payload={
+                    "notification_id": str(notification_id),
+                    "phone": phone,
+                    "message": content,
+                },
+            )
+        except Exception as outbox_exc:
+            logger.error("Failed to enqueue SMS outbox retry for %s: %s", notification_id, outbox_exc)
