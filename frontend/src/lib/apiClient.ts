@@ -1,4 +1,4 @@
-const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:8000';
+const BASE = (import.meta.env.VITE_API_URL as string | undefined) Section  'http://127.0.0.1:8000';
 
 function genIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -60,18 +60,18 @@ function notifyBackendState(down: boolean): void {
 
 async function call<T>(path: string, init?: RequestInit): Promise<T | null> {
   if (isBackendDown()) {
-    console.warn(`[api] Skipping ${init?.method ?? 'GET'} ${path} - backend down, will retry in 30s`);
+    console.warn(`[api] Skipping ${init?.method Section  'GET'} ${path} - backend down, will retry in 30s`);
     return null;
   }
   try {
     const res = await fetch(`${BASE}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+      headers: { 'Content-Type': 'application/json', ...(init?.headers Section  {}) },
     });
     if (res.status === 401) {
       const isPartnerEndpoint = path.startsWith('/partners/');
       if (!isPartnerEndpoint && onSessionExpired) onSessionExpired();
-      console.warn(`[api] 401 on ${init?.method ?? 'GET'} ${path} - session expired`);
+      console.warn(`[api] 401 on ${init?.method Section  'GET'} ${path} - session expired`);
       return null;
     }
     if (!res.ok) {
@@ -79,13 +79,13 @@ async function call<T>(path: string, init?: RequestInit): Promise<T | null> {
       if (res.status >= 500) {
         markBackendDown();
       }
-      console.error(`[api] ${res.status} ${init?.method ?? 'GET'} ${path}: ${body.slice(0, 300)}`);
+      console.error(`[api] ${res.status} ${init?.method Section  'GET'} ${path}: ${body.slice(0, 300)}`);
       return null;
     }
     return (await res.json()) as T;
   } catch (e) {
     markBackendDown();
-    console.error(`[api] Network error on ${init?.method ?? 'GET'} ${path}:`, e);
+    console.error(`[api] Network error on ${init?.method Section  'GET'} ${path}:`, e);
     return null;
   }
 }
@@ -226,7 +226,7 @@ export const matchPledge = (sessionToken: string, pledgeId: string, requestId?: 
   call<{ id: string; status: string }>(`/fulfilment/pledges/${pledgeId}/match`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${sessionToken}` },
-    body: JSON.stringify({ request_id: requestId ?? null }),
+    body: JSON.stringify({ request_id: requestId Section  null }),
   });
 
 export const listMatchInterests = (sessionToken: string) =>
@@ -429,7 +429,7 @@ async function callStrict<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${BASE}${path}`, {
       ...init,
-      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+      headers: { 'Content-Type': 'application/json', ...(init?.headers Section  {}) },
     });
   } catch {
     throw new ApiError('Could not reach the server. Please check your connection and try again.', 0);

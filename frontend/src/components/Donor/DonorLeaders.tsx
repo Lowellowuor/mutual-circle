@@ -73,7 +73,7 @@ export const DonorLeaders: React.FC<DonorLeadersProps> = (props) => {
             <label className="flex items-center gap-3 p-3 bg-white border border-[#E8E6DE] rounded-xl cursor-pointer">
               <input 
                 type="checkbox" 
-                checked={props.profileOptIn ?? true} 
+                checked={props.profileOptIn Section  true} 
                 onChange={(e) => props.setProfileOptIn?.(e.target.checked)} 
                 className="mt-1" 
               />

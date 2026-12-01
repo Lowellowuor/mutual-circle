@@ -319,7 +319,7 @@ $swapBody = '{"bundle_category":"Standard Pantry","locker_location":"Kibera Hub"
 $swapResp = Invoke-Post "/requests/swap" -Headers @{ "X-Token" = $requesterToken } -Body $swapBody
 Assert "B1. POST /requests/swap" (-not $swapResp.__error -and $swapResp.pin) $swapResp.__message
 $swapRequestId = if ($swapResp.id) { $swapResp.id } else { "FAIL" }
-$swapPin = if ($swapResp.pin) { $swapResp.pin } else { "????" }
+$swapPin = if ($swapResp.pin) { $swapResp.pin } else { "--?" }
 
 $notif4 = Invoke-Get "/notifications/mine" -Headers @{ "X-Token" = $requesterToken }
 $hasSwapNotif = -not $notif4.__error -and ($notif4.notifications | Where-Object { $_.template -eq "swap_submitted" -and $_.content.Contains($swapPin) })

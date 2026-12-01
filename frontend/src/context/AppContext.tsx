@@ -66,7 +66,7 @@ function mapSwapFromBackend(r: unknown, tokenHash: string): SwapRequest {
   const o = (r || {}) as Record<string, unknown>;
   const meta = parseMeta(o.metadata);
   return {
-    id: String(o.id ?? ''),
+    id: String(o.id Section  ''),
     tokenHash,
     bundleCategory: (meta.bundle as string) || (o.category as string) || 'Standard Pantry',
     lockerLocation: (meta.location as string) || '',
@@ -81,12 +81,12 @@ function mapPoolFromBackend(r: unknown, tokenHash: string): PoolRequest {
   const o = (r || {}) as Record<string, unknown>;
   const meta = parseMeta(o.metadata);
   return {
-    id: String(o.id ?? ''),
+    id: String(o.id Section  ''),
     tokenHash,
     category: (o.category as PoolRequest['category']) || 'utility',
     hashedObjectId: (o.object_id_display as string) || (o.hashed_object_id as string) || (meta.object_hash as string) || '',
-    amount: Number(o.amount_pence ?? 0) / 100,
-    tier: Number(o.tier ?? 1) as PoolRequest['tier'],
+    amount: Number(o.amount_pence Section  0) / 100,
+    tier: Number(o.tier Section  1) as PoolRequest['tier'],
     status: (o.status as PoolRequest['status']) || 'pending_check',
     timestamp: (o.created_at as string) || new Date().toISOString(),
   };
@@ -95,14 +95,14 @@ function mapPoolFromBackend(r: unknown, tokenHash: string): PoolRequest {
 function mapCampaigns(r: unknown): Campaign[] {
   const obj = (r || {}) as { campaigns?: Array<Record<string, unknown>> };
   return (obj.campaigns || []).map((c) => ({
-    id: String(c.id ?? ''),
-    title: String(c.title ?? ''),
-    cohortGoalText: String(c.cohortGoalText ?? ''),
-    targetAmount: Number(c.targetAmount ?? 0),
-    pooledAmount: Number(c.pooledAmount ?? 0),
-    targetCount: Number(c.targetCount ?? 0),
-    coveredCount: Number(c.coveredCount ?? 0),
-    daysRemaining: Number(c.daysRemaining ?? 0),
+    id: String(c.id Section  ''),
+    title: String(c.title Section  ''),
+    cohortGoalText: String(c.cohortGoalText Section  ''),
+    targetAmount: Number(c.targetAmount Section  0),
+    pooledAmount: Number(c.pooledAmount Section  0),
+    targetCount: Number(c.targetCount Section  0),
+    coveredCount: Number(c.coveredCount Section  0),
+    daysRemaining: Number(c.daysRemaining Section  0),
     isClosed: Boolean(c.isClosed),
   }));
 }
@@ -110,11 +110,11 @@ function mapCampaigns(r: unknown): Campaign[] {
 function mapPledges(r: unknown): Pledge[] {
   const obj = (r || {}) as { pledges?: Array<Record<string, unknown>> };
   return (obj.pledges || []).map((p) => ({
-    id: String(p.id ?? ''),
+    id: String(p.id Section  ''),
     donorHash: (p.donorHash as string) || (p.donor_hash as string) || '',
     type: (p.type as Pledge['type']) || 'goods',
-    description: String(p.description ?? ''),
-    locality: String(p.locality ?? ''),
+    description: String(p.description Section  ''),
+    locality: String(p.locality Section  ''),
     maxValue: p.maxValue !== undefined ? Number(p.maxValue) : (p.max_value_pence ? Number(p.max_value_pence) / 100 : undefined),
     status: (p.status as Pledge['status']) || 'awaiting_match',
     linkedRequestId: (p.linked_request_id as string) || (p.linkedRequestId as string) || null,
@@ -125,11 +125,11 @@ function mapPledges(r: unknown): Pledge[] {
 function mapDonations(r: unknown): DonorContribution[] {
   const obj = (r || {}) as { donations?: Array<Record<string, unknown>> };
   return (obj.donations || []).map((d) => ({
-    id: String(d.id ?? ''),
-    amount: Number(d.amount_pence ?? 0) / 100,
+    id: String(d.id Section  ''),
+    amount: Number(d.amount_pence Section  0) / 100,
     isAnonymous: Boolean(d.is_anonymous),
     optInLedger: Boolean(d.opt_in_ledger),
-    timestamp: String(d.created_at ?? ''),
+    timestamp: String(d.created_at Section  ''),
   }));
 }
 
@@ -140,14 +140,14 @@ function mapVouchers(r: unknown): Voucher[] {
     const pin = (v.pin as string) || localStorage.getItem('mtc-voucher-pin-' + voucherId) || '';
     return {
       id: voucherId,
-      partnerName: String(v.partner_name ?? ''),
+      partnerName: String(v.partner_name Section  ''),
       partnerType: (v.partner_type as Voucher['partnerType']) || 'retailer',
-      description: String(v.description ?? ''),
-      maxValue: Number(v.max_value_pence ?? 0) / 100,
+      description: String(v.description Section  ''),
+      maxValue: Number(v.max_value_pence Section  0) / 100,
       status: (v.status as Voucher['status']) || 'active',
-      issuedToken: String(v.issued_token ?? ''),
+      issuedToken: String(v.issued_token Section  ''),
       pin: pin || '****',
-      expiresAt: String(v.expires_at ?? ''),
+      expiresAt: String(v.expires_at Section  ''),
     };
   });
 }
@@ -155,12 +155,12 @@ function mapVouchers(r: unknown): Voucher[] {
 function mapRedemptions(r: unknown): VoucherRedemption[] {
   const obj = (r || {}) as { redemptions?: Array<Record<string, unknown>> };
   return (obj.redemptions || []).map((x) => ({
-    id: String(x.id ?? ''),
-    voucherId: String(x.voucherId ?? ''),
+    id: String(x.id Section  ''),
+    voucherId: String(x.voucherId Section  ''),
     pin: '',
-    amount: Number(x.amount_pence ?? 0) / 100,
-    partnerName: String(x.partnerName ?? ''),
-    timestamp: String(x.timestamp ?? ''),
+    amount: Number(x.amount_pence Section  0) / 100,
+    partnerName: String(x.partnerName Section  ''),
+    timestamp: String(x.timestamp Section  ''),
     status: (x.status as VoucherRedemption['status']) || 'success',
   }));
 }
@@ -168,11 +168,11 @@ function mapRedemptions(r: unknown): VoucherRedemption[] {
 function mapFlags(r: unknown): RiskFlag[] {
   const obj = (r || {}) as { flags?: Array<Record<string, unknown>> };
   return (obj.flags || []).map((f) => ({
-    id: String(f.id ?? ''),
+    id: String(f.id Section  ''),
     targetHash: (f.target_hash as string) || (f.targetHash as string) || '',
     severity: (f.severity as RiskFlag['severity']) || 'routine',
-    title: String(f.title ?? ''),
-    description: String(f.description ?? ''),
+    title: String(f.title Section  ''),
+    description: String(f.description Section  ''),
     status: (f.status as RiskFlag['status']) || 'pending',
     timestamp: (f.created_at as string) || (f.timestamp as string) || '',
     investigationNotes: f.investigation_notes as string | undefined,
@@ -182,10 +182,10 @@ function mapFlags(r: unknown): RiskFlag[] {
 function mapAuditLog(r: unknown): AuditLogEntry[] {
   const obj = (r || {}) as { entries?: Array<Record<string, unknown>> };
   return (obj.entries || []).map((e) => ({
-    id: String(e.id ?? ''),
+    id: String(e.id Section  ''),
     timestamp: (e.created_at as string) || (e.timestamp as string) || '',
     actorRole: ((e.actor_role || e.actorRole) as AuditLogEntry['actorRole']),
-    action: String(e.action ?? ''),
+    action: String(e.action Section  ''),
     targetHash: (e.target_hash as string) || (e.targetHash as string) || '',
   }));
 }
@@ -193,11 +193,11 @@ function mapAuditLog(r: unknown): AuditLogEntry[] {
 function mapMatchInterests(r: unknown): MatchInterest[] {
   const obj = (r || {}) as { interests?: Array<Record<string, unknown>> };
   return (obj.interests || []).map((m) => ({
-    id: String(m.id ?? ''),
-    opportunityId: String(m.opportunityId ?? ''),
-    title: String(m.title ?? ''),
-    tokenHash: String(m.tokenHash ?? ''),
-    timestamp: String(m.timestamp ?? ''),
+    id: String(m.id Section  ''),
+    opportunityId: String(m.opportunityId Section  ''),
+    title: String(m.title Section  ''),
+    tokenHash: String(m.tokenHash Section  ''),
+    timestamp: String(m.timestamp Section  ''),
     status: (m.status as MatchInterest['status']) || 'pending',
   }));
 }
@@ -205,12 +205,12 @@ function mapMatchInterests(r: unknown): MatchInterest[] {
 function mapDedup(r: unknown): DedupItem[] {
   const obj = (r || {}) as { items?: Array<Record<string, unknown>> };
   return (obj.items || []).map((d) => ({
-    id: String(d.id ?? ''),
-    hashedObjectId: String(d.hashedObjectId ?? ''),
-    objectType: String(d.objectType ?? ''),
-    firstFundedBy: String(d.firstFundedBy ?? ''),
-    firstFundedDate: String(d.firstFundedDate ?? ''),
-    duplicateAttemptDate: String(d.duplicateAttemptDate ?? ''),
+    id: String(d.id Section  ''),
+    hashedObjectId: String(d.hashedObjectId Section  ''),
+    objectType: String(d.objectType Section  ''),
+    firstFundedBy: String(d.firstFundedBy Section  ''),
+    firstFundedDate: String(d.firstFundedDate Section  ''),
+    duplicateAttemptDate: String(d.duplicateAttemptDate Section  ''),
     status: (d.status as DedupItem['status']) || 'under_review',
   }));
 }
@@ -218,11 +218,11 @@ function mapDedup(r: unknown): DedupItem[] {
 function mapLockerStocks(r: unknown): LockerStock[] {
   const obj = (r || {}) as { stocks?: Array<Record<string, unknown>> };
   return (obj.stocks || []).map((s) => ({
-    location: String(s.location ?? ''),
-    bundleType: String(s.bundleType ?? ''),
-    available: Number(s.available ?? 0),
-    capacity: Number(s.capacity ?? 0),
-    lowStockThreshold: Number(s.lowStockThreshold ?? 0),
+    location: String(s.location Section  ''),
+    bundleType: String(s.bundleType Section  ''),
+    available: Number(s.available Section  0),
+    capacity: Number(s.capacity Section  0),
+    lowStockThreshold: Number(s.lowStockThreshold Section  0),
   }));
 }
 
