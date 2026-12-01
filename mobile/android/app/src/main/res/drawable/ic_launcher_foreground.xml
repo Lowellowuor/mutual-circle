@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo: two overlapping circles inside a glass circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- glass circle -->
+    <path
+        android:fillColor="#8CFFFFFF"
+        android:strokeColor="#D9FFFFFF"
+        android:strokeWidth="1.2"
+        android:pathData="M54,24a30,30 0,1 1,0 60a30,30 0,1 1,0 -60z" />
+    <!-- left circle -->
+    <path
+        android:fillColor="#2DE62D"
+        android:pathData="M46,40a14,14 0,1 1,0 28a14,14 0,1 1,0 -28z" />
+    <!-- right circle -->
+    <path
+        android:fillColor="#B3A0EBA0"
+        android:strokeColor="#0B1F0F"
+        android:strokeWidth="2.6"
+        android:pathData="M62,40a14,14 0,1 1,0 28a14,14 0,1 1,0 -28z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#0B1F0F"
+        android:strokeWidth="2.6"
+        android:pathData="M46,40a14,14 0,1 1,0 28a14,14 0,1 1,0 -28z" />
+</vector>

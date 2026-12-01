@@ -107,6 +107,9 @@ jobs:
         env:
           PYTHONPATH: src
           CI_NO_DB: "1"
+          # Required by mark_paid -> post_transaction -> append_entry,
+          # exercised by the no-DB Paystack tests since P2.4.
+          LEDGER_HMAC_KEY: "ci-dummy-ledger-hmac-key-not-for-prod-0000"
           MESSAGING_ENCRYPTION_KEY: "ci-dummy-messaging-key-not-for-prod-0000"
         run: pytest tests/test_secret_validation.py tests/test_paystack_client.py tests/test_paystack_pay_routes.py tests/test_paystack_webhook.py -v
 
