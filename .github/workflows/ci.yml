@@ -124,6 +124,7 @@ jobs:
           LEDGER_HMAC_KEY: "ci-dummy-ledger-hmac-key-not-for-prod-0000"
           TOKEN_HMAC_KEY_CURRENT: "ci-dummy-token-hmac-key-not-for-prod-0000"
           PARTNER_HMAC_KEY: "ci-dummy-partner-hmac-key-not-for-prod-000"
+          CHUI_WEBHOOK_SECRET: "ci-dummy-chui-webhook-secret-not-for-prod-000"
           MESSAGING_ENCRYPTION_KEY: "ci-dummy-messaging-key-not-for-prod-0000"
           # ENROL-04 bcrypt('4821')
           STAFF_ENROL_ID: ENROL-04

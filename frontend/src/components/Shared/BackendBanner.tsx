@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { isBackendActive, subscribeBackendState, resetBackendProbe } from '../../lib/apiClient';
 
-const HEALTH_URL = (import.meta.env.VITE_API_URL as string | undefined) Section  'http://127.0.0.1:8000';
+const HEALTH_URL = (import.meta.env.VITE_API_URL as string | undefined) ??  'http://127.0.0.1:8000';
 const PROBE_INTERVAL_MS = 10_000;
 
 export const BackendBanner: React.FC = () => {

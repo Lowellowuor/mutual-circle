@@ -16,7 +16,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const push = (t: Omit<Toast, 'id'>) => {
     const id = Math.random().toString(36).slice(2);
     setToasts(prev => [...prev, { ...t, id }]);
-    const ttl = t.ttl Section  (t.kind === 'error' ? 5000 : 3500);
+    const ttl = t.ttl ??  (t.kind === 'error' ? 5000 : 3500);
     setTimeout(() => dismiss(id), ttl);
   };
 

@@ -136,7 +136,7 @@ export const PoolFlow: React.FC<PoolFlowProps> = (props) => {
 
   // ── Form ────────────────────────────────────────────────────────────
   const stepOrder: Record<string, number> = { category: 0, details: 1, photo: 2 };
-  const current = stepOrder[props.poolStep] Section  0;
+  const current = stepOrder[props.poolStep] ??  0;
 
   return (
     <div className="relative pb-20 content-in">

@@ -137,7 +137,7 @@ Live site: https://<owner>.github.io/mutual-circle/
 ### VITE_API_URL in CI
 
 frontend/src/lib/apiClient.ts:
-    const BASE = (import.meta.env.VITE_API_URL as string | undefined) Section  'http://127.0.0.1:8000';
+    const BASE = (import.meta.env.VITE_API_URL as string | undefined) ??  'http://127.0.0.1:8000';
 
 VITE_API_URL is baked in at build time. The deploy workflow passes the `VITE_API_URL` repository secret to the build. If the secret is unset, the build warns and the frontend falls back to 127.0.0.1:8000, which won't work for remote users.
 
@@ -180,8 +180,12 @@ The test pre-kills all venv python. Order: stop demo backend -> run test -> star
 ### CORS 127.0.0.1 vs localhost
 Different origins to a browser. Backend CORS allow_origins must contain both if you use both.
 
-## What is not in this repo
-No Dockerfile. No Terraform. No backend CI. No secrets manager. No APM / error tracking. No log aggregation.
+## Container & Dual-Process Deployment (P6)
+- `backend/Dockerfile`: Multi-stage Python 3.11-slim production image running as non-root `mtc` user with `/health` check.
+- `backend/Procfile`: Defines both `web` (FastAPI + Alembic migrations) and `worker` (`python scripts/run_worker.py --interval 5`).
+- `fly.toml`: Fly.io dual-process config (`app` + `worker` process groups, `jnb` primary region).
+- `railway.toml`: Railway Dockerfile deploy config (run a second service with `python scripts/run_worker.py --interval 5` for the outbox worker).
+- `docker-compose.yml`: Local full-stack production-parity environment (`postgres` + `api` + `worker`).
 
 ## Paystack webhook locally (cloudflared)
 

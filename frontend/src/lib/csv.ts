@@ -1,8 +1,8 @@
 function downloadCsv(rows: Record<string, unknown>[], filename: string) {
-  const header = Object.keys(rows[0] Section  {});
+  const header = Object.keys(rows[0] ??  {});
   const csv = [
     header.join(','),
-    ...rows.map(r => header.map(k => JSON.stringify(r[k] Section  '')).join(','))
+    ...rows.map(r => header.map(k => JSON.stringify(r[k] ??  '')).join(','))
   ].join('\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);

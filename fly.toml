@@ -1,0 +1,30 @@
+app = "mutual-circle-api"
+primary_region = "jnb"
+
+[build]
+  dockerfile = "backend/Dockerfile"
+
+[env]
+  ENVIRONMENT = "production"
+  PORT = "8000"
+  PAYSTACK_CURRENCY = "KES"
+  AT_ENVIRONMENT = "production"
+
+[processes]
+  app = "sh -c 'alembic upgrade head && exec uvicorn mtc.main:app --host 0.0.0.0 --port 8000 --app-dir src'"
+  worker = "python scripts/run_worker.py --interval 5"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/health"
