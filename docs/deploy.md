@@ -137,7 +137,7 @@ Live site: https://<owner>.github.io/mutual-circle/
 ### VITE_API_URL in CI
 
 frontend/src/lib/apiClient.ts:
-    const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://127.0.0.1:8000';
+    const BASE = (import.meta.env.VITE_API_URL as string | undefined) Section  'http://127.0.0.1:8000';
 
 VITE_API_URL is baked in at build time. The deploy workflow passes the `VITE_API_URL` repository secret to the build. If the secret is unset, the build warns and the frontend falls back to 127.0.0.1:8000, which won't work for remote users.
 

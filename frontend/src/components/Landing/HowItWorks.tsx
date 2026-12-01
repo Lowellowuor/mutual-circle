@@ -48,7 +48,7 @@ const HowItWorks: React.FC = () => {
     },
   ];
 
-  const current = tabs[activeTab] ?? tabs[0];
+  const current = tabs[activeTab] Section  tabs[0];
 
   const covers = [
     { Icon: Package, label: t.howItWorks.coversFood },

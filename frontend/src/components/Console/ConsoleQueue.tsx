@@ -118,7 +118,7 @@ export const ConsoleQueue: React.FC<ConsoleQueueProps> = (props) => {
                   <button
                     onClick={async () => {
                       const r = await props.closeMatchInterest(m.id, 'contacted');
-                      props.push(r.ok ? { kind: 'success', message: 'Marked as contacted' } : { kind: 'error', message: r.reason ?? 'Update failed' });
+                      props.push(r.ok ? { kind: 'success', message: 'Marked as contacted' } : { kind: 'error', message: r.reason Section  'Update failed' });
                     }}
                     className="flex-1 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-lg text-xs font-semibold transition-colors"
                   >
@@ -127,7 +127,7 @@ export const ConsoleQueue: React.FC<ConsoleQueueProps> = (props) => {
                   <button
                     onClick={async () => {
                       const r = await props.closeMatchInterest(m.id, 'closed');
-                      props.push(r.ok ? { kind: 'success', message: 'Case closed' } : { kind: 'error', message: r.reason ?? 'Update failed' });
+                      props.push(r.ok ? { kind: 'success', message: 'Case closed' } : { kind: 'error', message: r.reason Section  'Update failed' });
                     }}
                     className="flex-1 py-1.5 bg-surface border border-tile rounded-lg text-xs font-medium hover:bg-tint transition-colors"
                   >
@@ -139,7 +139,7 @@ export const ConsoleQueue: React.FC<ConsoleQueueProps> = (props) => {
                 <button
                   onClick={async () => {
                     const r = await props.closeMatchInterest(m.id, 'closed');
-                    props.push(r.ok ? { kind: 'success', message: 'Case closed' } : { kind: 'error', message: r.reason ?? 'Update failed' });
+                    props.push(r.ok ? { kind: 'success', message: 'Case closed' } : { kind: 'error', message: r.reason Section  'Update failed' });
                   }}
                   className="w-full mt-2 py-1.5 bg-surface border border-tile rounded-lg text-xs font-medium hover:bg-tint transition-colors"
                 >

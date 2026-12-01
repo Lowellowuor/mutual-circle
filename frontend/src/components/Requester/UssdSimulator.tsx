@@ -391,7 +391,7 @@ export const UssdSimulator: React.FC = () => {
           <div className="flex-1 p-4 overflow-y-auto font-mono bg-[#0a0a0a]">
             {showWelcomeDial ? (
               <div className="h-full flex flex-col items-center justify-center space-y-4">
-                <div className="text-4xl">??</div>
+                <div className="text-4xl">Section </div>
                 <div className="text-[#00ff88] text-xs font-mono">{USSD_CODE}</div>
                 <button
                   onClick={startSession}

@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from mtc.db.main import get_conn
-from mtc.auth.partner_signing import verify_partner_key
+from mtc.auth.partner_signing import authenticate_partner_request
 
 logger = logging.getLogger(__name__)
 
@@ -69,13 +69,13 @@ async def public_partners(conn: asyncpg.Connection = Depends(get_conn)):
     }
 
 @router.get("/me")
-async def partner_me(partner: dict = Depends(require_partner)):
+async def partner_me(partner: dict = Depends(authenticate_partner_request)):
     return partner
 
 
 @router.get("/me/redemptions")
 async def partner_redemptions(
-    partner: dict = Depends(require_partner),
+    partner: dict = Depends(authenticate_partner_request),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """List this partner's fulfillments.
@@ -179,7 +179,7 @@ class ConfirmBody(BaseModel):
 async def confirm_request(
     request_id: str,
     body: ConfirmBody,
-    partner: dict = Depends(require_partner),
+    partner: dict = Depends(authenticate_partner_request),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     req = await conn.fetchrow("SELECT id, token_hash, status FROM requests WHERE id = $1", request_id)
@@ -225,7 +225,7 @@ async def confirm_request(
 
 @router.get("/me/statement.csv")
 async def partner_statement(
-    partner: dict = Depends(require_partner),
+    partner: dict = Depends(authenticate_partner_request),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Monthly settlement statement as CSV."""
