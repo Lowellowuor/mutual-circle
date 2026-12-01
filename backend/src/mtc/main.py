@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from mtc.config import settings
 from mtc.db.main import close_pool, get_pool, health_check
+from mtc.observability.metrics import RequestObservabilityMiddleware, router as observability_router
 from mtc.routes.admin import router as admin_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
@@ -231,6 +232,8 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
+app.add_middleware(RequestObservabilityMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -271,6 +274,7 @@ app.include_router(payments_router)
 app.include_router(sms_router)
 app.include_router(ussd_router)
 app.include_router(locker_router)
+app.include_router(observability_router)
 
 
 @app.get("/")
