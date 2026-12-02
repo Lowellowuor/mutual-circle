@@ -131,8 +131,8 @@ async def erase_subject_data(
 
         await append_audit(
             conn,
-            actor_role="requester",
-            actor_id="subject",
+            actor_role="system",
+            actor_id="odpc-subject-erasure",
             action="ODPC erasure completed",
             target_hash=token,
         )
