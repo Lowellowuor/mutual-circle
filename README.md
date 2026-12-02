@@ -26,19 +26,19 @@ It is built for Kenyan rails and regulation:
 | :--- | :--- |
 | **Money in** | Paystack hosted checkout (M-Pesa and card), settled in **KES** |
 | **Reach** | Web, SMS, USSD and WhatsApp channels, plus a Flutter mobile app, via Africa's Talking |
-| **Compliance** | Designed around the **Kenya Data Protection Act (2019)** and ODPC guidance, including automatic 30-day evidence purge and a privacy export endpoint |
+| **Compliance** | Designed around the **Kenya Data Protection Act (2019)** and ODPC guidance, including automatic 30-day evidence purge and privacy export and erasure endpoints |
 | **Trust** | Double-entry ledger, HMAC hash chain, external anchoring, segregation of duties |
 
 ## Core guarantees
 
 | Invariant | How it is enforced |
 | :--- | :--- |
-| **Zero-PII requesters** | Requesters authenticate with keyed-HMAC tokens derived from normalised phone numbers. Raw numbers are never stored in relational tables, and no foreign key links donors to requesters. |
-| **Double-entry, zero-sum ledger** | All amounts are integers in `pence` (1 KES = 100 pence), posted inside serializable PostgreSQL transactions and guarded by zero-sum triggers. |
-| **Tamper-evident history** | Each posting extends an HMAC-SHA256 hash chain. The chain head is periodically published to an external anchor and publicly verifiable. |
-| **Segregation of duties** | Staff are split into mutually exclusive `enrolment`, `fulfilment` and `audit` roles with server-revocable JWTs, TOTP MFA and PostgreSQL Row-Level Security. |
-| **Reliable delivery** | SMS and partner webhooks use a transactional outbox, drained by `FOR UPDATE SKIP LOCKED` workers with backoff and a dead-letter state. |
-| **Replay and forgery defence** | Raw-body HMAC verification on payment webhooks, `Idempotency-Key` on mutations, nonce and timestamp-skew checks on partner calls. |
+| **Minimal-PII requesters** | Requesters authenticate with keyed-HMAC tokens derived from phone numbers. Phone numbers are stored only encrypted (for SMS delivery), never in plaintext. Cash donations are never linked to a request; pledges can be matched to one by design. |
+| **Double-entry, zero-sum ledger** | All amounts are integers in `pence` (1 KES = 100 pence), posted atomically and checked by a deferred zero-sum trigger at commit. |
+| **Tamper-evident history** | Each posting extends an HMAC-SHA256 hash chain. Signed snapshots of the ledger are published hourly to a public repository; auditors holding the anchor key can verify them. |
+| **Segregation of duties** | Staff are split into mutually exclusive `enrolment`, `fulfilment` and `audit` roles with server-revocable JWTs and opt-in TOTP MFA, enforced in the API layer. Row-Level Security policies for requester isolation are in place and being adopted. |
+| **Reliable delivery** | SMS delivery and dispatch events use a transactional outbox, drained by `FOR UPDATE SKIP LOCKED` workers with backoff and a dead-letter state. |
+| **Replay and forgery defence** | Raw-body HMAC verification of Paystack webhooks, `Idempotency-Key` on donation and pledge calls, nonce and timestamp-skew checks on partner calls. |
 
 ## Architecture
 
@@ -174,7 +174,7 @@ CI (`.github/workflows/ci.yml`) runs on every push and pull request to `main`:
 - **Frontend:** `tsc --noEmit` and a production build on Node 20.
 - **Backend:** Alembic migrations against a fresh PostgreSQL 16, a no-database suite (secret validation and mocked Paystack), then the full suite of 250+ integration, concurrency and RBAC tests.
 
-A separate scheduled workflow (`anchor.yml`) publishes the ledger head hash to an external anchor.
+A separate scheduled workflow (`anchor.yml`) publishes a signed ledger snapshot every hour.
 
 ## Deployment
 
@@ -193,10 +193,12 @@ After the first deploy, follow [`DEPLOYMENT.md`](./DEPLOYMENT.md) for the one-ti
 | :--- | :--- |
 | [`backend/README.md`](./backend/README.md) | Backend architecture, configuration, operations |
 | [`frontend/README.md`](./frontend/README.md) | Frontend architecture, routes, configuration, deployment |
+| [`docs/README.md`](./docs/README.md) | Index of all documentation |
 | [`docs/api-guide.md`](./docs/api-guide.md) | Authentication and integration guide for frontends and partners |
 | [`docs/openapi.json`](./docs/openapi.json) | Versioned OpenAPI 3.1 spec (179 paths) |
 | [`docs/roles.md`](./docs/roles.md) | The six roles and what each can see and do |
-| [`docs/ledger-anchoring.md`](./docs/ledger-anchoring.md) | Hash chain and external anchoring |
+| [`docs/database.md`](./docs/database.md) | Tables, migrations, double-entry accounts, Row-Level Security |
+| [`docs/ledger-anchoring.md`](./docs/ledger-anchoring.md) | Hash chain, signed anchors and verification |
 | [`docs/runbooks.md`](./docs/runbooks.md) | Incident response, key rotation, recovery |
 | [`SECURITY.md`](./SECURITY.md) | Security policy and threat model |
 | [`ROADMAP.md`](./ROADMAP.md) | Shipped work and what is next |

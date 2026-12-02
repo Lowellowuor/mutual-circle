@@ -1,121 +1,104 @@
-﻿# Roles
+# Roles
 
-Six users interact with Mutual Circle. Separate credentials, separate scope, separate data visibility. No role can escalate into another's view — enforced at the API layer.
+Six kinds of user interact with Mutual Circle. Each has separate credentials, a separate scope and separate data visibility. Staff roles are mutually exclusive and enforced in the API layer (`require_role`); see [auth.md](./auth.md) for how each one authenticates.
 
 ## 1. Requester
 
-**Who:** End beneficiary. Needs a food bundle or bill payment.
+**Who:** An end beneficiary who needs a food bundle or help paying a bill.
 
-**Auth:** POST /tokens issues an HMAC token from phone number. Raw phone hashed and discarded — never stored.
+**Auth:** `X-Token`, a 16-hex token derived from the phone number by `POST /tokens`. The phone is stored only encrypted (for SMS delivery), never in plaintext.
 
-**Day in life:**
-1. Contacts via SMS / USSD / WhatsApp / web.
-2. Declares household size (1, 2-3, 4-6, 7+).
-3. Either reserves a bundle (Tier 1, gets PIN) or submits a bill (Tier 2/3 based on amount; Tier 3 needs OCR).
-4. Receives REF-XXXXXXXX + PIN.
-5. Collects at locker, enters PIN, confirms collection.
+**Typical journey**
 
-**Can do:** submit swap/pool requests; view own requests; confirm collection (POST /requests/{id}/collect or /requests/collect with PIN); view notifications; set household size; express match interest; withdraw before dispatch.
+1. Reaches the platform by web, SMS, USSD or WhatsApp.
+2. Optionally declares household size (1 to 20).
+3. Reserves a bundle (Tier 1, receives a 4-digit PIN) or submits a bill (Tier 2 or 3 by amount).
+4. Collects at the locker with the PIN and confirms collection.
 
-**Cannot do:** see other requesters; see donor identity; see partner reconciliation data; see staff audit log.
+**Can do:** create swap and pool requests; view own requests; upload bill evidence; confirm collection; withdraw before dispatch; read notifications; set household size; express match interest; submit the intake survey; export or erase own data (`/privacy/*`).
 
-**Never sees:** their own name (not stored); the donor-recipient link (doesn't exist).
+**Cannot do:** see other requesters, donor identity, partner reconciliation data or the staff audit log.
 
 ## 2. Donor
 
-**Who:** Individual giving to the blind pool.
+**Who:** A person giving to the shared pool, or pledging goods or service credit.
 
-**Auth:** Persistent donorHash in localStorage. Survives logout/refresh. No server-side issuance — the hash is the identity.
+**Auth:** `X-Donor-Hash`, a client-generated identifier kept in the browser. It is not verified server-side.
 
-**Day in life:**
-1. Opens Donor Portal, browses campaigns + impact.
-2. Either gives cash (anonymous by default) or pledges goods/credit (matched by fulfilment).
-3. Optionally joins leaderboard with display name.
-4. Views donation history, pledges (with linked REFs), impact delta.
-5. Can verify public ledger chain status.
+**Can do:** give to the pool (`POST /donations`) and pay through Paystack; view own history; opt in to the leaderboard with a display name; create and pay pledges; view pledges and any linked request reference; read the public ledger.
 
-**Can do:** give to pool (POST /donations); view own history; opt in/out leaderboard (POST /donations/profile); create pledges (POST /pledges); view pledges with linked REFs; verify ledger (GET /ledger/public + CSV).
+**Cannot do:** see recipient identity or clinical data; see other donors.
 
-**Cannot do:** see which specific request their gift funded (field doesn't exist); see other donors; see recipient names or clinical data.
-
-**Never sees:** the recipient of any specific gift — donation-to-disbursement link is architecturally absent.
+**Privacy property.** Cash donations enter a shared pool and are never tied to a specific request: no column links a `donor_contributions` row to a `requests` row. **Pledges are different by design.** A fulfilment officer can match a pledge to a specific request (`requests.pledge_id`), and the donor can then see that request's reference. A matched pledge therefore does link that donor to that request; the recipient's identity is still never shown.
 
 ## 3. Enrolment staff
 
 **Who:** Front-line intake at a hub.
 
-**Auth:** POST /staff/login with role=enrolment, staff_id=ENROL-04, pin=****.
+**Auth:** `POST /staff/login` with `role=enrolment` (for example `staff_id=ENROL-04`), PIN, and a TOTP code once MFA is enabled.
 
-**Day in life:** logs in -> helps walk-in issue a token -> monitors enrolment metrics -> hands off to fulfilment or pool flow.
+**Can do:** read intake health (`GET /enrolment/metrics`: tokens created today, rate-limit hits today).
 
-**Can do:** view enrolment metrics (GET /enrolment/metrics); issue tokens.
+**Cannot do:** dispatch, issue vouchers, clear flags, see individual request details or donor data.
 
-**Cannot do:** dispatch, issue vouchers, clear flags, see individual request details, see donor data.
-
-**Sees:** aggregate metrics only.
+**Note.** The `channels` split and `active_salt_id` fields in that response are currently static placeholder values, not live measurements.
 
 ## 4. Fulfilment staff
 
-**Who:** Operations queue processor.
+**Who:** The operations team that processes the queue.
 
-**Auth:** POST /staff/login with role=fulfilment, staff_id=FULF-08, pin=****.
+**Auth:** `role=fulfilment` (for example `FULF-08`).
 
-**Day in life:** logs in -> Queue tab -> filters (All / Pool / Swap / Pending / Sent) -> dispatch verified requests OR issue vouchers -> match incoming pledges to specific requests -> check Depot (locker stock) and Partner till -> download statements.
+**Can do:** view the queue (`GET /fulfilment/queue`); dispatch verified pool requests; issue vouchers (`retailer` or `hospital`); redeem a voucher at the counter (`POST /fulfilment/redeem`); match pledges to requests; handle match interests; register institutions and confirm KPLC token delivery (`/admin/institutions`, `/admin/institutional-payments/*`); view depot and locker stock; download partner statements.
 
-**Can do:** view fulfilment queue (GET /fulfilment/queue); dispatch (POST /fulfilment/requests/{id}/dispatch); issue voucher (POST /fulfilment/requests/{id}/voucher); match pledge with request_id (POST /fulfilment/pledges/{id}/match); close match interests; view all vouchers; download partner statement CSV.
-
-**Cannot do:** complete OCR, clear/route risk flags, issue tokens, see donor identities.
+**Cannot do:** complete OCR, review evidence, clear or route risk flags, or enrol tokens.
 
 ## 5. Audit staff
 
-**Who:** Fraud / compliance reviewer.
+**Who:** Fraud and compliance reviewer.
 
-**Auth:** POST /staff/login with role=audit, staff_id=AUDIT-02, pin=****.
+**Auth:** `role=audit` (for example `AUDIT-02`).
 
-**Day in life:** logs in -> Queue tab -> Audit sub-tabs -> reviews flags (clear false positive with note or route to Tier 4) -> processes OCR queue (verify bill photo, mark complete) -> reviews Tier 2 photo evidence queue (approve or reject with reason) -> reviews dedup items -> exports audit log CSV.
+**Can do:** review and clear risk flags or route them to Tier 4; process the OCR queue (`POST /audit/ocr/{id}/complete`); approve or reject Tier 2 photo evidence; read the audit log and export it as CSV; run `GET /audit/reconcile` to check the double-entry balances; review dedup items.
 
-**Can do:** view flags (GET /audit/flags); route to Tier 4 or clear (POST /audit/flags/{id}/route-tier4, /clear); complete OCR (POST /audit/ocr/{id}/complete); list evidence queue (GET /audit/evidence-queue), view photo (GET /audit/evidence/{id}/photo), approve (POST /audit/evidence/{id}/approve), reject with reason (POST /audit/evidence/{id}/reject); view/export log (GET /audit/log, /audit/export.csv); view dedup items.
-
-**Cannot do:** dispatch, issue vouchers, issue tokens.
+**Cannot do:** dispatch, issue vouchers, or enrol tokens.
 
 ## 6. Partner (external institution)
 
-**Who:** KPLC, CHUI, schools, hospitals.
+**Who:** KPLC, Chui lockers, schools, hospitals, retailers.
 
-**Auth:** Static X-Partner-Key header (e.g. kplc-demo-key-2026). NOT production-grade — real deployment should issue partner JWTs. Documented limitation.
+**Auth:** Per-request HMAC signatures (`X-Partner-Id`, `X-Key-Id`, `X-Timestamp`, `X-Nonce`, `X-Signature`), with per-partner rotating keys and replay protection. A legacy signed `X-Partner-Key` is still accepted. See [auth.md](./auth.md#4-partner-signed-requests).
 
-**Day in life:** receives settlement notification (out-of-band) -> checks own redemption list -> confirms delivery / settled / disputed -> downloads statement CSV.
+**Can do:** view own profile and redemptions; redeem vouchers by PIN; confirm `delivered`, `settled` or `disputed`; download own statement CSV; report locker collections.
 
-**Can do:** view own profile (GET /partners/me); view own redemptions; confirm delivery/settlement/dispute (POST /partners/me/confirm/{request_id}); download own statement CSV.
-
-**Cannot do:** see other partners; see requester identity; see donor data; query DB directly.
-
-**Sees:** only own settlements, with masked requester tokens. Never names, never phone numbers, never clinical details.
+**Cannot do:** see other partners, requester identity (tokens are masked), donor data, or query the database directly.
 
 ## Permission matrix
 
 | Action | Requester | Donor | Enrolment | Fulfilment | Audit | Partner |
-|---|---|---|---|---|---|---|
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | Create request | own | - | - | - | - | - |
-| Confirm collection | own | - | - | - | - | - |
+| Upload bill evidence | own | - | - | - | - | - |
+| Confirm collection | own | - | - | - | - | locker only |
 | Give to pool | - | yes | - | - | - | - |
 | Create pledge | - | yes | - | - | - | - |
-| Issue token | own | - | yes | - | - | - |
+| View enrolment metrics | - | - | yes | - | - | - |
 | Dispatch request | - | - | - | yes | - | - |
 | Issue voucher | - | - | - | yes | - | - |
+| Match pledge to request | - | - | - | yes | - | - |
+| Confirm KPLC token delivery | - | - | - | yes | - | - |
 | Complete OCR | - | - | - | - | yes | - |
-| Approve/reject photo evidence | - | - | - | - | yes | - |
-| Clear risk flag | - | - | - | - | yes | - |
-| Confirm partner settlement | - | - | - | - | - | own |
+| Approve or reject photo evidence | - | - | - | - | yes | - |
+| Clear or route risk flag | - | - | - | - | yes | - |
+| Read audit log, run reconcile | - | - | - | - | yes | - |
+| Redeem voucher | - | - | - | yes | - | yes |
+| Confirm settlement | - | - | - | - | - | own |
 | View public ledger | yes | yes | yes | yes | yes | yes |
 
-## The blind-pool invariant
+(`/admin/depot`, `/admin/locker-stock` and `/admin/dedup` are open to any authenticated staff role.)
 
-No field in the database connects a specific donor to a specific disbursement. Enforced by schema, not policy.
+## Separation of duties
 
-- requests.pledge_id links a request to the pledge that funded it.
-- A pledge belongs to a donor.
-- No code path joins donation -> request.
-- Donor recognition is aggregate only.
-
-If you find a query that appears to link donor to recipient, that is a bug. Report it.
+- A staff member holds exactly one role per login, and the role is part of the signed session.
+- Whoever dispatches money (fulfilment) cannot clear the flags or verify the evidence that gate it (audit).
+- Every staff action writes to the audit log (`append_audit`) with the actor's role and ID, but the public ledger shows only an opaque `settled_by_hash`, never staff identity.

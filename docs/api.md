@@ -1,95 +1,163 @@
-﻿# Mutual Circle API Â— Developer Reference
+# API Reference
 
-Complete reference for building against the Mutual Circle backend.
+Developer reference for the Mutual Circle backend, API `v1.0.0`. For integration patterns see [api-guide.md](./api-guide.md); for credentials see [auth.md](./auth.md). The authoritative contract is [openapi.json](./openapi.json) (also served at `/openapi.json` and `/docs`).
 
-## Base URL
-
-- Local dev: http://127.0.0.1:8000
-- Interactive docs: /docs (Swagger UI) and /redoc
-- OpenAPI schema: /openapi.json
-- API version: 0.6.0
+Paths below omit the `/api/v1` prefix. Every path also works unprefixed as a legacy alias.
 
 ## Quickstart
 
-Step 1 - Issue a requester token from a phone number:
+```bash
+BASE=http://127.0.0.1:8000/api/v1
 
-    curl -X POST http://127.0.0.1:8000/tokens -H "Content-Type: application/json" -d "{\"phone\":\"+254712345678\"}"
+# 1. Get a requester token (16 hex characters)
+curl -X POST $BASE/tokens -H "Content-Type: application/json" \
+     -d '{"phone":"+254712345678"}'
+# -> {"token":"a1b2c3d4e5f6a7b8"}
 
-Returns: {"token":"a1b2c3d4e5f6a7b8"}
+# 2. Reserve a food bundle (returns a 4-digit locker PIN)
+curl -X POST $BASE/requests/swap -H "Content-Type: application/json" \
+     -H "X-Token: a1b2c3d4e5f6a7b8" \
+     -d '{"bundle_category":"family","locker_location":"Kibera Hub A"}'
 
-Step 2 - Reserve a food bundle:
+# 3. List your requests
+curl $BASE/requests/mine -H "X-Token: a1b2c3d4e5f6a7b8"
+```
 
-    curl -X POST http://127.0.0.1:8000/requests/swap -H "Content-Type: application/json" -H "X-Token: a1b2c3d4e5f6a7b8" -d "{\"bundle_category\":\"family\",\"locker_location\":\"Kibera Hub A\"}"
+## Conventions
 
-Step 3 - View your requests:
-
-    curl http://127.0.0.1:8000/requests/mine -H "X-Token: a1b2c3d4e5f6a7b8"
-
-## Error responses
-
-Every failure returns the same JSON envelope:
-
-    {"ok": false, "reason": "human-readable message", "status": 401}
-
-HTTP status codes preserved. Business failures return HTTP 200 with ok: false.
-
-## Authentication
-
-Four schemes, one per actor type.
-
-Requester - X-Token header (16-char hex, issued by POST /tokens)
-Donor - X-Donor-Hash header (client-generated persistent hash)
-Staff - Authorization: Bearer <jwt> (issued by POST /staff/login)
-Partner - X-Partner-Key header (static, per-partner, e.g. kplc-demo-key-2026)
+- **Errors:** `{"ok": false, "reason": "...", "status": <code>}`. Validation errors (`422`) also include an `errors` array.
+- **Money:** integer `pence`. KES 5,000 = `500000`.
+- **Rate limits:** 25 requests and KES 100,000 per requester token per day; `429` when exceeded.
+- **Idempotency:** optional `Idempotency-Key` header on donation and pledge creation and `/pay` calls.
 
 ## Endpoints by actor
 
-Requester (X-Token): POST /tokens, POST /requests/swap, POST /requests/pool, GET /requests/mine, POST /requests/{id}/pay, POST /requests/pool/{id}/evidence, GET /requests/pool/{id}/evidence, POST /requests/{id}/collect, GET /notifications/mine, PATCH /notifications/{id}/read, PATCH /notifications/read-all
+### Public (no credentials)
 
-Donor (X-Donor-Hash): POST /donations, GET /donations/mine, GET /donations/leaderboard, POST /pledges, GET /pledges/mine
+| Method and path | Purpose |
+| :--- | :--- |
+| `POST /tokens` | Derive a requester token from a phone number (the phone is stored encrypted for SMS delivery) |
+| `GET /stats/impact`, `GET /stats/distribution` | Aggregate impact figures |
+| `GET /campaigns`, `GET /opportunities`, `GET /helplines` | Informational lists |
+| `GET /partners/public` | Public partner directory |
+| `GET /ledger/public`, `GET /ledger/public.csv` | Public ledger summary with live chain check, and CSV export |
+| `GET /ledger/head`, `GET /ledger/anchors` | Current chain head and signed anchors |
+| `GET /surveys/aggregate`, `GET /surveys/basket-preview`, `GET /surveys/evaluate` | k-anonymised survey aggregates and basket preview |
+| `GET /health`, `GET /ready`, `GET /metrics` | Operational endpoints (unversioned) |
 
-Staff (Bearer): POST /staff/login, GET /fulfilment/queue, POST /fulfilment/requests/{id}/dispatch, POST /fulfilment/requests/{id}/voucher, GET /audit/flags, POST /audit/ocr/{id}/complete, GET /audit/evidence-queue, POST /audit/evidence/{id}/approve, POST /audit/evidence/{id}/reject
+### Requester (`X-Token`)
 
-Partner (X-Partner-Key): GET /partners/me, GET /partners/me/redemptions, POST /partners/me/confirm/{id}, POST /partner/redeem
+| Method and path | Purpose |
+| :--- | :--- |
+| `POST /requests/swap` | Reserve a food bundle. Body: `bundle_category`, `locker_location`. Returns a 4-digit PIN. |
+| `POST /requests/pool` | Request bill support. Body: `category` (`utility`, `school_fee`, `hospital_invoice`), `hashed_object_id`, `amount_pence` (max 100,000,000). |
+| `GET /requests/mine` | Your requests (latest 30) |
+| `POST /requests/{id}/withdraw` | Withdraw from `verified`, `pending_check` or `pending_evidence` |
+| `POST /requests/{id}/collect` | Confirm collection with `{"pin": "..."}` (swap requests only) |
+| `POST /requests/collect` | PIN-only collection for channels without a request ID |
+| `POST /requests/pool/{id}/evidence` | Upload bill photo (multipart `file`; JPEG, PNG or PDF; 5 MB max) |
+| `GET /requests/pool/{id}/evidence` | Retrieve your own evidence |
+| `GET /requests/vouchers/mine` | Vouchers issued against your requests |
+| `GET`/`POST /requests/household` | Read or set household size (1 to 20) |
+| `POST /requests/match/{id}/interest` | Express interest in a match opportunity |
+| `GET /notifications/mine`, `GET /notifications/unread_count` | Notifications |
+| `PATCH /notifications/{id}/read`, `PATCH /notifications/read-all` | Mark read |
+| `POST /surveys/intake`, `POST /surveys/{id}/followup`, `GET /surveys/status` | Intake questionnaire |
+| `GET /privacy/export`, `POST /privacy/erase` | Data-subject access and erasure (ODPC) |
+
+### Donor (`X-Donor-Hash`)
+
+| Method and path | Purpose |
+| :--- | :--- |
+| `POST /donations` | Give to the pool. Body: `amount_pence`, `is_anonymous` (default true), `opt_in_ledger` |
+| `GET /donations/mine`, `GET /donations/leaderboard` | History and leaderboard |
+| `GET`/`POST /donations/profile` | Leaderboard display name and opt-in |
+| `POST /donations/{id}/pay` | Start Paystack checkout; returns `authorization_url` |
+| `POST /pledges` | Pledge goods or service credit. Body: `type` (`goods`, `service_credit`), `description`, `locality`, optional `max_value_pence` |
+| `GET /pledges/mine` | Your pledges |
+| `POST /pledges/{id}/pay` | Start Paystack checkout for a cash-valued pledge |
+| `GET /payments/verify/{reference}` | Confirm a payment (only your own reference) |
+
+### Staff (`Authorization: Bearer <jwt>`)
+
+| Role | Endpoints |
+| :--- | :--- |
+| *(any)* | `POST /staff/login`, `POST /staff/logout`, `GET /staff/session`, `POST /staff/mfa/enroll`, `POST /staff/mfa/verify` |
+| *(any staff)* | `GET /admin/depot`, `GET /admin/locker-stock`, `GET /admin/dedup` |
+| `enrolment` | `GET /enrolment/metrics` |
+| `fulfilment` | `GET /fulfilment/queue`, `POST /fulfilment/requests/{id}/dispatch`, `POST /fulfilment/requests/{id}/voucher`, `GET /fulfilment/vouchers`, `POST /fulfilment/redeem`, `GET /fulfilment/redemptions`, `GET /fulfilment/pledges`, `POST /fulfilment/pledges/{id}/match`, `GET /fulfilment/match-interests`, `POST /fulfilment/match-interests/{id}/close`, `GET`/`POST /admin/institutions`, `GET /admin/institutional-payments/queue`, `GET /admin/institutional-payments/{request_id}`, `POST /admin/institutional-payments/{request_id}/confirm` |
+| `audit` | `GET /audit/flags`, `POST /audit/flags/{id}/clear`, `POST /audit/flags/{id}/route-tier4`, `GET /audit/ocr-queue`, `POST /audit/ocr/{id}/complete`, `GET /audit/evidence-queue`, `GET /audit/evidence/{id}/photo`, `POST /audit/evidence/{id}/approve`, `POST /audit/evidence/{id}/reject`, `GET /audit/log`, `GET /audit/export.csv`, `GET /audit/reconcile` |
+
+### Partner (signed requests)
+
+| Method and path | Purpose |
+| :--- | :--- |
+| `POST /partner/redeem` | Redeem a voucher. Body: `pin` (6 digits), `amount_pence` (max 10,000,000) |
+| `GET /partner/redemptions` | Redemptions for this partner |
+| `GET /partners/me`, `GET /partners/me/redemptions` | Profile and settlements (requester tokens masked) |
+| `POST /partners/me/confirm/{request_id}` | Confirm `delivered`, `settled` or `disputed`, with optional `note` |
+| `GET /partners/me/statement.csv` | Statement download |
+| `POST /locker/collection-callback` | Locker reports a door opened. Body: `locker_id`, `pin` |
+
+### Inbound channel and provider webhooks
+
+| Method and path | Caller | Notes |
+| :--- | :--- | :--- |
+| `POST /sms` | Africa's Talking | Form fields `from`, `text`; stateful menu |
+| `POST /ussd` | Africa's Talking | Form fields `sessionId`, `serviceCode`, `phoneNumber`, `text` |
+| `POST /paystack/webhook` | Paystack | Signature verified; see below |
+| `POST /webhooks/chui` | Chui lockers | `X-Webhook-Secret`; body `pin_last4`, `location`, optional `locker_id`; marks the matching `verified` swap `collected` |
 
 ## Request status lifecycle
 
-Swap path: reserved -> dispatched (optional) -> collected
-Pool path (Tier 2): pending_evidence -> pending_check -> verified -> submitted_to_partner -> fulfilled
-Pool path (Tier 3): pending_check -> verified -> submitted_to_partner -> fulfilled
-           or verified -> voucher_issued -> collected
+Allowed statuses (database constraint `requests_status_check`): `reserved`, `pending_check`, `pending_evidence`, `verified`, `submitted_to_partner`, `voucher_issued`, `fulfilled`, `collected`, `withdrawn`, `rejected`.
 
-Terminal: collected, fulfilled, withdrawn, rejected.
+```text
+Swap (Tier 1):          verified ───────────────────────────► collected
+Pool, under KES 5,000   pending_evidence ─► pending_check ─► verified ─┬► submitted_to_partner (dispatch)
+  (Tier 2):                                                             ├► voucher_issued ─► collected/fulfilled
+Pool, KES 5,000+        pending_check ─► verified ─────────────────────┤
+  (Tier 3):                                                             └► fulfilled (KPLC token delivered)
+Any pre-dispatch state ─► withdrawn      Audit rejection ─► rejected
+```
 
-## Money
+Swap requests are created directly as `verified` (the `reserved` status exists in the constraint but is not assigned on creation). Terminal states: `collected`, `fulfilled`, `withdrawn`, `rejected`. See [tiers.md](./tiers.md) and [payout.md](./payout.md).
 
-All amounts in pence (amount_pence, max_value_pence, total_pooled_pence). KES 5,000 = 500000 pence.
+## Payments (Paystack)
 
-## Reference
+Donations and pledges are paid through Paystack hosted checkout. Paystack is used only for money in; see [payout.md](./payout.md) for money out.
 
-- docs/auth.md - full auth reference
-- docs/roles.md - six-actor permission matrix
-- docs/tiers.md - tier assignment rules
-- docs/payout.md - dispatch vs voucher decision
-- /docs (Swagger UI) - interactive endpoint explorer
-- /openapi.json - machine-readable schema
-## Payment and evidence endpoints (added 2026-11)
+**`POST /donations/{id}/pay`, `POST /pledges/{id}/pay`**
 
-Paystack (donations and pledges):
-- POST /donations/{id}/pay, POST /pledges/{id}/pay — `X-Donor-Hash` auth, optional `Idempotency-Key`. Body optional: `{"email": "..."}` (passed to Paystack, never stored; without it a placeholder `donor-<id>@example.com` is used). Saves a pending payment with a unique `reference`, then opens a Paystack checkout. Returns `{"ok": true, "reference": "mc-don-...", "authorization_url": "https://checkout.paystack.com/..."}`; redirect the browser to `authorization_url`. Amount comes from the donation (`amount_pence`) or pledge (`max_value_pence`), never the body. 409 if already paid or a checkout is in progress (a pending checkout older than 30 minutes is re-checked with Paystack first), 400 if a pledge has no cash value, 503 if Paystack is unreachable.
-- POST /paystack/webhook — Paystack posts here. Requires `x-paystack-signature` = HMAC-SHA512 of the raw body keyed with `PAYSTACK_SECRET_KEY`, else 401. Acts only on `charge.success`, and only after `verify_transaction` confirms reference, amount and currency. Idempotent (a duplicate returns `{"status": "duplicate"}` and changes nothing). Responses: `paid`, `duplicate`, `rejected` (mismatch, not marked paid), `ignored`, `unknown_reference`. 500 on unexpected errors so Paystack retries.
-- GET /payments/verify/{reference} — `X-Donor-Hash` auth (404 for anyone else's reference). Used by the frontend return page `/mutual-circle/donor/payment-return`. Confirms with Paystack unless already paid. Returns `{"reference", "status": "pending|paid|failed|abandoned", "kind": "donation|pledge", "target_id", "amount_pence", "currency"}`.
+- Auth `X-Donor-Hash`; optional `Idempotency-Key`; IP-throttled.
+- Optional body `{"email": "..."}` is passed to Paystack and never stored (otherwise a placeholder address is used).
+- Saves a pending payment with a unique `reference`, then returns `{"ok": true, "reference": "mc-don-...", "authorization_url": "https://checkout.paystack.com/..."}`. Redirect the browser to `authorization_url`.
+- The amount comes from the donation (`amount_pence`) or pledge (`max_value_pence`), never from the request body.
+- `409` if already paid or a checkout is in progress (a pending checkout older than 30 minutes is re-checked with Paystack first); `400` if a pledge has no cash value; `503` if Paystack is unreachable.
 
-Payment state: `paystack_payments.status` pending -> paid | failed | abandoned (a late success still moves failed/abandoned to paid). Targets: `donor_contributions.status` and `pledges.payment_status` go unpaid -> pending_payment -> paid | payment_failed. A pledge's match `status` is never touched by payment.
+**`POST /paystack/webhook`**
 
-Requester self-pay (`POST /requests/{id}/pay`) and the M-PESA callback (`POST /mpesa/stk/callback`) were removed. Bills are paid to institutions by fulfilment staff; see docs/payout.md.
+- Requires `X-Paystack-Signature`, the HMAC-SHA512 of the raw body keyed with `PAYSTACK_SECRET_KEY`; `401` otherwise.
+- Acts only on `charge.success`, and only after Paystack's verify API confirms the reference, amount and currency.
+- Idempotent. Responses: `paid`, `duplicate`, `rejected` (mismatch, not marked paid), `ignored`, `unknown_reference`. Returns `500` on unexpected errors so Paystack retries.
 
-Tier 2 photo evidence:
-- POST /requests/pool/{id}/evidence — multipart `file`. jpeg/png/pdf, max 5 MB.
-- GET /requests/pool/{id}/evidence — token-authenticated serve.
-- GET /audit/evidence-queue — audit role.
-- POST /audit/evidence/{id}/approve — pending_check -> verified.
-- POST /audit/evidence/{id}/reject — body `{\"reason\": \"...\"}`. -> rejected.
+**`GET /payments/verify/{reference}`**
 
-object_id_display:
-`GET /requests/mine` and `POST /requests/pool` return `hashed_object_id` (64-char hash, used by partners) AND `object_id_display` (raw value requester typed, for requester and audit display only).
+- Auth `X-Donor-Hash`; `404` for anyone else's reference. Used by the frontend return page `/donor/payment-return`.
+- Returns `{"reference", "status": "pending|paid|failed|abandoned", "kind": "donation|pledge", "target_id", "amount_pence", "currency"}`.
+
+**State.** `paystack_payments.status`: `pending` → `paid` | `failed` | `abandoned` (a late success still moves `failed` or `abandoned` to `paid`). Targets: `donor_contributions.status` and `pledges.payment_status` go `unpaid` → `pending_payment` → `paid` | `payment_failed`. A pledge's match `status` is never changed by payment. A confirmed payment posts to the ledger (`DR CASH`, `CR DONATIONS_IN`).
+
+Requester self-pay and the M-PESA STK callback were removed; `mpesa_transactions` is retained for history only.
+
+## Tier 2 photo evidence
+
+1. `POST /requests/pool/{id}/evidence` with multipart `file` (JPEG, PNG or PDF, max 5 MB) moves `pending_evidence` → `pending_check`.
+2. Audit staff see it in `GET /audit/evidence-queue` and view it with `GET /audit/evidence/{id}/photo`.
+3. `POST /audit/evidence/{id}/approve` → `verified`. `POST /audit/evidence/{id}/reject` with `{"reason": "..."}` (3 to 500 characters) → `rejected`.
+
+Files are stored under `EVIDENCE_STORAGE_DIR` and deleted by the worker after `EVIDENCE_RETENTION_DAYS` (default 30).
+
+## Object identifiers
+
+`GET /requests/mine` and `POST /requests/pool` return both `hashed_object_id` (a hash used by partners and the ledger) and `object_id_display` (the raw value the requester typed, for the requester and audit display only).

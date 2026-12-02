@@ -31,10 +31,10 @@ Asynchronous **FastAPI + asyncpg** service behind the Mutual Circle platform. It
 
 - **Integer money only.** Amounts are `pence` (1 KES = 100 pence); no floats touch the ledger.
 - **Tamper-evident ledger.** Zero-sum triggers plus an HMAC-SHA256 hash chain, with public head and anchor endpoints.
-- **Three-role staff model.** `enrolment`, `fulfilment` and `audit`, with TOTP MFA, revocable JWT sessions and PostgreSQL RLS.
-- **Zero-PII requesters.** Keyed-HMAC tokens; phone numbers are encrypted at rest and hashed for lookup.
-- **Transactional outbox.** SMS and webhook delivery commits atomically with the state change.
-- **Hardened edges.** Raw-body HMAC webhook verification, idempotency keys, partner nonce and skew checks, PIN lockout.
+- **Three-role staff model.** `enrolment`, `fulfilment` and `audit`, with opt-in TOTP MFA and revocable 8-hour JWT sessions. Roles are enforced in the API layer.
+- **Minimal-PII requesters.** Keyed-HMAC tokens; phone numbers are stored only encrypted (Fernet) with a one-way hash for lookup, never in plaintext.
+- **Transactional outbox.** SMS delivery and dispatch events are queued in the same transaction as the state change.
+- **Hardened edges.** Raw-body HMAC verification of Paystack webhooks, a shared-secret check on Chui webhooks, idempotency keys on donation and pledge calls, partner nonce and skew checks, PIN lockout.
 - **Uniform errors.** Every `4xx`/`5xx` returns `{ "ok": false, "reason": "...", "status": <code> }`.
 - **Contract-first.** Versioned OpenAPI 3.1 in [`../docs/openapi.json`](../docs/openapi.json) (179 paths).
 
@@ -49,13 +49,13 @@ flowchart TB
         R --> D[Domain modules<br/>ledger · requests_ · vouchers · auth]
     end
 
-    D --> PG[(PostgreSQL<br/>serializable txns · triggers · RLS)]
+    D --> PG[(PostgreSQL<br/>row locks · triggers · RLS)]
     D --> OB[(outbox table)]
     OB --> W[Worker<br/>SKIP LOCKED]
     W --> AT[Africa's Talking SMS]
     W --> WH[Partner webhooks]
     R <--> PSK[Paystack]
-    LK[Chui lockers] -- X-Chui-Signature --> R
+    LK[Chui lockers] -- X-Webhook-Secret --> R
 ```
 
 ### Modules (`src/mtc/`)
@@ -68,13 +68,13 @@ flowchart TB
 | `ledger/` | Posting engine, hash chain, reconciliation, anchors, verification | Integer arithmetic, zero-sum, append-only chain |
 | `requests_/` | Swap and pool state machines, tier assignment | `reserved → collected → settled`; payment guard before settlement |
 | `vouchers/` | Issue, PIN verification, redemption | bcrypt PINs with 3-strike lockout |
-| `auth/`, `tokens/` | Staff sessions, TOTP, partner signing, requester HMAC tokens | Instant server-side revocation; dual-key rotation (`CURRENT`/`PREVIOUS`) |
+| `auth/`, `tokens/` | Staff sessions, TOTP, partner signing, requester HMAC tokens | Instant server-side session revocation; partner keys rotate with overlap |
 | `paystack/` | Async client and payment lifecycle | Unique pending reference; webhook plus verify-API confirmation |
 | `sms/`, `notifications/` | Africa's Talking client, in-app notifications | Enqueued through the outbox |
-| `outbox/`, `workers/` | Transactional outbox store and consumer | `FOR UPDATE SKIP LOCKED`, exponential backoff, dead-letter |
+| `outbox/`, `workers/` | Transactional outbox store and consumer (`sms_delivery`, `pool_dispatched`) | `FOR UPDATE SKIP LOCKED`, exponential backoff, dead-letter |
 | `admin/` | Evidence handling, OCR queue, flags, dispatch, export | MIME-validated uploads, 5 MB cap, retention expiry |
 | `surveys/` | Intake questionnaires and aggregate stats | k-anonymity for funder-facing aggregates |
-| `db/` | Connection pool and RLS helpers | Role-scoped policies |
+| `db/` | Connection pool and RLS helpers | Requester-isolation policies exist; the scoped-role helper is not yet used by routes |
 | `rate_limit/`, `idempotency.py` | Throttling and replay-safe mutations | `Idempotency-Key` honoured on client mutations |
 | `observability/` | Request correlation, JSON logs, Prometheus metrics | `X-Request-ID` sanitised or generated |
 | `crypto.py`, `money.py` | Field encryption and money helpers | Fernet at rest; no float math |
@@ -157,10 +157,10 @@ python -c "import secrets; print(secrets.token_hex(32))"
 | `JWT_SECRET` | Signs staff session JWTs |
 | `LEDGER_HMAC_KEY` | Keys the ledger hash chain |
 | `TOKEN_HMAC_KEY_CURRENT` | Derives requester tokens from phone numbers |
-| `TOKEN_HMAC_KEY_PREVIOUS` | Accepted during key-rotation grace period |
+| `TOKEN_HMAC_KEY_PREVIOUS` | Declared but not used by any code path today (see `../docs/auth.md`) |
 | `PARTNER_HMAC_KEY` | Partner request signing |
 | `CHUI_WEBHOOK_SECRET` | Verifies Chui locker webhooks |
-| `MESSAGING_ENCRYPTION_KEY` | Reserved for the encrypted messaging store |
+| `MESSAGING_ENCRYPTION_KEY` | Encrypts stored phone numbers (Fernet). Not in the startup check, but `POST /tokens` and SMS fail without it. |
 
 ### Staff accounts
 
@@ -206,24 +206,24 @@ Allowed origins are set in `src/mtc/main.py`: local dev (`localhost`/`127.0.0.1`
 
 | Actor | Mechanism | Headers |
 | :--- | :--- | :--- |
-| **Requester** | Keyed-HMAC token from `issue_token(phone)`; raw phone never stored or logged | `X-Token` (64 hex chars) |
-| **Staff** | PIN + RFC 6238 TOTP. DB-tracked JWT, revoked on `POST /api/v1/staff/logout` | `Authorization: Bearer <jwt>` |
-| **Partner** | Signed requests with replay protection | `X-Partner-Id`, `X-Partner-Key-Id`, `X-Timestamp` (max 300 s skew), `X-Nonce` (single-use), `X-Partner-Signature` |
+| **Requester** | Keyed-HMAC token from `issue_token(phone)`; phone stored only encrypted | `X-Token` (16 hex characters) |
+| **Staff** | PIN, plus RFC 6238 TOTP once MFA is enabled for the account. DB-tracked 8-hour JWT, revoked on `POST /api/v1/staff/logout` | `Authorization: Bearer <jwt>` |
+| **Partner** | Signed requests with replay protection | `X-Partner-Id`, `X-Key-Id`, `X-Timestamp` (max 300 s skew), `X-Nonce` (single-use), `X-Signature`. A legacy signed `X-Partner-Key` is also accepted. |
 | **Paystack webhook** | HMAC-SHA512 over the raw body, constant-time compare | `X-Paystack-Signature` |
-| **Chui lockers** | HMAC-SHA256 over the raw body | `X-Chui-Signature` |
+| **Chui lockers** | Shared secret, constant-time compare | `X-Webhook-Secret` |
 
 Role responsibilities and visibility are documented in [`../docs/roles.md`](../docs/roles.md) and [`../docs/auth.md`](../docs/auth.md).
 
 ## Money and ledger
 
-- Every posting is **double-entry** and must sum to zero; a `BEFORE INSERT` trigger rejects imbalance.
-- Transactions run at **serializable** isolation.
-- Each entry carries `HMAC-SHA256(previous_head || entry)`, forming an append-only chain.
+- Every posting is **double-entry** and must sum to zero, checked in code and by a deferred constraint trigger at commit.
+- Appends lock the chain head (`SELECT ... FOR UPDATE`), so concurrent writers cannot fork the chain.
+- Each entry carries `HMAC-SHA256(LEDGER_HMAC_KEY, previous_hash | object_hash | category | amount | settled_by)`, forming an append-only chain.
 - `GET /api/v1/ledger/head` exposes the chain head; `GET /api/v1/ledger/anchors` lists published anchors.
-- `scripts/publish_ledger_anchor.py` publishes the head to an external immutable anchor (scheduled by `.github/workflows/anchor.yml`); `scripts/verify_ledger_anchor.py` re-verifies it.
-- Donations and disbursements are **architecturally unlinked**: no column connects a gift to the request it funded.
+- `scripts/publish_ledger_anchor.py` publishes an HMAC-signed snapshot to a public git repository (hourly via `.github/workflows/anchor.yml`); `scripts/verify_ledger_anchor.py` verifies it. Verification needs the shared anchor key, so it is open to the operator and named auditors rather than the general public.
+- **Cash donations are architecturally unlinked** from requests: no column connects a gift to the request it funded. Pledges differ by design: fulfilment can match a pledge to a specific request.
 
-Details: [`../docs/ledger-anchoring.md`](../docs/ledger-anchoring.md), [`../docs/payout.md`](../docs/payout.md).
+Details: [`../docs/ledger-anchoring.md`](../docs/ledger-anchoring.md), [`../docs/payout.md`](../docs/payout.md), [`../docs/database.md`](../docs/database.md).
 
 ## Request lifecycle and tiers
 
@@ -234,7 +234,7 @@ Details: [`../docs/ledger-anchoring.md`](../docs/ledger-anchoring.md), [`../docs
 | 3 | Pool request of KES 5,000 or more (`500_000` pence) | `pending_check` (OCR must complete before dispatch) |
 | 4 | Routed by audit staff via `POST /audit/flags/{id}/route-tier4` | n/a |
 
-Swap flow: `reserved → collected → settled`. Collection uses a bcrypt-verified locker PIN with a **3-strike lockout** (auto-expires after 15 minutes). Settlement is refused unless `payment_status == 'paid'`.
+Swap flow: created `verified`, then `collected`. Collection uses a bcrypt-verified PIN, and locker and voucher PINs have a **3-strike, 15-minute lockout**. Dispatch requires the request to be `verified`, and the ledger allows each object to be settled once.
 
 See [`../docs/tiers.md`](../docs/tiers.md).
 
@@ -244,9 +244,9 @@ See [`../docs/tiers.md`](../docs/tiers.md).
 python scripts/run_worker.py --interval 5
 ```
 
-- Drains the `outbox` table (`sms_delivery` and partner webhooks) with `FOR UPDATE SKIP LOCKED`, so multiple workers are safe.
-- Retries with exponential backoff; exhausted messages move to `dead_letter`.
-- Runs `run_maintenance_jobs`: expired PIN lockout cleanup and the 30-day evidence purge.
+- Drains the `outbox` table with `FOR UPDATE SKIP LOCKED`, so multiple workers are safe. Handlers: `sms_delivery` (sends SMS) and `pool_dispatched` (currently logs an acknowledgement). A topic with no handler goes straight to `dead_letter`.
+- Retries with exponential backoff (30 s up to 1 hour, 5 attempts); exhausted messages move to `dead_letter`.
+- Runs `run_maintenance_jobs`: deletes expired partner nonces, expired PIN lockouts, staff sessions 30 days past expiry, and evidence files past retention. Use `--once` for a single cycle.
 
 Run it as its own process or container (the `worker` process in `fly.toml`, the `worker` line in `Procfile`, the `worker` service in `docker-compose.yml`).
 
@@ -323,7 +323,7 @@ Use a **persistent volume or S3/R2 mount** for `EVIDENCE_STORAGE_DIR`; container
 ## Production cutover checklist
 
 1. `ENVIRONMENT=production`, and `python scripts/preflight_check.py` exits `0`.
-2. Distinct 64-character secrets for `JWT_SECRET`, `LEDGER_HMAC_KEY`, `TOKEN_HMAC_KEY_CURRENT`, `PARTNER_HMAC_KEY`, `CHUI_WEBHOOK_SECRET`; bcrypt hashes for all three staff roles.
+2. Distinct 64-character secrets for `JWT_SECRET`, `LEDGER_HMAC_KEY`, `TOKEN_HMAC_KEY_CURRENT`, `PARTNER_HMAC_KEY`, `CHUI_WEBHOOK_SECRET` and `MESSAGING_ENCRYPTION_KEY`; bcrypt hashes for all three staff roles; MFA enrolled for each staff account.
 3. Live Paystack key (`sk_live_...`) and webhook URL `https://<api-host>/api/v1/paystack/webhook`.
 4. Production Africa's Talking credentials (`AT_ENVIRONMENT=production`, `AT_USERNAME`, `AT_API_KEY`, `AT_SENDER_ID`).
 5. PostgreSQL with `?sslmode=require` and point-in-time recovery enabled.
@@ -334,13 +334,13 @@ Use a **persistent volume or S3/R2 mount** for `EVIDENCE_STORAGE_DIR`; container
 
 ## Operations and runbooks
 
-[`../docs/runbooks.md`](../docs/runbooks.md) covers:
+[`../docs/runbooks.md`](../docs/runbooks.md) covers ten runbooks, including:
 
 - Dead-letter outbox recovery
 - PIN brute-force lockouts
 - Ledger hash-chain and anchor verification
 - Staff TOTP device loss
-- Key rotation (`TOKEN_HMAC_KEY_CURRENT` → `PREVIOUS`)
+- Key rotation guidance (which keys must never change)
 
 ## Project structure
 

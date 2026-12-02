@@ -151,10 +151,10 @@ Set the backend's `PAYSTACK_CALLBACK_URL` to the deployed `.../donor/payment-ret
 
 ## Identity and privacy
 
-- **Requesters** sign in with a one-time code; the backend returns a keyed-HMAC token. No name or raw phone number is held in the UI after sign-in.
+- **Requesters** sign in with a phone number and a one-time code; the backend returns a keyed-HMAC token. The code is currently a **demo-mode simulation**: the server does not verify an SMS OTP yet (see `docs/auth.md`, Known limitations).
 - **Donors** are identified by a random, anonymous `donor-xxxxxxxx` hash kept in `localStorage` (`mtc-donor-hash`). It survives refresh and logout; clearing browser data creates a new identity. If storage is blocked, the app falls back to a shared anonymous hash.
 - **Staff** sign in through the console and receive a server-revocable session.
-- The UI never displays which donation funded which request, because no such link exists in the backend.
+- The UI never shows which cash donation funded which request, because no such link exists. A donor's *pledge*, once matched by fulfilment, does show the linked request reference (never the recipient).
 
 ## Design system
 

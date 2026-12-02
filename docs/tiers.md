@@ -1,61 +1,58 @@
-﻿# Verification tiers
+# Verification Tiers
 
-Source of truth: `backend/src/mtc/requests_/tiers.py`
+Source of truth: `backend/src/mtc/requests_/tiers.py`. Tiers decide how much checking a request gets before money or goods move.
 
 ## Rules
 
 `assign_tier(category, amount_pence)`:
 
 | Condition | Tier |
-|---|---|
-| category == 'swap_bundle' | 1 |
-| amount_pence >= 500_000 (KES 5,000) | 3 |
-| otherwise | 2 |
+| :--- | :--- |
+| `category == "swap_bundle"` | 1 |
+| `amount_pence >= 500_000` (KES 5,000) | 3 |
+| otherwise (utility, school fee, hospital invoice under KES 5,000) | 2 |
 
 `initial_status(tier)`:
 
 | Tier | Initial status | Meaning |
-|---|---|---|
-| 1 | verified | Self-declared + rate limits + 5% audit |
-| 2 | pending_evidence | Requires photo evidence; staff reviews before verified |
-| 3 | pending_check | Awaits OCR in audit queue |
-| 4 | (assigned later) | Anomaly detection, not set at creation |
+| :--- | :--- | :--- |
+| 1 | `verified` | Self-declared, rate-limited, sampled audit. Ready for pickup immediately. |
+| 2 | `pending_evidence` | The requester must upload a photo of the bill. Staff review it before the request becomes `verified`. |
+| 3 | `pending_check` | Awaits the OCR check in the audit queue. |
+| 4 | *(none)* | Anomaly handling. Never assigned automatically: no amount or category maps to tier 4. |
 
-## Constants
+Constant: `TIER_3_THRESHOLD_PENCE = 500_000`.
 
-- `TIER_3_THRESHOLD_PENCE = 500_000` — KES 5,000 threshold
+## Flows
 
-## Flow
+**Swap (food bundle), Tier 1.** Created as `verified` with a 4-digit locker PIN. The requester collects with the PIN, or the locker reports it through a webhook, and the request becomes `collected`. See [api.md](./api.md).
 
-**Swap (food bundle):** always tier 1 â†’ verified â†’ fulfilment dispatches immediately.
+**Pool request, Tier 2 (under KES 5,000).**
 
-**Pool (utility / school / hospital):**
-- Under KES 5,000 â†’ tier 2 â†’ verified â†’ dispatch allowed
-- At or over KES 5,000 â†’ tier 3 â†’ pending_check â†’ must pass
-  `POST /audit/ocr/{id}/complete` (sets status='verified') before dispatch
+1. `POST /requests/pool` creates the request as `pending_evidence`.
+2. The requester uploads a photo: `POST /requests/pool/{id}/evidence` (JPEG, PNG or PDF, 5 MB max) moves it to `pending_check`.
+3. Audit staff review it in the Evidence queue: **approve** sets `verified` (the requester is notified), **reject** sets `rejected` with a reason.
+4. Fulfilment can now dispatch or issue a voucher ([payout.md](./payout.md)).
 
-## Tier 4
+**Pool request, Tier 3 (KES 5,000 or more).**
 
-Anomaly-detection tier. Set by audit staff via
-`POST /audit/flags/{id}/route-tier4`. Not auto-assigned. No amount or
-category maps to tier 4 in `assign_tier`.
+1. `POST /requests/pool` creates the request as `pending_check`.
+2. Audit staff process it in the OCR queue; `POST /audit/ocr/{id}/complete` sets `verified`.
+3. Dispatch is refused with `409` until the request is `verified`.
+
+**Tier 4.** Audit staff can route a flagged request with `POST /audit/flags/{id}/route-tier4`. They can also clear a false positive with `POST /audit/flags/{id}/clear` (a note is required).
+
+## Related controls
+
+- **Daily limits** per requester token: 25 requests and KES 100,000.
+- **One settlement per object:** the ledger rejects a second settlement for the same `object_hash`, so the same bill cannot be paid twice (`409` on dispatch).
+- **Withdrawal** is allowed from `verified`, `pending_check` and `pending_evidence`.
 
 ## Where used
 
-- `create_pool` in `mtc/requests_/pool.py`
 - `create_swap` in `mtc/requests_/swap.py`
+- `create_pool` in `mtc/requests_/pool.py`
 
 ## Test coverage
 
-- A2: Tier 3 request â†’ status='pending_check'
-- A7: Dispatch blocked (409) while tier 3 pending
-- A10: OCR complete â†’ status='verified'
-- A12: Dispatch succeeds after verification
-## Tier 2 photo flow (R.U.T.H 4.3 fallback)
-
-1. Requester submits pool request -> status=pending_evidence
-2. PoolFlow shows photo step; requester uploads JPEG/PNG/PDF -> status=pending_check
-3. Audit staff sees it in Console -> Queue -> Evidence sub-tab
-4. Approve -> verified (requester notified). Reject -> rejected with reason.
-
-Legacy rows without `metadata.raw_object_id` show the hash in audit review (raw value unavailable).
+`tests/test_requests.py` and `tests/test_dispatch.py` cover tier assignment, the dispatch guard while a Tier 3 request is `pending_check`, OCR completion setting `verified`, and dispatch succeeding afterwards.

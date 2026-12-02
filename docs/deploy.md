@@ -1,246 +1,140 @@
-﻿# Deployment
+# Deployment
 
-Frontend on GitHub Pages. Backend on any ASGI host. Database on Neon Postgres.
+Backend: a stateless FastAPI service (Docker image) plus an outbox worker, on any container host. Database: PostgreSQL (Neon supported). Frontend: a static Vite build. See also [`../DEPLOYMENT.md`](../DEPLOYMENT.md) for the one-time first-deploy business setup, and [database.md](./database.md) for migrations.
 
 ## Local development
 
-### Prerequisites
-- Python 3.11+ (https://www.python.org/downloads/)
-- Node.js 20+ (https://nodejs.org/)
-- Neon Postgres account (https://neon.tech/)
+**Prerequisites:** Python 3.11+, Node.js 20+, and PostgreSQL 15+ (Docker is the easiest source).
 
-### Backend
-    cd backend
-    python -m venv .venv
-    .\.venv\Scripts\Activate.ps1
-    .\.venv\Scripts\pip install -e .
-    Copy-Item .env.example .env
-    .\.venv\Scripts\alembic upgrade head
-    .\.venv\Scripts\python -m uvicorn mtc.main:app --host 127.0.0.1 --port 8000 --app-dir src
+```bash
+# Database (from the repo root)
+docker compose up -d postgres
 
-Wait for "Application startup complete." Leave running.
+# Backend
+cd backend
+python -m venv .venv
+source .venv/bin/activate              # Windows: .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt        # there is no pyproject.toml
+cp .env.example .env                   # Windows: Copy-Item .env.example .env
+# set DATABASE_URL_MAIN and the secrets in .env (see below)
+alembic upgrade head
+uvicorn mtc.main:app --reload --host 127.0.0.1 --port 8000 --app-dir src
 
-### Frontend (second terminal)
-    cd frontend
-    npm install --legacy-peer-deps
-    npm run dev
+# Worker (second terminal): delivers SMS and housekeeping
+python scripts/run_worker.py --interval 5     # add --once for a single cycle
 
-Open http://localhost:3000/mutual-circle/ — the /mutual-circle/ suffix is intentional (see frontend/vite.config.ts base).
+# Frontend (third terminal)
+cd frontend
+npm install --legacy-peer-deps
+npm run dev                            # http://localhost:3000/mutual-circle/
+```
 
-### Integration test (third terminal)
-Stop demo backend first — the test kills all venv python during setup.
+The `/mutual-circle/` suffix is intentional (the `base` setting in `frontend/vite.config.ts`).
 
-    & .\scripts\integration-test.ps1
+**Full stack in Docker:** `docker compose up --build` starts Postgres (`:5432`), the API (`:8000`) and the worker. Compose overrides `DATABASE_URL_MAIN` to its own Postgres and reads the rest from `backend/.env`.
 
-Expected: Total: 47 / 47 passed.
+**Tests.** `cd backend && pytest -q` needs a live Postgres, migrations applied, and the dummy environment from `.github/workflows/ci.yml`. `scripts/integration-test.ps1` runs an end-to-end check against a temporary backend on port 8010 (it stops stray venv Python processes first, so stop your dev server before running it).
 
 ## Environment variables (backend)
 
-| Variable | Format | Generate with |
-|---|---|---|
-| DATABASE_URL_MAIN | postgresql://user:pass@host/db?sslmode=require | Neon dashboard |
-| LEDGER_HMAC_KEY | 64 hex chars | python -c "import secrets; print(secrets.token_hex(32))" |
-| TOKEN_HMAC_KEY_CURRENT | 64 hex chars | same |
-| TOKEN_HMAC_KEY_PREVIOUS | 64 hex chars | same |
-| MESSAGING_ENCRYPTION_KEY | 64 hex chars | same |
-| JWT_SECRET | 64 hex chars | same |
-| PARTNER_HMAC_KEY | 64 hex chars | same |
-| STAFF_*_PIN_HASH (3 vars) | bcrypt $2b$12$... | python -c "import bcrypt; print(bcrypt.hashpw(b'PIN', bcrypt.gensalt()).decode())" |
-| PAYSTACK_SECRET_KEY | sk_test_... (local) / sk_live_... (production) | Paystack dashboard -> Settings -> API Keys & Webhooks. Only in backend/.env. Required (32+ chars) in production. |
-| PAYSTACK_CURRENCY | ISO code, default KES | Must be a currency your Paystack account can charge |
-| PAYSTACK_CALLBACK_URL | URL, default http://localhost:3000/mutual-circle/donor/payment-return | The frontend return page; production: https://<owner>.github.io/mutual-circle/donor/payment-return |
+Defaults live in `backend/src/mtc/config.py`. Generate each secret independently:
 
-## Database (Neon)
+```bash
+python -c "import secrets; print(secrets.token_hex(32))"
+```
 
-- DATABASE_URL_MAIN must include ?sslmode=require for Neon.
-- Migration chain (linear):
-      000_baseline         -> 21 app tables + 13 indexes (post-005 shape)
-      001_ledger           -> ledger_entries (append-only hash chain)
-      002_collected_status -> ensures 'collected' in requests.status CHECK
-      003_idempotency_keys -> idempotency_keys
-      004_pledge_request_link -> requests.pledge_id FK
-      005_notification_read_at -> notifications.read_at
-- All 001-005 are idempotent (IF NOT EXISTS / IF EXISTS / early-return).
-  000_baseline is first, so 002/004/005 no-op on a fresh DB where 000
-  already created the schema at post-005 shape.
-- **Fresh DB:** `alembic upgrade head` — one command creates the entire
-  schema (21 tables from 000_baseline, then ledger_entries from 001,
-  then idempotency_keys from 003, plus all indexes). 002/004/005 are
-  no-ops because 000 already created the schema at post-005 shape.
+| Variable | Required | Notes |
+| :--- | :--- | :--- |
+| `ENVIRONMENT` | | `development` (default), `staging`, `production` |
+| `DATABASE_URL_MAIN` | yes | `postgresql://user:pass@host/db`; add `?sslmode=require` for Neon or any remote host |
+| `JWT_SECRET` | prod | Signs staff session JWTs |
+| `LEDGER_HMAC_KEY` | prod | Keys the ledger hash chain. Never change after launch without a migration plan. |
+| `TOKEN_HMAC_KEY_CURRENT` | prod | Derives requester tokens. Do not change after launch (see [auth.md](./auth.md#key-rotation)). |
+| `TOKEN_HMAC_KEY_PREVIOUS` | | Declared but not used by any code path |
+| `PARTNER_HMAC_KEY` | prod | Legacy signed partner keys |
+| `CHUI_WEBHOOK_SECRET` | prod | Compared with the `X-Webhook-Secret` header |
+| `PAYSTACK_SECRET_KEY` | prod | `sk_test_...` locally, `sk_live_...` in production; also verifies webhook signatures |
+| `AT_API_KEY` | prod | Africa's Talking |
+| `MESSAGING_ENCRYPTION_KEY` | yes in practice | Encrypts stored phone numbers (Fernet). Not in the startup check, but `POST /tokens` and SMS fail without it. |
+| `STAFF_ENROL_ID`, `STAFF_FULF_ID`, `STAFF_AUDIT_ID` | prod, staging | Staff login IDs |
+| `STAFF_ENROL_PIN_HASH`, `STAFF_FULF_PIN_HASH`, `STAFF_AUDIT_PIN_HASH` | prod, staging | bcrypt hashes: `python -c "import bcrypt; print(bcrypt.hashpw(b'PIN', bcrypt.gensalt()).decode())"` |
+| `PAYSTACK_CURRENCY` | | Default `KES`; must be a currency your account can charge |
+| `PAYSTACK_CALLBACK_URL` | | Default `http://localhost:3000/mutual-circle/donor/payment-return`; production: your deployed return page |
+| `AT_ENVIRONMENT`, `AT_USERNAME`, `AT_SENDER_ID` | | Default `sandbox`; set `production` and your credentials live |
+| `EVIDENCE_STORAGE_DIR`, `EVIDENCE_MAX_SIZE_MB`, `EVIDENCE_RETENTION_DAYS` | | Defaults `uploads/evidence`, `5`, `30` |
+| `LOG_LEVEL`, `DB_COMMAND_TIMEOUT` | | Defaults `info`, `10` seconds |
+| `LEDGER_ANCHOR_HMAC_KEY`, `LEDGER_ANCHOR_REPO_DIR`, `LEDGER_ANCHOR_REPO_URL` | anchoring only | Read by the publisher script from the process environment; see [ledger-anchoring.md](./ledger-anchoring.md) |
 
-- **Existing DB already at 005** (e.g. the current Neon instance):
-  **do nothing.** Alembic sees the DB at 005 = head of the chain. 000
-  is an ancestor Alembic infers was applied — you cannot be at 005
-  without having gone through it. `alembic upgrade head` returns
-  "already at head, nothing to do".
+**Production fail-fast.** With `ENVIRONMENT=production` the app refuses to start unless `JWT_SECRET`, `LEDGER_HMAC_KEY`, `TOKEN_HMAC_KEY_CURRENT`, `PARTNER_HMAC_KEY`, `CHUI_WEBHOOK_SECRET`, `PAYSTACK_SECRET_KEY` and `AT_API_KEY` are each at least 32 characters. In `staging` and `production`, missing staff IDs or PIN hashes also stop startup. Run `python backend/scripts/preflight_check.py` before every cutover.
 
-- **Never stamp backwards on an existing DB.** Stamping to 000 (or
-  any earlier revision) resets the version tracker, and the next
-  `upgrade head` will attempt to re-run migrations against a schema
-  that already exists. 001 has no IF NOT EXISTS on its CREATE TABLE,
-  so this fails with "relation ledger_entries already exists". A prior
-  version of this doc recommended stamping to an older revision —
-  same problem, same failure mode.
+## Backend targets
 
-- **The correct way to inspect state is `alembic current`.** It reads
-  the DB's version table, not the migration files, so it always
-  reflects reality. If `current` says `005_notification_read_at
-  (head)` and `heads` says the same, you're done.
+All targets run the same image and the same start command: `alembic upgrade head`, then Uvicorn. **Always run the worker as well as the API**, or SMS and housekeeping will not run.
 
-- Always `pg_dump` before touching a live DB.
+| Target | Config | Notes |
+| :--- | :--- | :--- |
+| **Docker** | `backend/Dockerfile` | Multi-stage, Python 3.11-slim, non-root user `mtc`, exposes 8000, `HEALTHCHECK` on `/health` |
+| **Fly.io** | `fly.toml` | Region `jnb`; process groups `app` (migrates then serves) and `worker`; HTTPS forced; one machine always on; `/health` check every 15 s |
+| **Railway** | `railway.toml` | Dockerfile build, `/health` check, restart on failure (5 retries). Add a second service running `python scripts/run_worker.py --interval 5` for the worker. |
+| **Procfile hosts** | `backend/Procfile` | `web` and `worker` entries |
+| **Vercel (serverless)** | `vercel.json`, `api/index.py` | Serves the API from the same project as the frontend. See the caveats below. |
 
-## Verifying the migration on a fresh Postgres
+**Vercel caveats.** `api/index.py` strips the `/api` prefix before handing the request to FastAPI, so call the legacy unversioned paths there (`/api/tokens`, not `/api/api/v1/...`); `VITE_API_URL=/api` does this. A serverless function cannot run the worker and has no persistent disk, so SMS delivery and photo evidence need a separate worker and storage.
 
-To confirm a fresh install produces the same schema as the current
-Neon instance:
+**Persistent evidence storage.** Mount a volume (or object-storage mount) at `EVIDENCE_STORAGE_DIR`. Container filesystems are ephemeral, so uploads vanish on redeploy otherwise.
 
-    # 1. Create a scratch Postgres (Neon free tier, or local)
-    #    Take the connection URL, including ?sslmode=require
+## Frontend
 
-    # 2. Point DATABASE_URL_MAIN at it in backend/.env, then:
-    cd backend
-    .\.venv\Scripts\alembic.exe upgrade head
+The frontend is a static build (`npm run build` in `frontend/`, output `frontend/dist`). Set `VITE_API_URL` at build time; there is no runtime config. See [`../frontend/README.md`](../frontend/README.md).
 
-    # Expected: 6 "Running upgrade" lines (000 -> 001 -> 002 -> 003 -> 004 -> 005)
-    # with no errors.
+- **GitHub Pages:** `VITE_API_URL=https://<api-host> npm run deploy` in `frontend/`. It builds, copies `index.html` to `404.html` (SPA fallback), and publishes with `gh-pages`. There is no GitHub Actions workflow for the frontend deploy; the repository's workflows are `ci.yml` (lint, build, tests) and `anchor.yml` (hourly ledger anchor).
+- **Vercel:** `vercel.json` builds with `npm run build` and rewrites `/api/*` to the function and everything else to `index.html`.
+- **Other static hosts:** serve `dist/` with a fallback to `index.html` (nginx: `try_files $uri $uri/ /index.html;`; Netlify and similar: rewrite all paths).
 
-    # 3. Count tables in the scratch DB:
-    psql $env:DATABASE_URL_MAIN -c "\dt"
-    # Expected: 25 tables
-    #   21 from 000_baseline
-    #   + ledger_entries (from 001)
-    #   + idempotency_keys (from 003)
-    #   + alembic_version (Alembic's own)
+The backend must allow the frontend origin in CORS (`backend/src/mtc/main.py`). `localhost`/`127.0.0.1` on ports 3000 and 5173 and `https://lowellowuor.github.io` are allowed by default. `127.0.0.1` and `localhost` are different origins to a browser.
 
-    # 4. Spot-check the requests table:
-    psql $env:DATABASE_URL_MAIN -c "\d requests"
-    # Expected: 12 columns including id, token_hash, type, category,
-    # amount_pence, hashed_object_id, metadata, tier, status,
-    # created_at, updated_at, pledge_id
+## Continuous integration
 
-    # 5. Compare to production:
-    #    Regenerate _c1_dump/live_schema.txt against Neon and diff
-    #    the two \dt outputs. They should match exactly (aside from
-    #    alembic_version contents).
+`.github/workflows/ci.yml` runs on pushes and pull requests to `main`:
 
-If a migration fails on the fresh DB, the error names the specific
-ALTER or CREATE that drifted. Fix 000_baseline to match, re-run
-`alembic downgrade base && alembic upgrade head` on the scratch DB.
+1. **Frontend:** Node 20, `npm install --legacy-peer-deps`, `tsc --noEmit`, `npm run build`.
+2. **Backend:** PostgreSQL 16, install `requirements.txt`, run migrations, run the no-database tests, then the full suite.
 
-## Frontend deployment (GitHub Pages)
+## Paystack webhooks
 
-.github/workflows/deploy.yml runs on every push to main:
-checkout -> Node 20 -> npm install --legacy-peer-deps in frontend/ -> npm run build -> copy frontend/dist/index.html to 404.html (SPA fallback) -> deploy-pages.
+Two things confirm a payment, and both ask Paystack's verify API before marking anything paid:
 
-Live site: https://<owner>.github.io/mutual-circle/
+1. **Return page.** After checkout Paystack redirects the donor to `PAYSTACK_CALLBACK_URL`, and the page calls `GET /payments/verify/{reference}`. This works on localhost with no tunnel.
+2. **Webhook.** Paystack posts `charge.success` to `POST /paystack/webhook`, which catches donors who closed the tab before returning. Paystack must reach it, so production needs the URL set in the dashboard and local testing needs a tunnel.
 
-### VITE_API_URL in CI
+Production: set the **Live** webhook URL to `https://<api-host>/api/v1/paystack/webhook`.
 
-frontend/src/lib/apiClient.ts:
-    const BASE = (import.meta.env.VITE_API_URL as string | undefined) ??  'http://127.0.0.1:8000';
+Local testing with a tunnel:
 
-VITE_API_URL is baked in at build time. The deploy workflow passes the `VITE_API_URL` repository secret to the build. If the secret is unset, the build warns and the frontend falls back to 127.0.0.1:8000, which won't work for remote users.
+```bash
+cloudflared tunnel --url http://localhost:8000      # copy the https://<random>.trycloudflare.com URL
+```
 
-To configure deployment:
-1. Add `VITE_API_URL` as a repository secret (Settings -> Secrets and variables -> Actions).
-2. Ensure backend CORS `allow_origins` includes the GitHub Pages origin.
+In the Paystack dashboard, **Test mode** → Settings → API Keys & Webhooks → **Test Webhook URL**: `https://<random>.trycloudflare.com/api/v1/paystack/webhook`.
 
-## Backend deployment
-
-Backend is stateless — all state in Neon. Any ASGI host works.
-
-- Railway: pip install -e . as build, uvicorn mtc.main:app --host 0.0.0.0 --port $PORT --app-dir src as start.
-- Render: same shape, uses $PORT env var.
-- Fly.io: requires Dockerfile (none in repo).
-- Traditional VM (Lightsail / DO): full control, more ops work.
-
-Production start command (no --reload):
-    uvicorn mtc.main:app --host 0.0.0.0 --port 8000 --app-dir src
+- No `.env` change or restart is needed; signatures are checked with `PAYSTACK_SECRET_KEY`. Bad or missing signatures get `401`.
+- Quick tunnels get a new URL each time cloudflared restarts, so paste the new one each time.
+- To confirm: make a test donation with a Paystack test card and look for `Paystack webhook: reference=... outcome=paid` in the log. A second delivery logs `duplicate` and changes nothing.
+- A tunnel exposes your local backend to the internet while it runs. Stop it afterwards, and never point the Live webhook at a laptop tunnel.
 
 ## Post-deploy smoke test
 
-1. Invoke-RestMethod "https://your-backend/health" — expect ok=True, db=connected.
-2. GET /stats/impact and /partners/public — expect JSON with data.
-3. Open https://<owner>.github.io/mutual-circle/ — impact numbers should appear (proves CORS works).
-4. Full swap round-trip: phone -> OTP -> swap -> PIN -> collect.
+1. `GET /health` returns `{"ok": true, "db": "connected", ...}` and `GET /ready` returns `{"ready": true}`.
+2. `GET /stats/impact` and `GET /partners/public` return JSON.
+3. `GET /metrics` shows `mtc_outbox_queue_depth` with `dead_letter` at 0.
+4. Open the frontend; impact numbers appear (this proves CORS and `VITE_API_URL`).
+5. A full swap round trip: token, reserve, PIN, collect.
+6. A staff login succeeds, and you can enrol MFA.
+7. The worker log shows cycles completing; `job_runs` has a recent `security_housekeeping` success.
 
 ## Operational gotchas
 
-### Windows: zombie socket on port 8000
-Stop uvicorn with Ctrl+C. Never Stop-Process — it leaves the port in LISTEN state for hours. If already stuck: reboot (only reliable fix). Integration test runs on port 8010 to avoid this.
-
-### Pycache staleness
-If source changes don't take effect:
-    Get-ChildItem "backend\src" -Recurse -Filter "__pycache__" -Directory | Remove-Item -Recurse -Force
-Then restart uvicorn.
-
-### Integration test kills port 8000
-The test pre-kills all venv python. Order: stop demo backend -> run test -> start demo backend.
-
-### CORS 127.0.0.1 vs localhost
-Different origins to a browser. Backend CORS allow_origins must contain both if you use both.
-
-## Container & Dual-Process Deployment (P6)
-- `backend/Dockerfile`: Multi-stage Python 3.11-slim production image running as non-root `mtc` user with `/health` check.
-- `backend/Procfile`: Defines both `web` (FastAPI + Alembic migrations) and `worker` (`python scripts/run_worker.py --interval 5`).
-- `fly.toml`: Fly.io dual-process config (`app` + `worker` process groups, `jnb` primary region).
-- `railway.toml`: Railway Dockerfile deploy config (run a second service with `python scripts/run_worker.py --interval 5` for the outbox worker).
-- `docker-compose.yml`: Local full-stack production-parity environment (`postgres` + `api` + `worker`).
-
-## Paystack webhook locally (cloudflared)
-
-Donations and pledges are paid through Paystack's hosted checkout. Two
-things confirm a payment, and both ask Paystack's verify API before
-marking anything paid:
-
-1. **Return page** — after checkout Paystack redirects the browser to
-   `PAYSTACK_CALLBACK_URL` (`/mutual-circle/donor/payment-return`), which
-   calls `GET /payments/verify/{reference}`. This works on localhost with
-   no tunnel, because it is the donor's own browser making the call.
-2. **Webhook** — Paystack POSTs `charge.success` to
-   `POST /paystack/webhook`. This catches payments where the donor closed
-   the tab before being redirected. Paystack's servers must reach it, so
-   locally you need a tunnel.
-
-```bash
-# Terminal 1: backend on :8000 (see "Backend" above)
-
-# Terminal 2: cloudflared quick tunnel to the backend
-cloudflared tunnel --url http://localhost:8000
-# copy the https://<random>.trycloudflare.com URL it prints
-```
-
-Then in the Paystack dashboard, **Test mode** -> Settings -> API Keys &
-Webhooks -> **Test Webhook URL**:
-
-```text
-https://<random>.trycloudflare.com/paystack/webhook
-```
-
-Notes:
-
-- No `.env` change or uvicorn restart is needed: the webhook URL lives in
-  the Paystack dashboard, and signatures are checked with
-  `PAYSTACK_SECRET_KEY` (HMAC-SHA512 of the raw body, header
-  `x-paystack-signature`). Requests with a bad or missing signature get 401.
-- Quick tunnels get a new URL every time cloudflared restarts. Paste the
-  new one into the dashboard each time.
-- To check it works: make a test donation, pay with a Paystack test card,
-  and look for `Paystack webhook: reference=... outcome=paid` in the
-  uvicorn log. A second delivery of the same event logs `duplicate` and
-  changes nothing.
-- The tunnel exposes your local backend to the internet while it runs.
-  Stop it when you are done.
-- Never point the **Live** webhook URL at a laptop tunnel.
-
-## SPA fallback for /donor and /admin
-
-One build serves all apps. /donor and /admin return the same index.html as /; the client router picks which app to lazy-load.
-
-- GitHub Pages: copy dist/index.html to dist/404.html after build
-- Vercel/Netlify: rewrite all paths to /index.html
-- nginx: try_files $uri $uri/ /index.html;
-
-## Evidence uploads
-
-Tier 2 photo files write to backend/uploads/evidence/ (gitignored). In production, mount to persistent storage or set EVIDENCE_STORAGE_DIR outside the app bundle.
+- **Windows port 8000 stuck in LISTEN:** stop Uvicorn with Ctrl+C. `Stop-Process` can leave the port bound for hours; a reboot is the reliable fix. The integration test uses port 8010 for this reason.
+- **Stale bytecode:** if source changes seem ignored, delete `__pycache__` under `backend/src` and restart.
+- **`/health` reports `version: 0.6.0`** while the OpenAPI schema reports `1.0.0`; the strings in `main.py` have not been updated together.
+- **Docker Compose:** the worker waits for the API healthcheck, so first startup can take a short while.

@@ -1,33 +1,111 @@
-# Verifying an anchored ledger snapshot
+# Ledger and Anchoring
 
-The API exposes the current ledger head at `/ledger/head` and signed snapshots at `/ledger/anchors`. The publisher records an Ed25519 signature over a manifest containing the UTC publication time, entry count, ledger head, and SHA-256 digest of the exact public CSV export. It publishes immutable manifest files and the verifier script to the configured public git repository.
+How the ledger is built, how its history is made tamper-evident, and how to verify a published anchor.
 
-## Configure the signer
+## The ledger
 
-Generate a single 32-byte HMAC secret, put it in the deployment secret store, and distribute it to named auditors under written agreement. The operator and auditors can verify anchors; third parties cannot without the shared key. Never commit the secret. To upgrade to public verification later, add an `ed25519-v1` scheme value and a new sign path; existing `hmac-v1` anchors remain valid.
+Two tables work together (migrations 001, 025, 026):
 
-```sh
-python -c "import base64, os; print('LEDGER_ANCHOR_HMAC_KEY='+base64.b64encode(os.urandom(32)).decode())"
+| Table | Role |
+| :--- | :--- |
+| `ledger_entries` | Append-only event log. Each row has `object_hash`, `category`, `amount_pence`, `settled_by_hash`, `previous_entry_hash`, `entry_hash`. |
+| `ledger_postings` | Double-entry lines for an entry: `(entry_id, account_code, amount_pence)`. |
+
+### Hash chain
+
+Each entry's hash is
+
+```text
+entry_hash = HMAC-SHA256(LEDGER_HMAC_KEY,
+                         previous_entry_hash | object_hash | category | amount_pence | settled_by_hash)
 ```
 
-Apply Alembic migration `029_ledger_anchors`, then configure `DATABASE_URL_MAIN`, `LEDGER_ANCHOR_PRIVATE_KEY`, `LEDGER_ANCHOR_REPO_DIR`, and `LEDGER_ANCHOR_REPO_URL` for the publisher. The repo directory must be a clean checkout; its `origin` must exactly match the explicitly configured public URL. Provide git push credentials through the runner?s normal credential helper. The publisher refuses a dirty checkout or a mismatched origin.
+The first entry's `previous_entry_hash` is `GENESIS`. Appends take the latest row with `SELECT ... FOR UPDATE`, so concurrent writers are serialised and the chain cannot fork. `object_hash` is unique, so the same object can be settled only once (`DuplicateObjectError`, returned as `409`).
 
-Run `python backend/scripts/publish_ledger_anchor.py` from the project root on an hourly trusted scheduler. The script persists or reuses the anchor record, then pushes the immutable signed manifest and verifier to the public repository. Schedule and secret setup are deployment tasks; no external repository is created or modified by this code change.
+`GET /ledger/public` recomputes the whole chain on every call and reports `chain_ok` and, if broken, where (`chain break` or `tamper detected`).
+
+### Double-entry postings
+
+`post_transaction()` writes one entry plus its postings atomically. Postings must sum to zero, enforced twice: in code before insert, and by a **deferred constraint trigger** (`ledger_postings_balance`) that checks the sum at COMMIT.
+
+| Account | Kind | Meaning |
+| :--- | :--- | :--- |
+| `CASH` | asset | Cash held |
+| `DONATIONS_IN` | revenue | Cumulative donations received (credit-normal) |
+| `FULFILMENTS_OUT` | expense | Cumulative fulfilments paid |
+
+| Event | Postings |
+| :--- | :--- |
+| Donation or pledge paid | `CASH` +N, `DONATIONS_IN` -N |
+| Dispatch | `FULFILMENTS_OUT` +N, `CASH` -N |
+
+Identity checked by `GET /audit/reconcile`: all balances sum to 0, so `CASH == -DONATIONS_IN - FULFILMENTS_OUT`. It also reports pledge amounts reserved (`awaiting_match`) and matched. Only money-in and direct dispatch post today; see [payout.md](./payout.md#what-reaches-the-ledger).
+
+Allowed `category` values include `donation` and `pledge` (migrations 027, 028) alongside request categories.
+
+## Anchors
+
+An **anchor** is a signed manifest of the ledger at a moment in time. It lets an auditor confirm that the operator published exactly this snapshot no later than the signed time, and exposes later changes to the exported data.
+
+Manifest fields: `version` (1), `scheme` (`hmac-v1`), `anchored_at` (UTC), `entry_count`, `head_hash`, `snapshot_sha256` (SHA-256 of the exact public CSV). The signature is `HMAC-SHA256` over the canonical JSON (sorted keys, no whitespace) of the manifest, and `key_id` is `SHA-256` of the secret so an auditor can tell which key signed it without learning the key.
+
+### Trust model (read this before relying on anchors)
+
+- Signing uses a **shared secret**, `LEDGER_ANCHOR_HMAC_KEY`. The operator and any **named auditor given the key under written agreement** can verify an anchor. **Third parties without the key cannot.** This is not public, independent verification.
+- The per-entry chain uses a different secret (`LEDGER_HMAC_KEY`), which the operator holds. An outside party cannot recompute those hashes, so do not describe anchors as independent validation of the internal chain.
+- The two keys are separate: compromise of one does not reveal the other.
+- To move to public verification later, add an `ed25519-v1` scheme and a new signing path. Existing `hmac-v1` anchors stay valid.
+
+## Publish anchors
+
+Publishing is a deployment task. The script is `backend/scripts/publish_ledger_anchor.py`; `.github/workflows/anchor.yml` runs it hourly (cron `17 * * * *`, also manual dispatch).
+
+**1. Generate the signing key** (32 random bytes, base64) and store it in the secret manager. Never commit it.
+
+```bash
+python -c "import base64, os; print(base64.b64encode(os.urandom(32)).decode())"
+```
+
+**2. Apply migration `029_ledger_anchors`** (`alembic upgrade head`).
+
+**3. Create a public git repository for anchors** and give the publisher push access.
+
+**4. Configure the publisher.** Required environment:
+
+| Variable | Meaning |
+| :--- | :--- |
+| `DATABASE_URL_MAIN` | Database to read the ledger from and record anchors in |
+| `LEDGER_ANCHOR_HMAC_KEY` | Base64 key that decodes to at least 32 bytes |
+| `LEDGER_ANCHOR_REPO_DIR` | Clean local checkout of the anchors repository |
+| `LEDGER_ANCHOR_REPO_URL` | Expected `origin` URL. The script refuses to push if `origin` differs. |
+
+For the GitHub workflow, set the repository variable `LEDGER_ANCHOR_REPO` (`owner/name`) and the secrets `LEDGER_ANCHOR_REPO_TOKEN`, `ANCHOR_DATABASE_URL_MAIN` and `LEDGER_ANCHOR_HMAC_KEY`.
+
+**What the script does:** refuses a dirty checkout or a mismatched origin; reads the full ledger and renders the canonical CSV; builds and signs the manifest; inserts it into `ledger_anchors` (idempotent on `snapshot_sha256` and `entry_count`); writes `anchors/<entry_count>-<snapshot_sha256>.json` (refusing to overwrite a different file); copies `verify_ledger_anchor.py` into the repo; commits and pushes.
+
+Anchors are also listed by `GET /ledger/anchors`, and `GET /ledger/head` shows the live head plus the latest anchor.
 
 ## Verify an anchor
 
-Download an anchor JSON file from the public repository, then fetch the CSV as-of that anchor (not the current state) using the anchor's `id` (visible in `/ledger/anchors`):
+You need the anchor JSON, the matching CSV, and the shared key.
 
-```sh
-curl -o ledger.csv 'https://<backend>/ledger/public.csv?anchor_id=<N>'
+**1. Fetch the CSV as of the anchor** (not the current ledger), using the anchor `id` from `GET /ledger/anchors`:
+
+```bash
+curl -o ledger.csv "https://<backend>/api/v1/ledger/public.csv?anchor_id=<N>"
 ```
 
-The endpoint returns the exact rows whose CSV bytes were hashed into the anchor's `snapshot_sha256`, with header `X-Anchor-Match: true`. If the underlying ledger has been altered since the anchor, the endpoint returns HTTP 500 (`anchor_mismatch`) rather than silently-wrong bytes.
+The response carries `X-Anchor-Match: true` when the rows hash to the anchor's `snapshot_sha256`. If the underlying ledger changed since the anchor, the endpoint returns HTTP `500` (`anchor_mismatch`) instead of silently wrong data.
 
-Run the verifier included in that repository:
+**2. Run the verifier:**
 
-```sh
-python verify_ledger_anchor.py anchor.json ledger.csv PINNED_PUBLIC_KEY_B64
+```bash
+python verify_ledger_anchor.py anchor.json ledger.csv [HMAC_KEY_B64]
+# or: LEDGER_ANCHOR_HMAC_KEY=... python verify_ledger_anchor.py anchor.json ledger.csv
 ```
 
-The verifier checks the signature, pinned key id, CSV digest, row count, head hash, and previous-hash links. This proves the operator published that exact snapshot no later than the signed anchor time and exposes later changes to the export. The ledger entries themselves use a secret HMAC key, so a third party cannot independently recompute those per-entry HMACs. Do not describe this as independent validation of the internal HMAC chain. A public key returned by the same API or stored only beside the anchor is not an independent trust source.
+It checks, in order: the key decodes to at least 32 bytes; the key matches the anchor's `key_id`; the scheme is `hmac-v1`; the signature; the CSV digest; the row count; the `previous_entry_hash` links from `GENESIS`; and that the final `entry_hash` equals the anchor's `head_hash`. Any failure exits with a `FAIL:` message; success prints `OK: signature valid; N entries; head <hash>`.
+
+## Public export
+
+`GET /ledger/public.csv` columns: `id, object_hash, category, amount_pence, previous_entry_hash, entry_hash, created_at` (UTC ISO-8601). It does not include `settled_by_hash`, so staff identity is never exported.
