@@ -5,6 +5,9 @@ from typing import Any, Awaitable, Callable
 
 import asyncpg
 
+from pathlib import Path
+import time
+from mtc.config import settings
 from mtc.sms.service import send_sms
 
 logger = logging.getLogger(__name__)
@@ -165,9 +168,23 @@ async def run_maintenance_jobs(conn: asyncpg.Connection) -> dict[str, Any]:
         lockouts_res = await conn.execute(
             "DELETE FROM pin_lockouts WHERE locked_until IS NOT NULL AND locked_until <= now()"
         )
+        sessions_res = await conn.execute(
+            "DELETE FROM staff_sessions WHERE expires_at <= now() - interval '30 days'"
+        )
         deleted_nonces = int(nonces_res.split()[-1])
         deleted_lockouts = int(lockouts_res.split()[-1])
-        total_cleaned = deleted_nonces + deleted_lockouts
+        deleted_sessions = int(sessions_res.split()[-1])
+
+        purged_evidence_files = 0
+        evidence_dir = Path(settings.evidence_storage_dir)
+        if evidence_dir.exists():
+            cutoff = time.time() - (settings.evidence_retention_days * 86400)
+            for item in evidence_dir.iterdir():
+                if item.is_file() and item.stat().st_mtime < cutoff:
+                    item.unlink(missing_ok=True)
+                    purged_evidence_files += 1
+
+        total_cleaned = deleted_nonces + deleted_lockouts + deleted_sessions + purged_evidence_files
 
         await conn.execute(
             """UPDATE job_runs
@@ -182,6 +199,8 @@ async def run_maintenance_jobs(conn: asyncpg.Connection) -> dict[str, Any]:
             "status": "success",
             "deleted_nonces": deleted_nonces,
             "deleted_lockouts": deleted_lockouts,
+            "deleted_sessions": deleted_sessions,
+            "purged_evidence_files": purged_evidence_files,
         }
     except Exception as exc:
         await conn.execute(
