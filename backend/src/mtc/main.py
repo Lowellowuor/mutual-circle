@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from mtc.api_v1 import configure_openapi, v1_router
 from mtc.config import settings
 from mtc.db.main import close_pool, get_pool, health_check
 from mtc.observability.metrics import RequestObservabilityMiddleware, router as observability_router
@@ -156,7 +157,7 @@ _check_staff_env_on_startup()
 
 app = FastAPI(
     title="Mutual Circle API",
-    version="0.6.0",
+    version="1.0.0",
     description="Anonymized resource-sharing network - R.U.T.H prototype backend",
     lifespan=lifespan,
 )
@@ -277,6 +278,8 @@ app.include_router(ussd_router)
 app.include_router(locker_router)
 app.include_router(privacy_router)
 app.include_router(observability_router)
+app.include_router(v1_router)
+configure_openapi(app)
 
 
 @app.get("/")
