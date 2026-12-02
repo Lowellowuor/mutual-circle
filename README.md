@@ -1,73 +1,214 @@
-# Mutual Circle (`v1.0.0`)
+<div align="center">
 
-Privacy-preserving, audit-grade mutual aid and targeted disbursement engine built for Kenyan financial rails (**KES** via Paystack M-Pesa/Card collections, **SMS/USSD** via Africa's Talking) and engineered for **Kenya ODPC Data Protection Act (2019)** compliance.
+# Mutual Circle
+
+**Privacy-preserving, audit-grade mutual aid and targeted disbursement for Kenya.**
+
+*R.U.T.H – The Mutual Circle · LumiereCore CLG*
+
+[![CI](https://github.com/Lowellowuor/mutual-circle/actions/workflows/ci.yml/badge.svg)](https://github.com/Lowellowuor/mutual-circle/actions/workflows/ci.yml)
+![Version](https://img.shields.io/badge/version-1.0.0-1F6B4A)
+![License](https://img.shields.io/badge/license-proprietary-lightgrey)
+
+[Architecture](#architecture) · [Quickstart](#quickstart) · [Backend](./backend/README.md) · [Frontend](./frontend/README.md) · [Mobile](./mobile/README.md) · [Deployment](./DEPLOYMENT.md) · [Security](./SECURITY.md) · [Roadmap](./ROADMAP.md)
+
+</div>
 
 ---
 
-## 1. System Design & Security Invariants
+## Overview
 
-Mutual Circle eliminates direct financial and relational links between donors and recipients while maintaining cryptographic proof of every shilling settled:
+Mutual Circle connects people who can give with people who need help, **without ever creating a link between the two**. Donors fund a shared pool. Requesters claim food bundles or pay essential bills (utilities, school, hospital) anonymously. Every shilling is recorded in a tamper-evident public ledger, so the system can be audited without exposing anyone.
 
-| Invariant | Enforcement Mechanism | Verification Surface |
+It is built for Kenyan rails and regulation:
+
+| Concern | Approach |
+| :--- | :--- |
+| **Money in** | Paystack hosted checkout (M-Pesa and card), settled in **KES** |
+| **Reach** | Web, SMS, USSD and WhatsApp channels, plus a Flutter mobile app, via Africa's Talking |
+| **Compliance** | Designed around the **Kenya Data Protection Act (2019)** and ODPC guidance, including automatic 30-day evidence purge and a privacy export endpoint |
+| **Trust** | Double-entry ledger, HMAC hash chain, external anchoring, segregation of duties |
+
+## Core guarantees
+
+| Invariant | How it is enforced |
+| :--- | :--- |
+| **Zero-PII requesters** | Requesters authenticate with keyed-HMAC tokens derived from normalised phone numbers. Raw numbers are never stored in relational tables, and no foreign key links donors to requesters. |
+| **Double-entry, zero-sum ledger** | All amounts are integers in `pence` (1 KES = 100 pence), posted inside serializable PostgreSQL transactions and guarded by zero-sum triggers. |
+| **Tamper-evident history** | Each posting extends an HMAC-SHA256 hash chain. The chain head is periodically published to an external anchor and publicly verifiable. |
+| **Segregation of duties** | Staff are split into mutually exclusive `enrolment`, `fulfilment` and `audit` roles with server-revocable JWTs, TOTP MFA and PostgreSQL Row-Level Security. |
+| **Reliable delivery** | SMS and partner webhooks use a transactional outbox, drained by `FOR UPDATE SKIP LOCKED` workers with backoff and a dead-letter state. |
+| **Replay and forgery defence** | Raw-body HMAC verification on payment webhooks, `Idempotency-Key` on mutations, nonce and timestamp-skew checks on partner calls. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients
+        W[Web SPA<br/>React + Vite]
+        M[Mobile<br/>Flutter]
+        S[SMS / USSD /<br/>WhatsApp]
+    end
+
+    subgraph Backend
+        API[FastAPI API<br/>/api/v1]
+        WK[Outbox Worker<br/>run_worker.py]
+    end
+
+    DB[(PostgreSQL<br/>ledger · RLS · outbox)]
+    EV[(Evidence storage<br/>5 MB cap, 30-day TTL)]
+
+    PS[Paystack]
+    AT[Africa's Talking]
+    LK[Chui Smart Lockers]
+    AN[External ledger anchor]
+
+    W --> API
+    M --> API
+    S --> AT --> API
+    API --> DB
+    API --> EV
+    API <--> PS
+    LK -- signed webhook --> API
+    WK --> DB
+    WK --> AT
+    WK --> EV
+    DB -. head hash .-> AN
+```
+
+| Process | Command | Responsibility |
 | :--- | :--- | :--- |
-| **Zero-PII Requester Isolation** | Requesters authenticate via keyed-HMAC tokens (`TOKEN_HMAC_KEY_CURRENT`) derived from normalized MSISDNs. Raw phone numbers are never stored in relational tables, and zero foreign keys exist between donors and requesters. | `mtc/tokens/hmac.py`, `GET /api/v1/privacy/export` |
-| **Double-Entry Zero-Sum Ledger** | All monetary state transitions execute in integer `pence` (1 KES = 100 pence) inside serializable PostgreSQL transactions guarded by `BEFORE INSERT` zero-sum balance triggers. | `mtc/ledger/`, `alembic/versions/` |
-| **Tamper-Evident Hash Chaining** | Each ledger posting appends an HMAC-SHA256 digest linking the previous head hash to the current entry, periodically published to external immutable anchors. | `GET /api/v1/ledger/head`, `.github/workflows/anchor.yml` |
-| **Three-Role Segregation of Duties** | Staff operations are partitioned across mutually exclusive `enrolment`, `fulfilment`, and `audit` roles backed by DB-revocable JWT sessions, RFC 6238 TOTP MFA, and PostgreSQL Row-Level Security (RLS). | `mtc/auth/`, `mtc/routes/{enrolment,fulfilment,audit}.py` |
-| **Transactional Outbox Delivery** | Outbound SMS PINs (Africa's Talking) and partner webhooks enqueue atomically inside the state-transition DB transaction and drain via `FOR UPDATE SKIP LOCKED` workers. | `mtc/workers/`, `scripts/run_worker.py` |
-| **Idempotent Mutation & Replay Defense** | Payment webhooks verify raw-body HMAC signatures (`X-Paystack-Signature`, `X-Chui-Signature`) with constant-time comparison; client mutations honor `Idempotency-Key` headers; partner vouchers enforce nonces and timestamp skew windows. | `mtc/routes/payments.py`, `mtc/vouchers/` |
+| **API** | `uvicorn mtc.main:app` | Stateless FastAPI workers serving `/api/v1/*`, `/health`, `/ready`, `/metrics`, `/openapi.json` |
+| **Worker** | `python scripts/run_worker.py` | Outbox drain (SMS and webhooks), maintenance jobs, ODPC evidence purge |
+| **Database** | PostgreSQL 15+ (Neon-compatible) | 33 Alembic revisions, ledger triggers, RLS policies |
+| **Frontend** | Vite static build | Role-based single-page app (requester, donor, staff console, simulators) |
 
----
-
-## 2. Production Topology
-
-1. **API Ingress (`uvicorn mtc.main:app`):** Stateless FastAPI workers serving `/api/v1/*` (plus backward-compatible unprefixed aliases), `/health`, `/ready`, `/metrics` (Prometheus), and `/openapi.json`.
-2. **Background Worker (`python scripts/run_worker.py`):** Dedicated process polling the transactional outbox for SMS/webhook retries and executing scheduled ODPC 30-day evidence file purges.
-3. **Primary Data Store (PostgreSQL 15+ / Neon):** Enforces schema constraints across 32 deterministic Alembic migrations, double-entry ledger triggers, and role-scoped RLS policies.
-4. **Evidence Object Storage (`EVIDENCE_STORAGE_DIR`):** Persistent volume or S3/Cloudflare R2 mount storing Tier-2 verification attachments (5 MB cap, MIME-validated) subject to automated retention expiry.
-
----
-
-## 3. Repository Structure
+## Repository layout
 
 ```text
 mutual-circle/
-├── backend/
-│   ├── alembic/                  # 32 sequential PostgreSQL schema & trigger migrations
-│   ├── scripts/
-│   │   ├── export_openapi.py     # Deterministic OpenAPI 3.1 contract generator
-│   │   ├── preflight_check.py    # Pre-boot production secret & config validator
-│   │   ├── publish_ledger_anchor.py # External ledger head hash publisher
-│   │   └── run_worker.py         # Transactional outbox & ODPC retention daemon
-│   ├── src/mtc/                  # Core application package (see backend/README.md)
-│   └── tests/                    # 255 automated integration, concurrency & RBAC tests
-├── docs/
-│   ├── api-guide.md              # Frontend & partner authentication / SDK guide
-│   ├── openapi.json              # Versioned OpenAPI 3.1 specification (179 paths)
-│   └── runbooks.md               # Incident response, key rotation & recovery runbooks
-└── .github/workflows/            # CI regression gate & scheduled ledger anchoring
+├── backend/        FastAPI service, Alembic migrations, scripts, tests     → backend/README.md
+├── frontend/       React 19 + Vite + Tailwind 4 single-page app            → frontend/README.md
+├── mobile/         Flutter app for Android and iOS (demo and live modes)   → mobile/README.md
+├── api/            Vercel serverless entrypoint that wraps the FastAPI app
+├── docs/           API guide, OpenAPI spec, roles, tiers, runbooks, anchoring
+├── scripts/        Integration test helper (PowerShell)
+├── .github/        CI pipeline and scheduled ledger anchoring workflow
+├── docker-compose.yml   Local Postgres + API + worker
+├── fly.toml · railway.toml · vercel.json   Deployment configs
+└── DEPLOYMENT.md · SECURITY.md · ROADMAP.md · CONTRIBUTING.md
 ```
 
----
+## Quickstart
 
-## 4. Local Development Quickstart
+**Prerequisites:** Python 3.11+, Node.js 20+, and Docker (or any PostgreSQL 15+).
 
-```powershell
+### 1. Backend
+
+```bash
+# Start Postgres (and optionally the whole stack)
+docker compose up -d postgres
+
 cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
+python -m venv .venv && source .venv/bin/activate      # Windows: .\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
 
-# Apply all 32 PostgreSQL migrations
+cp .env.example .env
+# Set DATABASE_URL_MAIN (see backend/README.md), then generate secrets:
+python -c "import secrets; print(secrets.token_hex(32))"   # run once per key
+
 alembic upgrade head
-
-# Run the full 255-test verification suite
-pytest -q
-
-# Start the API server
-.\.venv\Scripts\python -m uvicorn mtc.main:app --host 127.0.0.1 --port 8000 --app-dir src
+uvicorn mtc.main:app --reload --host 127.0.0.1 --port 8000 --app-dir src
 ```
 
-- **Swagger UI:** `http://127.0.0.1:8000/docs`
-- **ReDoc Reference:** `http://127.0.0.1:8000/redoc`
-- **OpenAPI 3.1 JSON:** `http://127.0.0.1:8000/openapi.json`
+API docs: <http://127.0.0.1:8000/docs> · ReDoc: <http://127.0.0.1:8000/redoc>
+
+### 2. Frontend
+
+```bash
+cd frontend
+npm install --legacy-peer-deps
+npm run dev            # http://localhost:3000/mutual-circle/
+```
+
+By default the frontend calls `http://127.0.0.1:8000`. Override with `VITE_API_URL` (see [frontend/README.md](./frontend/README.md)).
+
+### 3. Everything in Docker
+
+```bash
+cp backend/.env.example backend/.env    # fill in secrets
+docker compose up --build               # Postgres :5432, API :8000, worker
+```
+
+## Apps and surfaces
+
+| Surface | Audience | Where |
+| :--- | :--- | :--- |
+| Landing page | Public | `/` |
+| Requester app | Beneficiaries | `/app` or `/requester` |
+| Donor portal | Donors | `/donor` |
+| Staff console | Enrolment, fulfilment, audit staff | `/admin` |
+| SMS, USSD, WhatsApp simulators | Demos and QA | `/sms`, `/ussd`, `/whatsapp` |
+| Public ledger and architecture view | Anyone | `/architecture`, `GET /api/v1/ledger/head` |
+| Mobile app | Requesters and donors | `mobile/` |
+
+(Frontend routes are relative to the base path `/mutual-circle/` unless deployed on Vercel.)
+
+## Verification tiers
+
+Requests are risk-tiered before money or goods move (source of truth: `backend/src/mtc/requests_/tiers.py`):
+
+| Tier | Trigger | Status on creation | Control |
+| :--- | :--- | :--- | :--- |
+| 1 | Food bundle swap | `verified` | Self-declared, rate-limited, sampled audit |
+| 2 | Pool request under KES 5,000 | `pending_evidence` | Photo evidence reviewed by staff |
+| 3 | Pool request of KES 5,000 or more | `pending_check` | OCR check in the audit queue before dispatch |
+| 4 | Set manually by audit staff | n/a | Anomaly routing |
+
+See [`docs/tiers.md`](./docs/tiers.md) and [`docs/roles.md`](./docs/roles.md) for the full flows.
+
+## Testing and quality gates
+
+CI (`.github/workflows/ci.yml`) runs on every push and pull request to `main`:
+
+- **Frontend:** `tsc --noEmit` and a production build on Node 20.
+- **Backend:** Alembic migrations against a fresh PostgreSQL 16, a no-database suite (secret validation and mocked Paystack), then the full suite of 250+ integration, concurrency and RBAC tests.
+
+A separate scheduled workflow (`anchor.yml`) publishes the ledger head hash to an external anchor.
+
+## Deployment
+
+| Target | Config | Notes |
+| :--- | :--- | :--- |
+| **Fly.io** (API and worker) | `fly.toml` | Region `jnb`; runs migrations on boot; `app` and `worker` processes |
+| **Railway** (API) | `railway.toml` | Dockerfile build with `/health` check |
+| **Vercel** (SPA, plus optional API) | `vercel.json`, `api/index.py` | Set `VITE_API_URL=/api` when the API is served from the same project |
+| **GitHub Pages** (SPA) | `npm run deploy` in `frontend/` | Set `VITE_API_URL` to the public API at build time |
+
+After the first deploy, follow [`DEPLOYMENT.md`](./DEPLOYMENT.md) for the one-time manual setup (staff credentials, first partner, opening inventory). Production start-up fails fast if any required secret is missing or shorter than 32 characters. Run `python backend/scripts/preflight_check.py` before every cutover.
+
+## Documentation
+
+| Document | Contents |
+| :--- | :--- |
+| [`backend/README.md`](./backend/README.md) | Backend architecture, configuration, operations |
+| [`frontend/README.md`](./frontend/README.md) | Frontend architecture, routes, configuration, deployment |
+| [`docs/api-guide.md`](./docs/api-guide.md) | Authentication and integration guide for frontends and partners |
+| [`docs/openapi.json`](./docs/openapi.json) | Versioned OpenAPI 3.1 spec (179 paths) |
+| [`docs/roles.md`](./docs/roles.md) | The six roles and what each can see and do |
+| [`docs/ledger-anchoring.md`](./docs/ledger-anchoring.md) | Hash chain and external anchoring |
+| [`docs/runbooks.md`](./docs/runbooks.md) | Incident response, key rotation, recovery |
+| [`SECURITY.md`](./SECURITY.md) | Security policy and threat model |
+| [`ROADMAP.md`](./ROADMAP.md) | Shipped work and what is next |
+
+## Contributing
+
+Please read [`CONTRIBUTING.md`](./CONTRIBUTING.md) first. In short: branch from `main`, keep CI green, regenerate `docs/openapi.json` when you change the API (`python backend/scripts/export_openapi.py docs/openapi.json`), and **never** commit secrets or real personal data.
+
+## Security
+
+Report vulnerabilities privately as described in [`SECURITY.md`](./SECURITY.md). Do not open public issues for security problems.
+
+## License
+
+Copyright (c) 2026 Mutual Circle. All rights reserved. This software is provided as a prototype for evaluation and pilot deployment; redistribution, modification, or production use requires written permission from the copyright holder. See [`LICENSE`](./LICENSE).
