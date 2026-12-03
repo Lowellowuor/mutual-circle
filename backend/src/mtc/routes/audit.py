@@ -16,6 +16,7 @@ from mtc.auth.deps import require_role
 from mtc.config import settings
 from mtc.db.main import get_conn
 from mtc.ledger.reconcile import reconcile
+from mtc.storage.evidence import load_decrypted_evidence
 
 _BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 _EVIDENCE_DIR = _BACKEND_ROOT / settings.evidence_storage_dir
@@ -137,10 +138,11 @@ async def evidence_photo_route(
         raise HTTPException(404, "Request not found")
     if not row["evidence_photo_path"]:
         raise HTTPException(404, "No evidence photo for this request")
-    full_path = _EVIDENCE_DIR / row["evidence_photo_path"]
-    if not full_path.exists():
+    try:
+        data, media_type = load_decrypted_evidence(row["evidence_photo_path"])
+    except FileNotFoundError:
         raise HTTPException(404, "Evidence file missing on disk")
-    return FileResponse(full_path)
+    return Response(content=data, media_type=media_type)
 
 
 @router.post("/evidence/{request_id}/approve")

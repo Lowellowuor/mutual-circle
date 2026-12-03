@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 import asyncpg
-import bcrypt
+from mtc.passwords import hash_secret, verify_secret
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -82,7 +82,7 @@ async def request_token_otp(
         raise HTTPException(429, exc.reason) from exc
 
     code = f"{secrets.randbelow(1_000_000):06d}"
-    code_hash = bcrypt.hashpw(code.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    code_hash = await hash_secret(code)
     p_hash = hash_phone(phone)
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TTL_MINUTES)
 
@@ -138,7 +138,7 @@ async def verify_token_otp(
     if row["attempts"] >= row["max_attempts"]:
         raise HTTPException(429, "Too many invalid OTP attempts; request a new code")
 
-    if not bcrypt.checkpw(body.code.encode("utf-8"), row["code_hash"].encode("utf-8")):
+    if not await verify_secret(body.code, row["code_hash"]):
         new_attempts = row["attempts"] + 1
         await conn.execute(
             "UPDATE token_otp_challenges SET attempts = $2 WHERE phone_hash = $1",

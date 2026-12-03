@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, Form
 import asyncpg
 import logging
 import json
-import bcrypt
+from mtc.passwords import verify_secret
 from mtc.db.main import get_conn
 from mtc.crypto import encrypt_phone, hash_phone
 from mtc.tokens.hmac import issue_token
@@ -82,7 +82,7 @@ async def sms_inbound(
         )
         matched = None
         for r in rows:
-            if bcrypt.checkpw(pin.encode(), r["pin_hash"].encode()):
+            if await verify_secret(pin, r["pin_hash"]):
                 matched = r
                 break
         if not matched:

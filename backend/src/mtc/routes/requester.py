@@ -17,6 +17,8 @@ from mtc.rate_limit.counter import RateLimitExceeded, consume_quota
 from mtc.requests_.lifecycle import WithdrawNotAllowed, list_requests, withdraw_request
 from mtc.requests_.pool import create_pool
 from mtc.requests_.swap import create_swap
+from mtc.passwords import verify_secret
+from mtc.storage.evidence import load_decrypted_evidence, read_and_validate_evidence, store_encrypted_evidence
 from mtc.tokens.hmac import is_valid_token_format
 
 logger = logging.getLogger(__name__)
@@ -280,7 +282,7 @@ async def collect_route(
         raise HTTPException(500, "No PIN recorded on this request")
     if stored_hash:
         try:
-            ok = bcrypt.checkpw(body.pin.encode("utf-8"), stored_hash.encode("utf-8"))
+            ok = await verify_secret(body.pin, stored_hash)
         except Exception:
             raise HTTPException(500, "PIN hash corrupted")
         if not ok:
@@ -332,7 +334,7 @@ async def collect_by_pin_route(
         matched = False
         if ph:
             try:
-                matched = bcrypt.checkpw(body.pin.encode("utf-8"), ph.encode("utf-8"))
+                matched = await verify_secret(body.pin, ph)
             except Exception:
                 matched = False
         elif pp:
@@ -417,14 +419,7 @@ async def upload_pool_evidence(
     token: str = Depends(require_token),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    """Upload bill photo evidence for a Tier 2 pool request.
-
-    R.U.T.H §4.3: external object lookup is unconfirmed (§8 item 2),
-    so photo evidence is the current fallback for existence
-    verification. Only Tier 2 requests in status='pending_evidence'
-    accept a photo. On success, status moves to 'pending_check' for
-    staff review in Console.
-    """
+    """Upload bill photo evidence (streaming size cap + magic-byte check + encrypted at rest)."""
     row = await conn.fetchrow(
         "SELECT id, token_hash, tier, status, type FROM requests WHERE id = $1",
         request_id,
@@ -443,29 +438,8 @@ async def upload_pool_evidence(
             f"Request is in status '{row['status']}', not awaiting evidence",
         )
 
-    mime = (file.content_type or "").lower()
-    if mime not in _ALLOWED_EVIDENCE_MIME:
-        raise HTTPException(
-            415,
-            f"Unsupported file type '{mime}'. Allowed: jpeg, png, pdf.",
-        )
-    ext = _ALLOWED_EVIDENCE_MIME[mime]
-
-    contents = await file.read()
-    max_bytes = settings.evidence_max_size_mb * 1024 * 1024
-    if len(contents) > max_bytes:
-        raise HTTPException(
-            413,
-            f"File too large ({len(contents)} bytes). Max {max_bytes} bytes "
-            f"({settings.evidence_max_size_mb} MB).",
-        )
-    if len(contents) < 1024:
-        raise HTTPException(400, "File too small — likely empty or corrupt")
-
-    _EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    filename = f"{request_id}{ext}"
-    full_path = _EVIDENCE_DIR / filename
-    full_path.write_bytes(contents)
+    data, ext, real_mime = await read_and_validate_evidence(file)
+    filename = store_encrypted_evidence(request_id, ext, data)
 
     await conn.execute(
         "UPDATE requests "
@@ -477,7 +451,7 @@ async def upload_pool_evidence(
 
     logger.info(
         "Tier 2 evidence uploaded for request %s: %s (%d bytes, %s)",
-        request_id, filename, len(contents), mime,
+        request_id, filename, len(data), real_mime,
     )
 
     return {
@@ -494,7 +468,9 @@ async def get_pool_evidence(
     token: str = Depends(require_token),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    """Serve the evidence photo back to the requester who uploaded it."""
+    """Serve the decrypted evidence photo back to the requester who uploaded it."""
+    from fastapi.responses import Response
+
     row = await conn.fetchrow(
         "SELECT token_hash, evidence_photo_path FROM requests WHERE id = $1",
         request_id,
@@ -506,8 +482,9 @@ async def get_pool_evidence(
     if not row["evidence_photo_path"]:
         raise HTTPException(404, "No evidence uploaded for this request")
 
-    full_path = _EVIDENCE_DIR / row["evidence_photo_path"]
-    if not full_path.exists():
+    try:
+        data, media_type = load_decrypted_evidence(row["evidence_photo_path"])
+    except FileNotFoundError:
         raise HTTPException(404, "Evidence file missing on disk")
 
-    return FileResponse(full_path)
+    return Response(content=data, media_type=media_type)

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 import asyncpg
 import logging
-import bcrypt
+from mtc.passwords import hash_secret
 
 logger = logging.getLogger(__name__)
 from mtc.config import settings
@@ -40,10 +40,10 @@ async def create_swap(
     tier = assign_tier("swap_bundle", 0)
     status = initial_status(tier)
 
-    pin = f"{secrets.randbelow(10000):04d}"
+    pin = f"{secrets.randbelow(1000000):06d}"
     if settings.environment == "development":
         logger.info("🔑 [DEV] Generated Swap PIN for %s: %s", locker_location, pin)
-    pin_hash = bcrypt.hashpw(pin.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    pin_hash = await hash_secret(pin)
     qr_payload = f"MTC-LK-{locker_location[:3].upper()}-{int(datetime.now(timezone.utc).timestamp())}"
     bundle_variant = _bundle_size_for_household(household_size)
 

@@ -7,7 +7,7 @@ without exposing the full code in the DB.
 from datetime import datetime, timezone
 
 import asyncpg
-import bcrypt
+from mtc.passwords import verify_secret
 
 from mtc.audit.log import append_audit
 
@@ -41,7 +41,7 @@ async def redeem_voucher(
                 locked = True
                 continue
             
-            if bcrypt.checkpw(pin.encode(), v["pin_hash"].encode()):
+            if await verify_secret(pin, v["pin_hash"]):
                 matched = v
                 break
 
