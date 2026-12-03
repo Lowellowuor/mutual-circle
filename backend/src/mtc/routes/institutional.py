@@ -25,6 +25,9 @@ from mtc.db.main import get_conn
 from mtc.sms.service import send_sms
 import hashlib
 from mtc.auth.deps import require_role
+from mtc.config import settings
+from mtc.paystack.client import PaystackError, create_transfer_recipient, initiate_transfer
+from mtc.paystack.liquidity import estimate_paystack_transfer_fee_pence, get_available_liquidity_pence
 from mtc.ledger.post import post_transaction
 from mtc.routes.ledger_public import invalidate_public_ledger_cache
 
@@ -41,6 +44,8 @@ class InstitutionBody(BaseModel):
     type: Literal["utility", "school", "hospital"]
     paybill_number: str | None = Field(None, max_length=20)
     account_number: str | None = Field(None, max_length=40)
+    bank_code: str = Field("MPESA", max_length=32)
+    recipient_type: str = Field("mobile_money", max_length=32)
 
 
 class ConfirmPaymentBody(BaseModel):
@@ -58,16 +63,31 @@ async def create_institution(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Register an institution (KPLC, school, hospital). One-time setup."""
+    recipient_code: str | None = None
+    target_acct = body.paybill_number or body.account_number
+    if settings.paystack_secret_key and target_acct:
+        try:
+            rcp = await create_transfer_recipient(
+                name=body.name,
+                account_number=target_acct,
+                bank_code=body.bank_code,
+                recipient_type=body.recipient_type,
+            )
+            recipient_code = rcp["recipient_code"]
+        except PaystackError as exc:
+            raise HTTPException(502, f"Paystack transfer recipient registration failed: {exc}") from exc
+
     row = await conn.fetchrow(
-        """INSERT INTO institutions (name, type, paybill_number, account_number)
-           VALUES ($1, $2, $3, $4)
-           RETURNING id, name, type, created_at""",
-        body.name, body.type, body.paybill_number, body.account_number,
+        """INSERT INTO institutions (name, type, paybill_number, account_number, paystack_recipient_code)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, name, type, paystack_recipient_code, created_at""",
+        body.name, body.type, body.paybill_number, body.account_number, recipient_code,
     )
     return {
         "id": str(row["id"]),
         "name": row["name"],
         "type": row["type"],
+        "paystack_recipient_code": row["paystack_recipient_code"],
         "created_at": row["created_at"].isoformat(),
     }
 
@@ -326,4 +346,89 @@ async def get_payment(
         "kplc_token": row["kplc_token"],
         "paid_at": row["paid_at"].isoformat() if row["paid_at"] else None,
         "created_at": row["created_at"].isoformat(),
+    }
+
+
+@router.post("/institutional-payments/{request_id}/disburse")
+async def disburse_institutional_via_paystack(
+    request_id: str,
+    institution_id: str | None = None,
+    session: dict = Depends(require_fulfilment),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Initiate an automated Paystack B2B Transfer to a registered institution (Paybill/Till/Bank)."""
+    req = await conn.fetchrow(
+        "SELECT id, amount_pence, category, status FROM requests WHERE id = $1",
+        request_id,
+    )
+    if not req:
+        raise HTTPException(404, "Request not found")
+    if req["category"] not in ("utility", "school_fee", "hospital_invoice"):
+        raise HTTPException(400, f"Unsupported institutional category: {req['category']}")
+    if req["status"] not in ("verified", "pending_check"):
+        raise HTTPException(409, f"Request in status '{req['status']}' is not payable")
+
+    if institution_id:
+        inst = await conn.fetchrow(
+            "SELECT id, name, paystack_recipient_code FROM institutions WHERE id = $1 AND active = true",
+            institution_id,
+        )
+    else:
+        inst_type = "utility" if req["category"] == "utility" else ("school" if req["category"] == "school_fee" else "hospital")
+        inst = await conn.fetchrow(
+            "SELECT id, name, paystack_recipient_code FROM institutions WHERE type = $1 AND active = true ORDER BY created_at ASC LIMIT 1",
+            inst_type,
+        )
+    if not inst or not inst["paystack_recipient_code"]:
+        raise HTTPException(409, "No active institution with a registered Paystack recipient_code")
+
+    fee_pence = estimate_paystack_transfer_fee_pence(req["amount_pence"])
+    total_outflow = req["amount_pence"] + fee_pence
+    transfer_ref = f"mtc-inst-{request_id}"
+
+    async with conn.transaction():
+        liq = await get_available_liquidity_pence(conn)
+        if liq["available_pence"] < total_outflow:
+            raise HTTPException(
+                409,
+                f"Insufficient uncommitted pool liquidity ({liq['available_pence']} pence available, {total_outflow} required)",
+            )
+        await conn.execute(
+            """INSERT INTO institutional_payments
+                   (request_id, institution_id, amount_pence, transfer_fee_pence, status, paystack_transfer_ref)
+               VALUES ($1, $2, $3, $4, 'processing', $5)
+               ON CONFLICT (request_id) DO UPDATE SET
+                   institution_id = EXCLUDED.institution_id,
+                   transfer_fee_pence = EXCLUDED.transfer_fee_pence,
+                   status = 'processing',
+                   paystack_transfer_ref = EXCLUDED.paystack_transfer_ref""",
+            request_id, str(inst["id"]), req["amount_pence"], fee_pence, transfer_ref,
+        )
+
+    try:
+        tx = await initiate_transfer(
+            amount_minor=req["amount_pence"],
+            recipient_code=inst["paystack_recipient_code"],
+            reference=transfer_ref,
+            reason=f"Mutual Circle {req['category']} {request_id[:8]}",
+        )
+    except (PaystackError, ValueError) as exc:
+        await conn.execute(
+            "UPDATE institutional_payments SET status = 'failed' WHERE request_id = $1 AND status = 'processing'",
+            request_id,
+        )
+        raise HTTPException(502, f"Paystack transfer initiation failed: {exc}") from exc
+
+    await conn.execute(
+        "UPDATE institutional_payments SET paystack_transfer_code = $2 WHERE request_id = $1",
+        request_id, tx.get("transfer_code"),
+    )
+    return {
+        "ok": True,
+        "request_id": request_id,
+        "status": "processing",
+        "transfer_reference": transfer_ref,
+        "transfer_code": tx.get("transfer_code"),
+        "amount_pence": req["amount_pence"],
+        "estimated_fee_pence": fee_pence,
     }

@@ -1,26 +1,10 @@
-"""Paystack webhook and payment verification.
-
-POST /paystack/webhook
-    Paystack -> us. Authenticated by ``x-paystack-signature``: the
-    HMAC-SHA512 of the raw request body keyed with PAYSTACK_SECRET_KEY.
-    Bad or missing signature -> 401. Only ``charge.success`` is acted
-    on, and only after ``verify_transaction`` confirms reference,
-    amount and currency. Unexpected errors -> 500 so Paystack retries.
-
-GET /payments/verify/{reference}
-    Frontend return page -> us (X-Donor-Hash). Also confirms with
-    ``verify_transaction``; never trusts the query string Paystack
-    appended to the redirect.
-
-Logging rule: never log request bodies or verify responses. They carry
-the customer's email and can carry phone and card details. Log the
-reference and outcome only.
-"""
+"""Paystack webhooks (collections + B2B transfers) and payment verification."""
 import hashlib
 import hmac
 import json
 import logging
 import re
+import time
 from typing import Any
 
 import asyncpg
@@ -29,22 +13,22 @@ from pydantic import BaseModel, Field, field_validator
 
 from mtc.config import settings
 from mtc.db.main import get_conn
+from mtc.ledger.post import post_transaction
 from mtc.paystack.client import PaystackError, is_plausible_email, verify_transaction
 from mtc.paystack.payments import TARGETS, apply_transaction, get_payment
+from mtc.routes.ledger_public import invalidate_public_ledger_cache
+from mtc.sms.service import send_sms
+from mtc.crypto import decrypt_phone
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["payments"])
 
-_REFERENCE_RE = re.compile(r"^[A-Za-z0-9.=-]{1,100}$")
+_REFERENCE_RE = re.compile(r"^[A-Za-z0-9._=-]{1,100}$")
+_WEBHOOK_MAX_AGE_SECONDS = 300
 
 
 class PaystackPayBody(BaseModel):
-    """Body for POST /donations/{id}/pay and /pledges/{id}/pay. Optional.
-
-    Without an email, a placeholder address is sent to Paystack. The
-    email is passed through to Paystack only; it is never stored or logged.
-    """
     email: str | None = Field(None, max_length=254)
 
     @field_validator("email")
@@ -58,42 +42,157 @@ class PaystackPayBody(BaseModel):
         return v
 
 
-def _valid_signature(raw_body: bytes, signature: str | None) -> bool:
-    if not signature:
+def _webhook_secret() -> str:
+    return settings.paystack_webhook_secret or settings.paystack_secret_key
+
+
+def _valid_signature(
+    raw_body: bytes,
+    paystack_signature: str | None,
+    x_paystack_signature: str | None,
+) -> bool:
+    secret = _webhook_secret()
+    if not secret:
         return False
-    expected = hmac.new(
-        settings.paystack_secret_key.encode("utf-8"), raw_body, hashlib.sha512
-    ).hexdigest()
-    return hmac.compare_digest(expected, signature.strip().lower())
+
+    # Prefer modern Paystack-Signature: t=<unix_ts>,v1=<hmac_sha512(f"{t}.{raw_body}")>
+    if paystack_signature:
+        parts = dict(
+            item.split("=", 1) for item in paystack_signature.split(",") if "=" in item
+        )
+        ts_raw = parts.get("t", "").strip()
+        v1 = parts.get("v1", "").strip().lower()
+        if ts_raw.isdigit() and v1:
+            if abs(time.time() - int(ts_raw)) > _WEBHOOK_MAX_AGE_SECONDS:
+                logger.warning("Paystack webhook rejected: timestamp outside 300s replay window")
+                return False
+            signed_payload = f"{ts_raw}.".encode("utf-8") + raw_body
+            expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha512).hexdigest()
+            return hmac.compare_digest(expected, v1)
+        return False
+
+    if x_paystack_signature:
+        expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha512).hexdigest()
+        return hmac.compare_digest(expected, x_paystack_signature.strip().lower())
+
+    return False
 
 
 async def _signed_event(
     request: Request,
+    paystack_signature: str | None = Header(None, alias="Paystack-Signature"),
     x_paystack_signature: str | None = Header(None, alias="x-paystack-signature"),
 ) -> dict[str, Any]:
-    """Verify the signature over the exact bytes received, then parse.
-
-    Declared before ``get_conn`` on the route, so a forged request is
-    rejected before a database connection is taken.
-    """
-    if not settings.paystack_secret_key:
-        # Cannot tell real from forged. 500 so Paystack retries once fixed.
-        logger.error("Paystack webhook received but PAYSTACK_SECRET_KEY is not configured")
+    if not _webhook_secret():
+        logger.error("Paystack webhook received but PAYSTACK_SECRET_KEY / PAYSTACK_WEBHOOK_SECRET is not configured")
         raise HTTPException(500, "Payment provider not configured")
 
     raw = await request.body()
-    if not _valid_signature(raw, x_paystack_signature):
+    if not _valid_signature(raw, paystack_signature, x_paystack_signature):
         logger.warning("Paystack webhook rejected: invalid or missing signature")
         raise HTTPException(401, "Invalid signature")
 
     try:
         event = json.loads(raw)
     except ValueError:
-        logger.error("Paystack webhook: signed body is not valid JSON")
         raise HTTPException(400, "Body is not valid JSON")
     if not isinstance(event, dict):
         raise HTTPException(400, "Body is not a JSON object")
     return event
+
+
+async def _record_webhook_event(
+    conn: asyncpg.Connection, event_key: str, event_type: str, reference: str | None, outcome: str
+) -> bool:
+    row = await conn.fetchrow(
+        """INSERT INTO paystack_webhook_events (event_key, event_type, reference, outcome)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (event_key) DO NOTHING
+           RETURNING event_key""",
+        event_key, event_type, reference, outcome,
+    )
+    return row is not None
+
+
+async def _settle_transfer_webhook(
+    conn: asyncpg.Connection, event_name: str, data: dict[str, Any]
+) -> str:
+    transfer_ref = str(data.get("reference") or "")
+    if not _REFERENCE_RE.match(transfer_ref):
+        return "ignored"
+
+    ip_row = await conn.fetchrow(
+        """SELECT ip.id, ip.request_id, ip.amount_pence, ip.transfer_fee_pence, ip.status,
+                  ip.kplc_token, r.token_hash, r.category
+           FROM institutional_payments ip
+           JOIN requests r ON r.id = ip.request_id
+           WHERE ip.paystack_transfer_ref = $1""",
+        transfer_ref,
+    )
+    if ip_row is None:
+        return "unknown_transfer"
+
+    if event_name == "transfer.success":
+        if ip_row["status"] == "paid":
+            return "duplicate"
+        fee_pence = int(ip_row["transfer_fee_pence"] or 0)
+        postings = [
+            ("FULFILMENTS_OUT", ip_row["amount_pence"]),
+            ("CASH", -(ip_row["amount_pence"] + fee_pence)),
+        ]
+        if fee_pence > 0:
+            postings.append(("PAYMENT_FEES_OUT", fee_pence))
+
+        async with conn.transaction():
+            updated = await conn.fetchrow(
+                """UPDATE institutional_payments
+                   SET status = 'paid', paid_at = now()
+                   WHERE id = $1 AND status <> 'paid'
+                   RETURNING id""",
+                ip_row["id"],
+            )
+            if updated is None:
+                return "duplicate"
+            await conn.execute(
+                "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
+                ip_row["request_id"],
+            )
+            obj_hash = hashlib.sha256(f"institutional:{ip_row['request_id']}".encode("utf-8")).hexdigest()[:16]
+            settled_hash = hashlib.sha256(transfer_ref.encode("utf-8")).hexdigest()[:16]
+            await post_transaction(
+                conn,
+                object_hash=obj_hash,
+                category=ip_row["category"] if ip_row["category"] in ("utility", "school_fee", "hospital_invoice") else "utility",
+                amount_pence=ip_row["amount_pence"],
+                settled_by_hash=settled_hash,
+                postings=postings,
+            )
+        invalidate_public_ledger_cache()
+
+        # Best-effort SMS notification to requester
+        req_row = await conn.fetchrow(
+            "SELECT phone_encrypted FROM requesters WHERE token_hash = $1",
+            ip_row["token_hash"],
+        )
+        if req_row:
+            try:
+                phone = decrypt_phone(req_row["phone_encrypted"])
+                msg = (
+                    f"Mutual Circle: Direct institutional payment completed. "
+                    f"Ref: {str(ip_row['request_id'])[:8]}"
+                )
+                await send_sms(phone=phone, message=msg)
+            except Exception as exc:
+                logger.warning("Transfer SMS failed for request %s: %s", ip_row["request_id"], type(exc).__name__)
+        return "transfer_paid"
+
+    # transfer.failed or transfer.reversed
+    async with conn.transaction():
+        await conn.execute(
+            "UPDATE institutional_payments SET status = 'failed' WHERE id = $1 AND status = 'processing'",
+            ip_row["id"],
+        )
+    return "transfer_failed"
 
 
 @router.post("/paystack/webhook")
@@ -101,12 +200,33 @@ async def paystack_webhook(
     event: dict[str, Any] = Depends(_signed_event),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    name = event.get("event")
+    name = str(event.get("event") or "")
     data = event.get("data") if isinstance(event.get("data"), dict) else {}
     reference = data.get("reference")
+    event_id = str(data.get("id") or reference or "")
+    event_key = f"{name}:{event_id}" if event_id else ""
+
+    if name in ("transfer.success", "transfer.failed", "transfer.reversed"):
+        outcome = await _settle_transfer_webhook(conn, name, data)
+        if event_key:
+            await _record_webhook_event(conn, event_key, name, str(reference or ""), outcome)
+        return {"status": outcome}
+
+    if name.startswith("charge.dispute."):
+        if event_key:
+            inserted = await _record_webhook_event(conn, event_key, name, str(reference or ""), "dispute_logged")
+            if not inserted:
+                return {"status": "duplicate"}
+        await conn.execute(
+            """INSERT INTO audit_flags (target_type, target_id, reason, severity)
+               VALUES ('paystack_dispute', $1, $2, 'high')""",
+            str(reference or "unknown"),
+            f"Paystack dispute event received: {name}",
+        )
+        return {"status": "dispute_flagged"}
 
     if name != "charge.success":
-        logger.info("Paystack webhook: ignoring event %r", str(name)[:60])
+        logger.info("Paystack webhook: ignoring event %r", name[:60])
         return {"status": "ignored"}
     if not isinstance(reference, str) or not _REFERENCE_RE.match(reference):
         logger.warning("Paystack webhook: charge.success without a usable reference")
@@ -115,8 +235,6 @@ async def paystack_webhook(
     try:
         payment = await get_payment(conn, reference)
         if payment is None:
-            # Not ours (e.g. another integration on the same Paystack
-            # account). Retrying will not change that.
             logger.warning("Paystack webhook: unknown reference=%s", reference)
             return {"status": "unknown_reference"}
         if payment["status"] == "paid":
@@ -125,6 +243,10 @@ async def paystack_webhook(
 
         tx = await verify_transaction(reference)
         outcome = await apply_transaction(conn, payment, tx, record_failure=False)
+        if event_key:
+            await _record_webhook_event(conn, event_key, name, reference, outcome)
+        if outcome == "paid":
+            invalidate_public_ledger_cache()
         logger.info("Paystack webhook: reference=%s outcome=%s", reference, outcome)
         return {"status": outcome}
     except Exception as exc:
@@ -157,6 +279,8 @@ async def verify_payment(
             logger.warning("Paystack verify failed for reference=%s: %s", reference, exc)
             raise HTTPException(503, "Could not reach Paystack to confirm this payment. Try again shortly.")
         outcome = await apply_transaction(conn, payment, tx, record_failure=True)
+        if outcome == "paid":
+            invalidate_public_ledger_cache()
         logger.info("Payment verify: reference=%s outcome=%s", reference, outcome)
         payment = await get_payment(conn, reference)
 

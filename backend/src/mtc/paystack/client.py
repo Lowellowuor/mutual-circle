@@ -1,18 +1,4 @@
-"""Paystack REST client: initialize and verify transactions.
-
-Reads the secret key from ``settings.paystack_secret_key`` (backend/.env).
-
-Public API:
-    initialize_transaction(email, amount_minor, reference, callback_url) -> dict
-    verify_transaction(reference) -> dict
-    placeholder_email(donor_id) -> str
-
-Amounts are in the currency's lowest unit (cents for KES), which is
-exactly what the ``*_pence`` columns already store. No conversion here.
-
-Never log response bodies: verify responses carry the customer's email,
-and can carry phone and card details.
-"""
+"""Paystack REST client: collections (STK Push, Offline Paybill, PesaLink) & B2B Transfers."""
 import logging
 import re
 from typing import Any
@@ -65,12 +51,8 @@ def _client() -> httpx.AsyncClient:
     return httpx.AsyncClient(base_url=PAYSTACK_BASE_URL, timeout=_TIMEOUT, transport=_transport)
 
 
-def _unwrap(resp: httpx.Response, action: str) -> dict[str, Any]:
-    """Return ``data`` from a Paystack envelope, or raise PaystackError.
-
-    Paystack replies ``{"status": bool, "message": str, "data": {...}}``.
-    Only ``message`` is ever put into errors or logs.
-    """
+def _unwrap(resp: httpx.Response, action: str) -> Any:
+    """Return ``data`` from a Paystack envelope, or raise PaystackError."""
     try:
         body = resp.json()
     except ValueError:
@@ -80,12 +62,12 @@ def _unwrap(resp: httpx.Response, action: str) -> dict[str, Any]:
         raise PaystackError(f"Paystack {action}: unexpected reply shape", resp.status_code)
 
     message = str(body.get("message") or "")[:200]
-    if resp.status_code != 200 or body.get("status") is not True:
+    if resp.status_code not in (200, 201) or body.get("status") is not True:
         raise PaystackError(f"Paystack {action} failed (HTTP {resp.status_code}): {message}", resp.status_code)
 
     data = body.get("data")
-    if not isinstance(data, dict):
-        raise PaystackError(f"Paystack {action}: reply has no data object", resp.status_code)
+    if not isinstance(data, (dict, list)):
+        raise PaystackError(f"Paystack {action}: reply has no data payload", resp.status_code)
     return data
 
 
@@ -96,13 +78,10 @@ async def initialize_transaction(
     reference: str,
     callback_url: str,
     currency: str | None = None,
+    channels: list[str] | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Start a hosted checkout. Returns authorization_url, access_code, reference.
-
-    The caller must have saved ``reference`` before calling this, so a
-    crash after Paystack accepts the call can still be reconciled.
-    """
+    """Start a hosted checkout supporting M-Pesa STK Push, Offline Paybill, PesaLink & Card."""
     if amount_minor <= 0:
         raise ValueError(f"amount_minor must be > 0, got {amount_minor}")
 
@@ -112,6 +91,7 @@ async def initialize_transaction(
         "currency": (currency or settings.paystack_currency).upper(),
         "reference": reference,
         "callback_url": callback_url,
+        "channels": channels or ["mobile_money", "bank_transfer", "card"],
     }
     if metadata:
         payload["metadata"] = metadata
@@ -136,12 +116,7 @@ async def initialize_transaction(
 
 
 async def verify_transaction(reference: str) -> dict[str, Any]:
-    """Fetch a transaction's authoritative state from Paystack.
-
-    Returns the ``data`` object as-is (status, reference, amount,
-    currency, id, channel, paid_at, customer, ...). Callers check the
-    fields they care about; this function does not judge success.
-    """
+    """Fetch a transaction's authoritative state from Paystack."""
     if not reference:
         raise ValueError("reference is empty")
     try:
@@ -150,3 +125,77 @@ async def verify_transaction(reference: str) -> dict[str, Any]:
     except httpx.HTTPError as exc:
         raise PaystackError(f"Paystack verify: network error ({type(exc).__name__})") from exc
     return _unwrap(resp, "verify")
+
+
+async def create_transfer_recipient(
+    *,
+    name: str,
+    account_number: str,
+    bank_code: str,
+    recipient_type: str = "mobile_money",
+    currency: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Register a Kenya M-Pesa Paybill/Till or bank transfer recipient on Paystack."""
+    payload: dict[str, Any] = {
+        "type": recipient_type,
+        "name": name,
+        "account_number": account_number,
+        "bank_code": bank_code,
+        "currency": (currency or settings.paystack_currency).upper(),
+    }
+    if metadata:
+        payload["metadata"] = metadata
+    try:
+        async with _client() as client:
+            resp = await client.post("/transferrecipient", json=payload, headers=_headers())
+    except httpx.HTTPError as exc:
+        raise PaystackError(f"Paystack transferrecipient: network error ({type(exc).__name__})") from exc
+    data = _unwrap(resp, "transferrecipient")
+    code = data.get("recipient_code")
+    if not isinstance(code, str) or not code:
+        raise PaystackError("Paystack transferrecipient: missing recipient_code", resp.status_code)
+    return {"recipient_code": code}
+
+
+async def initiate_transfer(
+    *,
+    amount_minor: int,
+    recipient_code: str,
+    reference: str,
+    reason: str,
+    currency: str | None = None,
+) -> dict[str, Any]:
+    """Initiate an outbound Paystack Transfer from balance to a verified institutional recipient."""
+    if amount_minor <= 0:
+        raise ValueError("amount_minor must be > 0")
+    payload = {
+        "source": "balance",
+        "amount": amount_minor,
+        "recipient": recipient_code,
+        "reference": reference,
+        "reason": reason[:100],
+        "currency": (currency or settings.paystack_currency).upper(),
+    }
+    try:
+        async with _client() as client:
+            resp = await client.post("/transfer", json=payload, headers=_headers())
+    except httpx.HTTPError as exc:
+        raise PaystackError(f"Paystack transfer: network error ({type(exc).__name__})") from exc
+    data = _unwrap(resp, "transfer")
+    return {
+        "transfer_code": data.get("transfer_code"),
+        "reference": data.get("reference") or reference,
+        "status": data.get("status") or "pending",
+    }
+
+
+async def get_balance() -> list[dict[str, Any]]:
+    """Fetch live Paystack ledger balances per currency."""
+    try:
+        async with _client() as client:
+            resp = await client.get("/balance", headers=_headers())
+    except httpx.HTTPError as exc:
+        raise PaystackError(f"Paystack balance: network error ({type(exc).__name__})") from exc
+    data = _unwrap(resp, "balance")
+    return data if isinstance(data, list) else [data]

@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     # Paystack (donations + pledges). The secret key lives only in
     # backend/.env, which is gitignored. Test keys start with sk_test_.
     paystack_secret_key: str = ""
+    paystack_webhook_secret: str = ""
+    min_pool_reserve_pence: int = 0
     # ISO currency sent to Paystack. Amounts are always sent in the
     # currency's lowest unit, which is what *_pence columns already hold.
     paystack_currency: str = "KES"
