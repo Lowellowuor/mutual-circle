@@ -4,7 +4,7 @@ PostgreSQL 15+ (CI and Docker Compose use 16; Neon is supported). One database, 
 
 ## Migrations
 
-The chain is linear, `000_baseline` to `032_staff_mfa_and_rls` (33 revisions).
+The chain is linear, `000_baseline` to `036_rls_empty_mode_is_system` (37 revisions).
 
 | Revision | Purpose |
 | :--- | :--- |
@@ -34,6 +34,10 @@ The chain is linear, `000_baseline` to `032_staff_mfa_and_rls` (33 revisions).
 | 030 `partner_auth_hardening` | `partner_keys`, `partner_nonces`, `pin_lockouts` |
 | 031 `outbox_and_jobs` | `outbox` and `job_runs` |
 | 032 `staff_mfa_and_rls` | `staff_mfa`, `staff_sessions.mfa_verified`, RLS policies |
+| 033 `auth_otp_channel_lockdown` | `token_otp_challenges` |
+| 034 `audit_log_immutability` | Append-only trigger on `audit_log` |
+| 035 `paystack_expert_ops` | Transfer columns, `paystack_webhook_events`, fee account |
+| 036 `rls_empty_mode_is_system` | System RLS policies treat an empty `app.rls_mode` as unset |
 
 Early migrations (001 to 005) are written to be idempotent (`IF NOT EXISTS` and early returns), so they are harmless on a database already created by 000.
 
@@ -72,15 +76,24 @@ alembic heads              # shows the head in the code; the two should match
 
 ## Row-Level Security
 
-Migration 032 enables and forces RLS on `requests`, `notifications`, `vouchers`, `staff_sessions` and `partner_keys`, and creates a non-login role `mtc_rls_scoped`.
+Migration 032 enables and forces RLS on `requests`, `notifications`, `vouchers`, `staff_sessions` and `partner_keys`. It also creates a non-login role `mtc_rls_scoped` if the database user is allowed to; the role is optional (see [deploy.md](./deploy.md#database-roles)).
 
 | Policy | Applies when | Effect |
 | :--- | :--- | :--- |
-| `<table>_system_bypass` | `app.rls_mode` is unset or `system` | Full access (normal application path) |
+| `<table>_system_bypass` | `app.rls_mode` is unset, empty or `system` | Full access: staff, worker, webhook and maintenance paths |
 | `requests_requester_isolation`, `notifications_requester_isolation` | `app.rls_mode = 'requester'` | Only rows whose `token_hash` equals `app.token_hash` |
 | `vouchers_requester_isolation` | `app.rls_mode = 'requester'` | `SELECT` only on vouchers of the caller's own requests |
 
-`mtc.db.rls.requester_rls_scope(conn, token_hash)` switches to the scoped role (`SET LOCAL ROLE`) and sets those variables for the length of a transaction. **Today it is exercised by tests (`tests/test_mfa_and_rls.py`) but not yet used by request handlers.** In normal operation the application connects in system mode and enforces ownership with `WHERE token_hash = ...`. Wrapping requester routes in `requester_rls_scope` turns RLS into a second line of defence.
+The helpers in `mtc.db.rls` set these variables for one transaction only, so nothing leaks between pooled connections:
+
+- `requester_rls_scope(conn, token_hash)`: used by every requester path (web, and the SMS and USSD menus) for its queries on these tables. It also switches to `mtc_rls_scoped` when that role is available. The `WHERE token_hash = ...` filters remain, so RLS is a second line of defence.
+- `system_rls_scope(conn)`: explicit system mode for the few steps of a requester flow that must cross requesters: the per-bill cooldown, telling 403 from 404, and anonymising requests during erasure.
+
+**New requester code must use `requester_rls_scope`.** A connection with no scope is in system mode. Do not make HTTP calls inside a scope, and query only the five tables above in a requester scope.
+
+**Why empty counts as unset.** After `set_config(..., true)` the variable returns to an empty string, not `NULL`, when the transaction ends, and stays that way for the session. The original 032 policies only accepted `NULL`, so one requester transaction blocked all later system queries on that connection. Migration 036 fixes the policies.
+
+**Superusers and `BYPASSRLS` roles skip RLS**, so test as a normal user. `tests/test_rls_isolation.py` covers isolation.
 
 ## Retention and erasure (ODPC)
 

@@ -48,9 +48,9 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: mtc_ci
-          POSTGRES_PASSWORD: mtc_ci_password
-          POSTGRES_DB: mtc_ci
+          # Admin superuser, used only to create the app role and databases.
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_admin_password
         ports:
           - 5432:5432
         options: >-
@@ -79,7 +79,47 @@ jobs:
           pip install pytest pytest-asyncio
           pip list
 
-      # Postgres service container above gives the real-DB tests a
+      # Mirror production: the app connects as a normal role that owns its
+      # database but is not a superuser and cannot create roles. A superuser
+      # skips row-level security, so running tests as one would hide RLS bugs.
+      - name: Create non-superuser app role and databases
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: ci_admin_password
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE mtc_ci LOGIN PASSWORD 'mtc_ci_password'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+          CREATE DATABASE mtc_ci OWNER mtc_ci;
+          CREATE DATABASE mtc_ci_norole OWNER mtc_ci;
+          SQL
+
+      # Most hosted databases do not let the app create roles. Migrations must
+      # work without mtc_rls_scoped, and 032 must survive a down and up.
+      - name: Migrations without the optional RLS role (up, down, up)
+        working-directory: backend
+        env:
+          DATABASE_URL_MAIN: "postgresql://mtc_ci:mtc_ci_password@localhost:5432/mtc_ci_norole"
+          MESSAGING_ENCRYPTION_KEY: "ci-dummy-messaging-key-not-for-prod-0000"
+        run: |
+          alembic upgrade head
+          alembic downgrade 031_outbox_and_jobs
+          alembic upgrade head
+
+      # What an admin does once on a production server (docs/deploy.md).
+      - name: Pre-create the optional RLS role as admin
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: ci_admin_password
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE mtc_rls_scoped NOLOGIN;
+          GRANT mtc_rls_scoped TO mtc_ci;
+          SQL
+
+      # The app role and database created above give the real-DB tests a
       # live database. Migrations run once before the test split below.
       #
       # Tests are split into two steps by dependency:
@@ -101,6 +141,14 @@ jobs:
           DATABASE_URL_MAIN: "postgresql://mtc_ci:mtc_ci_password@localhost:5432/mtc_ci"
           MESSAGING_ENCRYPTION_KEY: "ci-dummy-messaging-key-not-for-prod-0000"
         run: alembic upgrade head
+
+      - name: Check the app role cannot bypass RLS
+        env:
+          PGPASSWORD: mtc_ci_password
+        run: |
+          bypass=$(psql -h localhost -U mtc_ci -d mtc_ci -v ON_ERROR_STOP=1 -tAc \
+            "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
+          test "$bypass" = "f"
 
       - name: Test (no-DB)
         working-directory: backend

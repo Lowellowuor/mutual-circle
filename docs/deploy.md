@@ -50,11 +50,16 @@ python -c "import secrets; print(secrets.token_hex(32))"
 | `JWT_SECRET` | prod | Signs staff session JWTs |
 | `LEDGER_HMAC_KEY` | prod | Keys the ledger hash chain. Never change after launch without a migration plan. |
 | `TOKEN_HMAC_KEY_CURRENT` | prod | Derives requester tokens. Do not change after launch (see [auth.md](./auth.md#key-rotation)). |
-| `TOKEN_HMAC_KEY_PREVIOUS` | | Declared but not used by any code path |
+| `TOKEN_HMAC_KEY_PREVIOUS` | | Leave empty. Only the SMS and USSD menus check it, so it does not make rotation safe (see [auth.md](./auth.md#key-rotation)) |
 | `PARTNER_HMAC_KEY` | prod | Legacy signed partner keys |
 | `CHUI_WEBHOOK_SECRET` | prod | Compared with the `X-Webhook-Secret` header |
+| `METRICS_TOKEN` | prod | Bearer token for `GET /metrics` |
 | `PAYSTACK_SECRET_KEY` | prod | `sk_test_...` locally, `sk_live_...` in production; also verifies webhook signatures |
+| `PAYSTACK_WEBHOOK_SECRET` | | Optional override for webhook signature checks; empty means `PAYSTACK_SECRET_KEY` |
 | `AT_API_KEY` | prod | Africa's Talking |
+| `AT_WEBHOOK_SECRET` | prod | Africa's Talking must send it to `/sms` and `/ussd` as the `X-Webhook-Token` header or `?token=`. Once set, calls without it get `401` in every environment. |
+| `AT_ALLOWED_IPS` | | Optional comma-separated IPs or CIDR ranges allowed to call `/sms` and `/ussd` |
+| `OTP_REQUIRED` | | Default `false`; SMS verification before issuing tokens is always on in production |
 | `MESSAGING_ENCRYPTION_KEY` | yes in practice | Encrypts stored phone numbers (Fernet). Not in the startup check, but `POST /tokens` and SMS fail without it. |
 | `STAFF_ENROL_ID`, `STAFF_FULF_ID`, `STAFF_AUDIT_ID` | prod, staging | Staff login IDs |
 | `STAFF_ENROL_PIN_HASH`, `STAFF_FULF_PIN_HASH`, `STAFF_AUDIT_PIN_HASH` | prod, staging | bcrypt hashes: `python -c "import bcrypt; print(bcrypt.hashpw(b'PIN', bcrypt.gensalt()).decode())"` |
@@ -65,7 +70,39 @@ python -c "import secrets; print(secrets.token_hex(32))"
 | `LOG_LEVEL`, `DB_COMMAND_TIMEOUT` | | Defaults `info`, `10` seconds |
 | `LEDGER_ANCHOR_HMAC_KEY`, `LEDGER_ANCHOR_REPO_DIR`, `LEDGER_ANCHOR_REPO_URL` | anchoring only | Read by the publisher script from the process environment; see [ledger-anchoring.md](./ledger-anchoring.md) |
 
-**Production fail-fast.** With `ENVIRONMENT=production` the app refuses to start unless `JWT_SECRET`, `LEDGER_HMAC_KEY`, `TOKEN_HMAC_KEY_CURRENT`, `PARTNER_HMAC_KEY`, `CHUI_WEBHOOK_SECRET`, `PAYSTACK_SECRET_KEY` and `AT_API_KEY` are each at least 32 characters. In `staging` and `production`, missing staff IDs or PIN hashes also stop startup. Run `python backend/scripts/preflight_check.py` before every cutover.
+**Production fail-fast.** With `ENVIRONMENT=production` the app refuses to start unless `JWT_SECRET`, `LEDGER_HMAC_KEY`, `TOKEN_HMAC_KEY_CURRENT`, `PARTNER_HMAC_KEY`, `CHUI_WEBHOOK_SECRET`, `PAYSTACK_SECRET_KEY`, `AT_API_KEY`, `AT_WEBHOOK_SECRET` and `METRICS_TOKEN` are each at least 32 characters. In `staging` and `production`, missing staff IDs or PIN hashes also stop startup. Run `python backend/scripts/preflight_check.py` before every cutover.
+
+## Database roles
+
+Connect the app and run migrations as a normal role that owns the database. It must **not** be a superuser and must not have `BYPASSRLS`: both skip row-level security. `CREATEROLE` is not needed.
+
+```sql
+-- as an admin
+CREATE ROLE mtc_app LOGIN PASSWORD '<generate-one>' NOSUPERUSER NOCREATEROLE NOBYPASSRLS;
+CREATE DATABASE mtc_main OWNER mtc_app;
+```
+
+Check what you are connected as. Both columns must be `f`:
+
+```sql
+SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;
+```
+
+**Optional role `mtc_rls_scoped`.** Requester queries switch to this non-login role, which has privileges on the five RLS tables only. Migration 032 creates it when the app role has `CREATEROLE`. Otherwise the migration prints a notice and continues, and requester isolation is still enforced on the app role by `FORCE ROW LEVEL SECURITY`. To have the extra layer on a server without `CREATEROLE`, an admin pre-creates the role **before** `alembic upgrade head`:
+
+```sql
+CREATE ROLE mtc_rls_scoped NOLOGIN;
+GRANT mtc_rls_scoped TO mtc_app;
+```
+
+If the migrations have already run, also grant the table privileges that 032 skipped, as the table owner:
+
+```sql
+GRANT SELECT, INSERT, UPDATE, DELETE
+  ON requests, notifications, vouchers, staff_sessions, partner_keys TO mtc_rls_scoped;
+```
+
+The role is optional only for a normal app role. If your provider gives you a login that has `BYPASSRLS` and you cannot change it, `mtc_rls_scoped` is what makes isolation work, so make sure it exists.
 
 ## Backend targets
 
@@ -98,7 +135,7 @@ The backend must allow the frontend origin in CORS (`backend/src/mtc/main.py`). 
 `.github/workflows/ci.yml` runs on pushes and pull requests to `main`:
 
 1. **Frontend:** Node 20, `npm install --legacy-peer-deps`, `tsc --noEmit`, `npm run build`.
-2. **Backend:** PostgreSQL 16, install `requirements.txt`, run migrations, run the no-database tests, then the full suite.
+2. **Backend:** PostgreSQL 16, install `requirements.txt`, then connect as a `NOSUPERUSER NOCREATEROLE` app role, as in production, so row-level security is really tested. Migrations run once without `mtc_rls_scoped` (up, down to 031, up) and once with the role pre-created; then the no-database tests and the full suite.
 
 ## Paystack webhooks
 

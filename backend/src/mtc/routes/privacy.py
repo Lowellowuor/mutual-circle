@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 
 from mtc.audit.log import append_audit
 from mtc.db.main import get_conn
+from mtc.db.rls import requester_rls_scope, system_rls_scope
 from mtc.tokens.hmac import is_valid_token_format
 
 router = APIRouter(prefix="/privacy", tags=["privacy"])
@@ -27,24 +28,25 @@ async def export_subject_data(
         "SELECT household_size, declared_at, updated_at FROM household_declarations WHERE token_hash = $1",
         token,
     )
-    requests_rows = await conn.fetch(
-        """SELECT id, type, category, amount_pence, tier, status, created_at, updated_at
-           FROM requests WHERE token_hash = $1 ORDER BY created_at ASC""",
-        token,
-    )
-    notif_rows = await conn.fetch(
-        """SELECT id, request_id, template, content, status, created_at, sent_at
-           FROM notifications WHERE token_hash = $1 ORDER BY created_at ASC""",
-        token,
-    )
-    voucher_rows = await conn.fetch(
-        """SELECT v.id, v.partner_name, v.partner_type, v.max_value_pence, v.status, v.expires_at, v.created_at
-           FROM vouchers v
-           JOIN requests r ON r.id = v.request_id
-           WHERE r.token_hash = $1
-           ORDER BY v.created_at ASC""",
-        token,
-    )
+    async with requester_rls_scope(conn, token):
+        requests_rows = await conn.fetch(
+            """SELECT id, type, category, amount_pence, tier, status, created_at, updated_at
+               FROM requests WHERE token_hash = $1 ORDER BY created_at ASC""",
+            token,
+        )
+        notif_rows = await conn.fetch(
+            """SELECT id, request_id, template, content, status, created_at, sent_at
+               FROM notifications WHERE token_hash = $1 ORDER BY created_at ASC""",
+            token,
+        )
+        voucher_rows = await conn.fetch(
+            """SELECT v.id, v.partner_name, v.partner_type, v.max_value_pence, v.status, v.expires_at, v.created_at
+               FROM vouchers v
+               JOIN requests r ON r.id = v.request_id
+               WHERE r.token_hash = $1
+               ORDER BY v.created_at ASC""",
+            token,
+        )
 
     return {
         "subject_token_hash": token,
@@ -103,12 +105,13 @@ async def erase_subject_data(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """ODPC Right to Erasure: purge mutable PII/notifications while preserving immutable ledger entries."""
-    active_count = await conn.fetchval(
-        """SELECT count(*) FROM requests
-           WHERE token_hash = $1 AND status = ANY($2::text[])""",
-        token,
-        list(_IN_FLIGHT_STATUSES),
-    )
+    async with requester_rls_scope(conn, token):
+        active_count = await conn.fetchval(
+            """SELECT count(*) FROM requests
+               WHERE token_hash = $1 AND status = ANY($2::text[])""",
+            token,
+            list(_IN_FLIGHT_STATUSES),
+        )
     if active_count and int(active_count) > 0:
         raise HTTPException(
             409,
@@ -116,18 +119,22 @@ async def erase_subject_data(
         )
 
     async with conn.transaction():
-        del_notifs = await conn.execute("DELETE FROM notifications WHERE token_hash = $1", token)
+        async with requester_rls_scope(conn, token):
+            del_notifs = await conn.execute("DELETE FROM notifications WHERE token_hash = $1", token)
         del_hh = await conn.execute("DELETE FROM household_declarations WHERE token_hash = $1", token)
         del_mi = await conn.execute("DELETE FROM match_interests WHERE token_hash = $1", token)
 
-        anon_reqs = await conn.execute(
-            """UPDATE requests
-               SET token_hash = 'REDACTED',
-                   metadata = (metadata - 'raw_object_id' - 'evidence_path' - 'pin') || '{"erased": true}'::jsonb,
-                   updated_at = now()
-               WHERE token_hash = $1""",
-            token,
-        )
+        # Anonymising moves the rows out of the requester's ownership, which the
+        # requester policy forbids by design, so this one step is system work.
+        async with system_rls_scope(conn):
+            anon_reqs = await conn.execute(
+                """UPDATE requests
+                   SET token_hash = 'REDACTED',
+                       metadata = (metadata - 'raw_object_id' - 'evidence_path' - 'pin') || '{"erased": true}'::jsonb,
+                       updated_at = now()
+                   WHERE token_hash = $1""",
+                token,
+            )
 
         await append_audit(
             conn,

@@ -74,7 +74,7 @@ flowchart TB
 | `outbox/`, `workers/` | Transactional outbox store and consumer (`sms_delivery`, `pool_dispatched`) | `FOR UPDATE SKIP LOCKED`, exponential backoff, dead-letter |
 | `admin/` | Evidence handling, OCR queue, flags, dispatch, export | MIME-validated uploads, 5 MB cap, retention expiry |
 | `surveys/` | Intake questionnaires and aggregate stats | k-anonymity for funder-facing aggregates |
-| `db/` | Connection pool and RLS helpers | Requester-isolation policies exist; the scoped-role helper is not yet used by routes |
+| `db/` | Connection pool and RLS helpers | Requester paths run in `requester_rls_scope`; everything else is in system mode |
 | `rate_limit/`, `idempotency.py` | Throttling and replay-safe mutations | `Idempotency-Key` honoured on client mutations |
 | `observability/` | Request correlation, JSON logs, Prometheus metrics | `X-Request-ID` sanitised or generated |
 | `crypto.py`, `money.py` | Field encryption and money helpers | Fernet at rest; no float math |
@@ -157,9 +157,11 @@ python -c "import secrets; print(secrets.token_hex(32))"
 | `JWT_SECRET` | Signs staff session JWTs |
 | `LEDGER_HMAC_KEY` | Keys the ledger hash chain |
 | `TOKEN_HMAC_KEY_CURRENT` | Derives requester tokens from phone numbers |
-| `TOKEN_HMAC_KEY_PREVIOUS` | Declared but not used by any code path today (see `../docs/auth.md`) |
+| `TOKEN_HMAC_KEY_PREVIOUS` | Leave empty; only the SMS and USSD menus check it (see `../docs/auth.md`) |
 | `PARTNER_HMAC_KEY` | Partner request signing |
 | `CHUI_WEBHOOK_SECRET` | Verifies Chui locker webhooks |
+| `AT_WEBHOOK_SECRET` | Verifies Africa's Talking calls to `/sms` and `/ussd`. Required in production. |
+| `METRICS_TOKEN` | Bearer token for `GET /metrics`. Required in production. |
 | `MESSAGING_ENCRYPTION_KEY` | Encrypts stored phone numbers (Fernet). Not in the startup check, but `POST /tokens` and SMS fail without it. |
 
 ### Staff accounts
@@ -346,7 +348,7 @@ Use a **persistent volume or S3/R2 mount** for `EVIDENCE_STORAGE_DIR`; container
 
 ```text
 backend/
-├── alembic/               33 revisions (000 → 032): schema, ledger triggers, RLS, outbox
+├── alembic/               37 revisions (000 → 036): schema, ledger triggers, RLS, outbox
 ├── scripts/
 │   ├── export_openapi.py          Deterministic OpenAPI generator
 │   ├── preflight_check.py         Production secret/config validator

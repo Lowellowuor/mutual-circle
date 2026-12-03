@@ -5,6 +5,7 @@ import logging
 import json
 from mtc.passwords import verify_secret
 from mtc.db.main import get_conn
+from mtc.db.rls import requester_rls_scope
 from mtc.crypto import encrypt_phone, hash_phone
 from mtc.tokens.hmac import resolve_requester_token
 from mtc.requests_.swap import create_swap
@@ -97,10 +98,11 @@ async def sms_inbound(
         return {"reply": "Collection confirmed. Thank you!"}
 
     if msg.upper() == "STATUS":
-        row = await conn.fetchrow(
-            "SELECT id, status, amount_pence FROM requests WHERE token_hash = $1 ORDER BY created_at DESC LIMIT 1",
-            token
-        )
+        async with requester_rls_scope(conn, token):
+            row = await conn.fetchrow(
+                "SELECT id, status, amount_pence FROM requests WHERE token_hash = $1 ORDER BY created_at DESC LIMIT 1",
+                token
+            )
         if not row:
             return {"reply": "You have no active requests."}
         status_map = {

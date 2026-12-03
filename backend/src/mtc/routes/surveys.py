@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from mtc.db.main import get_conn
+from mtc.db.rls import requester_rls_scope
 from mtc.surveys.basket import (
     evaluate_amount,
     recommend_basket,
@@ -75,10 +76,11 @@ async def submit_intake(
     """Submit or revise the intake survey for an approved request."""
     req = None
     if body.request_id:
-        req = await conn.fetchrow(
-            "SELECT id, status FROM requests WHERE id = $1 AND token_hash = $2",
-            body.request_id, token,
-        )
+        async with requester_rls_scope(conn, token):
+            req = await conn.fetchrow(
+                "SELECT id, status FROM requests WHERE id = $1 AND token_hash = $2",
+                body.request_id, token,
+            )
         if not req:
             raise HTTPException(404, "Request not found or token does not own it")
     else:
@@ -167,10 +169,11 @@ async def submit_followup(
     if not survey:
         raise HTTPException(404, "Survey not found")
 
-    req = await conn.fetchrow(
-        "SELECT id, status FROM requests WHERE id = $1 AND token_hash = $2",
-        survey["request_id"], token,
-    )
+    async with requester_rls_scope(conn, token):
+        req = await conn.fetchrow(
+            "SELECT id, status FROM requests WHERE id = $1 AND token_hash = $2",
+            survey["request_id"], token,
+        )
     if not req:
         raise HTTPException(403, "Token does not own this survey")
     if req["status"] not in FOLLOWUP_ALLOWED_STATUSES:
@@ -200,10 +203,11 @@ async def survey_status(
     """Return whether intake/followup are available for this request."""
     req = None
     if request_id:
-        req = await conn.fetchrow(
-            "SELECT id, status FROM requests WHERE id = $1 AND token_hash = $2",
-            request_id, token,
-        )
+        async with requester_rls_scope(conn, token):
+            req = await conn.fetchrow(
+                "SELECT id, status FROM requests WHERE id = $1 AND token_hash = $2",
+                request_id, token,
+            )
         if not req:
             raise HTTPException(404, "Request not found")
 

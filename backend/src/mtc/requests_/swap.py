@@ -9,6 +9,7 @@ from mtc.passwords import hash_secret
 
 logger = logging.getLogger(__name__)
 from mtc.config import settings
+from mtc.db.rls import requester_rls_scope
 from mtc.notifications.service import notify
 from mtc.requests_.tiers import assign_tier, initial_status
 
@@ -22,13 +23,14 @@ class SwapCooldownError(Exception):
 
 
 async def check_swap_cooldown(conn: asyncpg.Connection, token_hash: str, cooldown_days: int = 7) -> None:
-    recent = await conn.fetchval(
-        """SELECT COUNT(*) FROM requests
-           WHERE token_hash = $1 AND type = 'swap'
-             AND status NOT IN ('withdrawn', 'rejected')
-             AND created_at >= now() - make_interval(days => $2)""",
-        token_hash, cooldown_days,
-    )
+    async with requester_rls_scope(conn, token_hash):
+        recent = await conn.fetchval(
+            """SELECT COUNT(*) FROM requests
+               WHERE token_hash = $1 AND type = 'swap'
+                 AND status NOT IN ('withdrawn', 'rejected')
+                 AND created_at >= now() - make_interval(days => $2)""",
+            token_hash, cooldown_days,
+        )
     if int(recent or 0) > 0:
         raise SwapCooldownError(cooldown_days)
 
@@ -76,18 +78,20 @@ async def create_swap(
         "bundle_variant": bundle_variant,
     }
 
-    row = await conn.fetchrow(
-        """
-        INSERT INTO requests (token_hash, type, category, metadata, tier, status, pin_last4)
-        VALUES ($1, 'swap', 'swap_bundle', $2::jsonb, $3, $4, $5)
-        RETURNING id, created_at, tier, status
-        """,
-        token_hash, json.dumps(metadata), tier, status, pin[-4:],
-    )
+    async with requester_rls_scope(conn, token_hash):
+        row = await conn.fetchrow(
+            """
+            INSERT INTO requests (token_hash, type, category, metadata, tier, status, pin_last4)
+            VALUES ($1, 'swap', 'swap_bundle', $2::jsonb, $3, $4, $5)
+            RETURNING id, created_at, tier, status
+            """,
+            token_hash, json.dumps(metadata), tier, status, pin[-4:],
+        )
     await notify(
         conn, token_hash, str(row["id"]), "swap_submitted",
         {"location": locker_location, "pin": pin},
         phone=phone,
+        as_requester=True,
     )
 
     return {

@@ -12,9 +12,11 @@ best-effort, never breaks the caller.
 R.U.T.H Gap 1 fix: the requester always knows what happened to their request.
 """
 import logging
+from contextlib import nullcontext
 
 import asyncpg
 
+from mtc.db.rls import requester_rls_scope
 from mtc.outbox.store import enqueue_outbox
 from mtc.sms.service import send_sms
 
@@ -42,12 +44,20 @@ async def notify(
     context: dict | None = None,
     *,
     phone: str | None = None,
+    as_requester: bool = False,
 ) -> None:
     """Create a notification and, if a phone is provided, deliver via SMS.
 
     Best-effort — never breaks the caller. Notification row is always
     inserted (in-app delivery); SMS is attempted only if phone is given.
+
+    Requester flows pass as_requester=True so the rows are read and written
+    under that requester's RLS scope. Staff and system flows stay in system
+    mode. The scope is never held open across the SMS call.
     """
+    def _scope():
+        return requester_rls_scope(conn, token_hash) if as_requester else nullcontext()
+
     template = TEMPLATES.get(template_key)
     if template is None:
         logger.warning("Unknown notification template: %s", template_key)
@@ -63,10 +73,11 @@ async def notify(
         ref = context["ref"]
         if len(ref) == 64 and all(c in "0123456789abcdef" for c in ref):
             try:
-                row = await conn.fetchrow(
-                    "SELECT metadata FROM requests WHERE id = $1",
-                    request_id,
-                )
+                async with _scope():
+                    row = await conn.fetchrow(
+                        "SELECT metadata FROM requests WHERE id = $1",
+                        request_id,
+                    )
                 if row and row["metadata"]:
                     meta = row["metadata"]
                     if isinstance(meta, str):
@@ -87,12 +98,13 @@ async def notify(
     # Step 1: always persist the in-app notification
     notification_id = None
     try:
-        notification_id = await conn.fetchval(
-            """INSERT INTO notifications (token_hash, request_id, template, content)
-               VALUES ($1, $2, $3, $4)
-               RETURNING id""",
-            token_hash, request_id, template_key, content,
-        )
+        async with _scope():
+            notification_id = await conn.fetchval(
+                """INSERT INTO notifications (token_hash, request_id, template, content)
+                   VALUES ($1, $2, $3, $4)
+                   RETURNING id""",
+                token_hash, request_id, template_key, content,
+            )
     except Exception as exc:
         logger.error("Notification insert failed (%s): %s", template_key, exc)
         return
@@ -104,10 +116,11 @@ async def notify(
     try:
         result = await send_sms(phone=phone, message=content)
         if result.get("ok"):
-            await conn.execute(
-                "UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = $1",
-                notification_id,
-            )
+            async with _scope():
+                await conn.execute(
+                    "UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = $1",
+                    notification_id,
+                )
             logger.info(
                 "Notification %s sent via SMS (msg_id=%s)",
                 notification_id, result.get("message_id"),

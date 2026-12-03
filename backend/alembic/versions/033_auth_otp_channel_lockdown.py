@@ -19,6 +19,10 @@ def upgrade() -> None:
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'mtc_rls_scoped') THEN
                 EXECUTE format('GRANT mtc_rls_scoped TO %I', current_user);
             END IF;
+        EXCEPTION
+            WHEN insufficient_privilege THEN
+                RAISE NOTICE 'Cannot grant mtc_rls_scoped to %: an admin must run the grant '
+                    'if the role was pre-created.', current_user;
         END
         $$;
     """)
