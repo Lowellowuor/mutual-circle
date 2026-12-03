@@ -39,7 +39,7 @@ async def test_every_live_table_is_created_by_a_migration(conn):
         "ledger_accounts", "ledger_postings",
         "job_runs", "locker_stock", "match_interests", "mpesa_transactions", "staff_mfa", "outbox", "partner_keys", "partner_nonces", "pin_lockouts",
         "notifications", "opportunities", "partner_confirmations",
-        "partners", "paystack_payments", "pledges", "rate_counters", "requests", "requesters", "risk_flags",
+        "partners", "paystack_payments", "paystack_webhook_events", "pledges", "rate_counters", "requests", "requesters", "risk_flags",
         "sms_sessions", "staff_sessions", "token_otp_challenges", "voucher_redemptions", "vouchers",
     }
 
