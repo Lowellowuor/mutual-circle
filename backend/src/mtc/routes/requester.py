@@ -13,8 +13,9 @@ import asyncpg
 from mtc import idempotency
 from mtc.config import settings
 from mtc.db.main import get_conn
+from mtc.db.rls import requester_rls_scope
 from mtc.rate_limit.counter import RateLimitExceeded, consume_quota
-from mtc.requests_.lifecycle import WithdrawNotAllowed, list_requests, withdraw_request
+from mtc.requests_.lifecycle import WithdrawNotAllowed, list_requests, request_exists, withdraw_request
 from mtc.requests_.pool import BillCooldownError, create_pool
 from mtc.requests_.swap import SwapCooldownError, check_swap_cooldown, create_swap
 from mtc.passwords import verify_secret
@@ -30,6 +31,25 @@ async def require_token(x_token: str = Header(..., alias="X-Token")) -> str:
     if not is_valid_token_format(x_token):
         raise HTTPException(401, "Invalid token format")
     return x_token
+
+
+async def _raise_not_owned(conn: asyncpg.Connection, request_id: str) -> None:
+    """403 for another requester's request, 404 for one that does not exist."""
+    if await request_exists(conn, request_id):
+        raise HTTPException(403, "Not your request")
+    raise HTTPException(404, "Request not found")
+
+
+async def _mark_collected(conn: asyncpg.Connection, request_id: str, token: str) -> None:
+    """Collect the requester's own request and settle its pledge atomically."""
+    async with conn.transaction():
+        async with requester_rls_scope(conn, token):
+            await conn.execute(
+                "UPDATE requests SET status = 'collected', updated_at = now() "
+                "WHERE id = $1 AND token_hash = $2",
+                request_id, token,
+            )
+        await _settle_pledge_for_request(conn, request_id)
 
 
 class SwapBody(BaseModel):
@@ -259,14 +279,14 @@ async def collect_route(
     import json as _json
     from mtc.notifications.service import notify
 
-    req = await conn.fetchrow("SELECT * FROM requests WHERE id = $1", request_id)
+    async with requester_rls_scope(conn, token):
+        req = await conn.fetchrow(
+            "SELECT * FROM requests WHERE id = $1 AND token_hash = $2", request_id, token,
+        )
     if req is None:
-        raise HTTPException(404, "Request not found")
+        await _raise_not_owned(conn, request_id)
 
     req_dict = dict(req)
-
-    if req_dict["token_hash"] != token:
-        raise HTTPException(403, "Not your request")
 
     if req_dict["type"] != "swap":
         raise HTTPException(400, "Only swap requests can be collected")
@@ -300,13 +320,8 @@ async def collect_route(
     elif stored_plain != body.pin:
         raise HTTPException(403, "Invalid PIN")
 
-    async with conn.transaction():
-        await conn.execute(
-            "UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1",
-            request_id,
-        )
-        await _settle_pledge_for_request(conn, request_id)
-    await notify(conn, token, request_id, "collected")
+    await _mark_collected(conn, request_id, token)
+    await notify(conn, token, request_id, "collected", as_requester=True)
 
     return {"id": request_id, "status": "collected"}
 
@@ -323,12 +338,13 @@ async def collect_by_pin_route(
     import json as _json
     from mtc.notifications.service import notify
 
-    rows = await conn.fetch(
-        """SELECT id, metadata, status FROM requests
-           WHERE token_hash = $1 AND type = 'swap'
-           ORDER BY created_at DESC LIMIT 30""",
-        token,
-    )
+    async with requester_rls_scope(conn, token):
+        rows = await conn.fetch(
+            """SELECT id, metadata, status FROM requests
+               WHERE token_hash = $1 AND type = 'swap'
+               ORDER BY created_at DESC LIMIT 30""",
+            token,
+        )
 
     import bcrypt
     matching = None
@@ -362,13 +378,8 @@ async def collect_by_pin_route(
     if status in ("withdrawn", "rejected"):
         raise HTTPException(409, f"Cannot collect in status '{status}'")
 
-    async with conn.transaction():
-        await conn.execute(
-            "UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1",
-            str(matching["id"]),
-        )
-        await _settle_pledge_for_request(conn, str(matching["id"]))
-    await notify(conn, token, str(matching["id"]), "collected")
+    await _mark_collected(conn, str(matching["id"]), token)
+    await notify(conn, token, str(matching["id"]), "collected", as_requester=True)
 
     return {"id": str(matching["id"]), "status": "collected"}
 
@@ -430,14 +441,13 @@ async def upload_pool_evidence(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Upload bill photo evidence (streaming size cap + magic-byte check + encrypted at rest)."""
-    row = await conn.fetchrow(
-        "SELECT id, token_hash, tier, status, type FROM requests WHERE id = $1",
-        request_id,
-    )
+    async with requester_rls_scope(conn, token):
+        row = await conn.fetchrow(
+            "SELECT id, tier, status, type FROM requests WHERE id = $1 AND token_hash = $2",
+            request_id, token,
+        )
     if row is None:
-        raise HTTPException(404, "Request not found")
-    if row["token_hash"] != token:
-        raise HTTPException(403, "Not your request")
+        await _raise_not_owned(conn, request_id)
     if row["type"] != "pool":
         raise HTTPException(400, "Only pool requests accept evidence")
     if row["tier"] != 2:
@@ -451,13 +461,14 @@ async def upload_pool_evidence(
     data, ext, real_mime = await read_and_validate_evidence(file)
     filename = store_encrypted_evidence(request_id, ext, data)
 
-    await conn.execute(
-        "UPDATE requests "
-        "SET evidence_photo_path = $1, evidence_submitted_at = now(), "
-        "    status = 'pending_check', updated_at = now() "
-        "WHERE id = $2",
-        filename, request_id,
-    )
+    async with requester_rls_scope(conn, token):
+        await conn.execute(
+            "UPDATE requests "
+            "SET evidence_photo_path = $1, evidence_submitted_at = now(), "
+            "    status = 'pending_check', updated_at = now() "
+            "WHERE id = $2 AND token_hash = $3",
+            filename, request_id, token,
+        )
 
     logger.info(
         "Tier 2 evidence uploaded for request %s: %s (%d bytes, %s)",
@@ -481,14 +492,13 @@ async def get_pool_evidence(
     """Serve the decrypted evidence photo back to the requester who uploaded it."""
     from fastapi.responses import Response
 
-    row = await conn.fetchrow(
-        "SELECT token_hash, evidence_photo_path FROM requests WHERE id = $1",
-        request_id,
-    )
+    async with requester_rls_scope(conn, token):
+        row = await conn.fetchrow(
+            "SELECT evidence_photo_path FROM requests WHERE id = $1 AND token_hash = $2",
+            request_id, token,
+        )
     if row is None:
-        raise HTTPException(404, "Request not found")
-    if row["token_hash"] != token:
-        raise HTTPException(403, "Not your request")
+        await _raise_not_owned(conn, request_id)
     if not row["evidence_photo_path"]:
         raise HTTPException(404, "No evidence uploaded for this request")
 

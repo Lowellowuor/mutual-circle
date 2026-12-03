@@ -12,6 +12,7 @@ import asyncpg
 from mtc.passwords import hash_secret
 
 from mtc.config import settings
+from mtc.db.rls import requester_rls_scope
 from mtc.audit.log import append_audit
 
 logger = logging.getLogger(__name__)
@@ -87,13 +88,14 @@ async def issue_voucher(
 
 
 async def list_vouchers_for_token(conn: asyncpg.Connection, *, token_hash: str) -> list[dict]:
-    rows = await conn.fetch(
-        """SELECT id, partner_name, partner_type, description, max_value_pence,
-                  pin_last4, status, expires_at, created_at
-           FROM vouchers WHERE token_hash = $1
-           ORDER BY created_at DESC""",
-        token_hash,
-    )
+    async with requester_rls_scope(conn, token_hash):
+        rows = await conn.fetch(
+            """SELECT id, partner_name, partner_type, description, max_value_pence,
+                      pin_last4, status, expires_at, created_at
+               FROM vouchers WHERE token_hash = $1
+               ORDER BY created_at DESC""",
+            token_hash,
+        )
     return [
         {
             "voucher_id": str(r["id"]),

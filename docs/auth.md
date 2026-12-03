@@ -112,7 +112,7 @@ All partner endpoints (`/partner/*`, `/partners/me*`, `/locker/collection-callba
 
 ## Key rotation
 
-- **Requester tokens:** `TOKEN_HMAC_KEY_PREVIOUS` is declared in the settings and `previous_weekly_salt()` exists, but **no code path accepts tokens derived from the previous key**. Tokens are deterministic from the phone number, so changing `TOKEN_HMAC_KEY_CURRENT` changes every requester's token and orphans existing requests (`requests.token_hash`). Treat this key as permanent unless you first add dual-key lookup or a migration that re-hashes stored tokens.
+- **Requester tokens:** only the SMS and USSD menus look up tokens derived from `TOKEN_HMAC_KEY_PREVIOUS`; **web token issuance does not**. Tokens are deterministic from the phone number, so changing `TOKEN_HMAC_KEY_CURRENT` changes every requester's token and orphans existing requests (`requests.token_hash`). Treat this key as permanent unless you first add dual-key lookup everywhere or a migration that re-hashes stored tokens.
 - **Partner keys:** overlap old and new keys in `partner_keys` as described above.
 - **`JWT_SECRET`:** rotating it invalidates all staff sessions, so staff sign in again.
 - **Ledger and anchor keys:** see [ledger-anchoring.md](./ledger-anchoring.md).
@@ -123,6 +123,6 @@ These are properties of the current code, listed so integrators and reviewers ca
 
 1. **No proof of phone ownership on `POST /tokens`.** The token is derived from the phone number and returned to the caller, so anyone who knows a phone number can obtain that number's token. The frontend's demo mode shows and pre-fills a one-time code, but the server does not verify one. Add an SMS OTP step before relying on token secrecy.
 2. **Donor identity is unverified.** `X-Donor-Hash` is a client-chosen, low-entropy string. Treat donor history as convenience, not as an authenticated account.
-3. **`POST /sms` and `POST /ussd` are not authenticated.** They trust the form fields they receive. Restrict them at the network edge (provider IP allow-list or a shared secret) until signature checking is added.
+3. **`POST /sms` and `POST /ussd` rely on a shared secret, not a signature.** `AT_WEBHOOK_SECRET` (required in production) must arrive as the `X-Webhook-Token` header or `?token=`, and `AT_ALLOWED_IPS` can restrict the source. Without the secret, development and staging accept any caller.
 4. **MFA is opt-in** per staff account (see above).
-5. **Row-Level Security is only partly wired in.** Policies exist for requester isolation on `requests`, `notifications` and `vouchers`, but request handlers do not yet run under the scoped role; isolation is enforced by `WHERE token_hash = ...` in application code. See [database.md](./database.md#row-level-security).
+5. **Row-Level Security covers five tables only.** Requester paths run in a requester scope on `requests`, `notifications` and `vouchers`; other tables, such as household declarations and surveys, are isolated by `WHERE token_hash = ...` in application code. A connection with no scope is in system mode. See [database.md](./database.md#row-level-security).

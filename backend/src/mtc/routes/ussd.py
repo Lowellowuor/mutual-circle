@@ -4,6 +4,7 @@ import asyncpg
 import logging
 import bcrypt
 from mtc.db.main import get_conn
+from mtc.db.rls import requester_rls_scope
 from mtc.crypto import encrypt_phone, hash_phone
 from mtc.tokens.hmac import resolve_requester_token
 from mtc.requests_.swap import create_swap
@@ -55,10 +56,11 @@ async def ussd_inbound(
             return "CON Select Bill Type:\n1. Utility\n2. School\n3. Hospital"
         elif parts[0] == "3":
             # Check Status Flow
-            row = await conn.fetchrow(
-                "SELECT id, status, amount_pence FROM requests WHERE token_hash = $1 ORDER BY created_at DESC LIMIT 1",
-                token
-            )
+            async with requester_rls_scope(conn, token):
+                row = await conn.fetchrow(
+                    "SELECT id, status, amount_pence FROM requests WHERE token_hash = $1 ORDER BY created_at DESC LIMIT 1",
+                    token
+                )
             if not row:
                 return "END You have no active requests."
             
@@ -68,7 +70,9 @@ async def ussd_inbound(
                 "fulfilled": "Fulfilled", "collected": "Collected", "withdrawn": "Withdrawn"
             }
             readable_status = status_map.get(row["status"], row["status"])
-            return f"END Ref: {str(row['id'])[:8]}\nStatus: {readable_status}\nAmount: KES {row['amount_pence']//100}"
+            # Swaps have no amount.
+            amount = f"KES {row['amount_pence'] // 100}" if row["amount_pence"] else "N/A (Swap)"
+            return f"END Ref: {str(row['id'])[:8]}\nStatus: {readable_status}\nAmount: {amount}"
         elif parts[0] == "4":
             return "CON Enter the PIN given to you:"
         elif parts[0] == "5":

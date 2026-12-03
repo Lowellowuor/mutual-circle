@@ -17,8 +17,12 @@ import json
 import asyncpg
 
 from mtc.config import settings
+from mtc.db.rls import requester_rls_scope, system_rls_scope
 from mtc.notifications.service import notify
 from mtc.requests_.tiers import assign_tier, initial_status
+
+
+MANY_BILLS_FLAG_TITLE = "Many different bills from one requester"
 
 
 class BillCooldownError(Exception):
@@ -44,27 +48,39 @@ async def enforce_bill_fairness(
     object_id_hash: str,
     cooldown_days: int = 30,
 ) -> None:
-    existing = await conn.fetchval(
-        """SELECT COUNT(*) FROM requests
-           WHERE type = 'pool' AND hashed_object_id = $1
-             AND status NOT IN ('withdrawn', 'rejected')
-             AND created_at >= now() - make_interval(days => $2)""",
-        object_id_hash, cooldown_days,
-    )
+    # The cooldown is per bill, not per requester, so it must count requests
+    # from everyone. Under the requester scope a second person could claim the
+    # same bill. Only a count leaves the system scope.
+    async with system_rls_scope(conn):
+        existing = await conn.fetchval(
+            """SELECT COUNT(*) FROM requests
+               WHERE type = 'pool' AND hashed_object_id = $1
+                 AND status NOT IN ('withdrawn', 'rejected')
+                 AND created_at >= now() - make_interval(days => $2)""",
+            object_id_hash, cooldown_days,
+        )
     if int(existing or 0) > 0:
         raise BillCooldownError(cooldown_days)
 
-    distinct_objects = await conn.fetchval(
-        """SELECT COUNT(DISTINCT hashed_object_id) FROM requests
-           WHERE token_hash = $1 AND type = 'pool'
-             AND created_at >= now() - make_interval(days => $2)""",
-        token_hash, cooldown_days,
-    )
+    async with requester_rls_scope(conn, token_hash):
+        distinct_objects = await conn.fetchval(
+            """SELECT COUNT(DISTINCT hashed_object_id) FROM requests
+               WHERE token_hash = $1 AND type = 'pool'
+                 AND created_at >= now() - make_interval(days => $2)""",
+            token_hash, cooldown_days,
+        )
     if int(distinct_objects or 0) >= 3:
+        # Flag for the audit team, but let the request through. One pending flag
+        # per requester is enough; a new one is raised only after it is reviewed.
         await conn.execute(
-            """INSERT INTO audit_flags (target_type, target_id, reason, severity)
-               VALUES ('requester_token', $1, $2, 'medium')""",
+            """INSERT INTO risk_flags (target_hash, severity, title, description)
+               SELECT $1::text, 'elevated', $2::text, $3::text
+               WHERE NOT EXISTS (
+                   SELECT 1 FROM risk_flags
+                   WHERE target_hash = $1 AND title = $2 AND status = 'pending'
+               )""",
             token_hash,
+            MANY_BILLS_FLAG_TITLE,
             f"Token submitted {int(distinct_objects) + 1} distinct pool objects in {cooldown_days}d",
         )
 
@@ -112,21 +128,23 @@ async def create_pool(
     # in their own requests list (they cannot verify a 64-char hash
     # against a physical bill). Partners never read metadata — they
     # only see hashed_object_id, so the raw value stays requester-only.
-    row = await conn.fetchrow(
-        """
-        INSERT INTO requests (token_hash, type, category, amount_pence, hashed_object_id, metadata, tier, status)
-        VALUES ($1, 'pool', $2, $3, $4, $5::jsonb, $6, $7)
-        RETURNING id, created_at, tier, status
-        """,
-        token_hash, category, amount_pence, object_id_hash,
-        json.dumps({"raw_object_id": hashed_object_id}),
-        tier, status,
-    )
+    async with requester_rls_scope(conn, token_hash):
+        row = await conn.fetchrow(
+            """
+            INSERT INTO requests (token_hash, type, category, amount_pence, hashed_object_id, metadata, tier, status)
+            VALUES ($1, 'pool', $2, $3, $4, $5::jsonb, $6, $7)
+            RETURNING id, created_at, tier, status
+            """,
+            token_hash, category, amount_pence, object_id_hash,
+            json.dumps({"raw_object_id": hashed_object_id}),
+            tier, status,
+        )
     pool_template = "pool_pending" if status == "pending_check" else "pool_submitted"
     await notify(
         conn, token_hash, str(row["id"]), pool_template,
         {"ref": hashed_object_id},
         phone=phone,
+        as_requester=True,
     )
 
     return {
