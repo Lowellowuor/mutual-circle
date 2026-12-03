@@ -222,11 +222,13 @@ async def paystack_webhook(
             inserted = await _record_webhook_event(conn, event_key, name, str(reference or ""), "dispute_logged")
             if not inserted:
                 return {"status": "duplicate"}
+        ref_str = str(reference or "unknown")
         await conn.execute(
-            """INSERT INTO audit_flags (target_type, target_id, reason, severity)
-               VALUES ('paystack_dispute', $1, $2, 'high')""",
-            str(reference or "unknown"),
-            f"Paystack dispute event received: {name}",
+            """INSERT INTO risk_flags (target_hash, severity, title, description, status)
+               VALUES ($1, 'high', $2, $3, 'pending')""",
+            f"paystack_dispute:{ref_str}",
+            f"Paystack dispute ({name})",
+            f"Paystack dispute event received: {name} for reference={ref_str}",
         )
         return {"status": "dispute_flagged"}
 
