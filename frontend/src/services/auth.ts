@@ -1,13 +1,10 @@
-export const STAFF_CREDS: Record<'enrolment' | 'fulfilment' | 'audit', { id: string; pin: string; label: string }> = {
-  enrolment:  { id: 'ENROL-04', pin: '4821', label: 'Enrolment' },
-  fulfilment: { id: 'FULF-08',  pin: '7355', label: 'Fulfilment' },
-  audit:      { id: 'AUDIT-02', pin: '9142', label: 'Audit / Tier 4' },
-};
+export type StaffRole = 'enrolment' | 'fulfilment' | 'audit';
 
-export function verifyStaffCredentials(role: keyof typeof STAFF_CREDS, id: string, pin: string): boolean {
-  const c = STAFF_CREDS[role];
-  return !!c && c.id.toUpperCase() === id.trim().toUpperCase() && c.pin === pin.trim();
-}
+export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
+  enrolment: 'Enrolment',
+  fulfilment: 'Fulfilment',
+  audit: 'Audit / Tier 4',
+};
 
 export const MAX_DAILY_REQUESTS = 25;
 export const MAX_DAILY_VALUE = 100000;
@@ -74,5 +71,5 @@ export function loadSeen(token: string): string[] {
 }
 
 export function saveSeen(token: string, ids: string[]) {
-  try { localStorage.setItem(seenKey(token), JSON.stringify(ids)); } catch {   }
+  try { localStorage.setItem(seenKey(token), JSON.stringify(ids)); } catch { }
 }

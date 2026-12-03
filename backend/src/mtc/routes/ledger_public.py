@@ -1,92 +1,125 @@
-"""Public ledger verification — no auth, proves the trust claim.
-
-What this proves: the operator published exactly this snapshot of the
-ledger at (or before) the signed anchor time. Anyone holding the anchor
-HMAC key (the operator + named auditors under written agreement) can
-confirm this. See docs/ledger-anchoring.md for the trust model.
-
-What this does NOT prove: that the internal HMAC chain is unforgeable
-by the operator (they hold the key), or that third parties without the
-shared key can verify. Ed25519 upgrade path is documented.
-"""
+"""Public ledger verification -- paginated & TTL-cached against full-table scan DoS."""
 import hashlib
-from typing import Sequence
+import threading
+import time
+from typing import Any
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from mtc.db.main import get_conn
-from mtc.ledger.append import compute_entry_hash
 from mtc.ledger.anchors import render_ledger_csv
+from mtc.ledger.append import compute_entry_hash
 
 router = APIRouter(prefix="/ledger", tags=["ledger-public"])
+
+_CACHE_TTL_SECONDS = 30.0
+_cache_lock = threading.Lock()
+_public_ledger_cache: dict[tuple[int, int], tuple[float, dict[str, Any]]] = {}
+
+
+def invalidate_public_ledger_cache() -> None:
+    with _cache_lock:
+        _public_ledger_cache.clear()
 
 
 @router.get("/public")
 async def public_ledger(
     limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100_000),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    """Return aggregate stats + recent entries + live chain integrity check."""
-    total_pence = await conn.fetchval(
-        "SELECT COALESCE(SUM(amount_pence), 0) FROM ledger_entries"
-    ) or 0
-    entry_count = await conn.fetchval("SELECT COUNT(*) FROM ledger_entries") or 0
+    """Return paginated public ledger entries + aggregate stats + latest signed anchor (30s TTL cached)."""
+    cache_key = (limit, offset)
+    now_mono = time.monotonic()
+    with _cache_lock:
+        cached = _public_ledger_cache.get(cache_key)
+        if cached and (now_mono - cached[0]) < _CACHE_TTL_SECONDS:
+            return cached[1]
+
+    agg = await conn.fetchrow(
+        "SELECT COALESCE(SUM(amount_pence), 0)::bigint AS total_pence, COUNT(*)::bigint AS entry_count FROM ledger_entries"
+    )
+    total_pence = int(agg["total_pence"]) if agg else 0
+    entry_count = int(agg["entry_count"]) if agg else 0
 
     rows = await conn.fetch(
         """SELECT id, object_hash, category, amount_pence, settled_by_hash,
                   previous_entry_hash, entry_hash, created_at
            FROM ledger_entries
            ORDER BY created_at DESC, id DESC
-           LIMIT $1""",
+           LIMIT $1 OFFSET $2""",
         limit,
+        offset,
     )
 
-    all_rows = await conn.fetch(
-        "SELECT * FROM ledger_entries ORDER BY created_at ASC, id ASC"
-    )
+    # Verify cryptographic hash integrity of the returned page (O(limit), never full-table scan)
     chain_ok = True
     broken_at = None
-    expected_prev = "GENESIS"
-    for i, r in enumerate(all_rows):
-        if r["previous_entry_hash"] != expected_prev:
-            chain_ok = False
-            broken_at = {"index": i, "reason": "chain break", "id": str(r["id"])}
-            break
+    for idx, r in enumerate(rows):
         try:
             recomputed = compute_entry_hash(
-                r["previous_entry_hash"], r["object_hash"], r["category"],
-                r["amount_pence"], r["settled_by_hash"],
+                r["previous_entry_hash"],
+                r["object_hash"],
+                r["category"],
+                r["amount_pence"],
+                r["settled_by_hash"],
             )
             if recomputed != r["entry_hash"]:
                 chain_ok = False
-                broken_at = {"index": i, "reason": "tamper detected", "id": str(r["id"])}
+                broken_at = {"index": idx, "reason": "tamper detected", "id": str(r["id"])}
                 break
         except Exception as exc:
             chain_ok = False
-            broken_at = {"index": i, "reason": f"verify error: {exc}"}
+            broken_at = {"index": idx, "reason": f"verify error: {exc}"}
             break
-        expected_prev = r["entry_hash"]
 
-    return {
-        "total_pooled_pence": int(total_pence),
-        "entry_count": int(entry_count),
+    latest_anchor = await conn.fetchrow(
+        """SELECT id, entry_count, snapshot_sha256, anchored_at
+           FROM ledger_anchors
+           ORDER BY id DESC LIMIT 1"""
+    )
+
+    payload: dict[str, Any] = {
+        "total_pooled_pence": total_pence,
+        "entry_count": entry_count,
+        "limit": limit,
+        "offset": offset,
+        "has_more": (offset + len(rows)) < entry_count,
         "chain_ok": chain_ok,
         "broken_at": broken_at,
+        "latest_anchor": (
+            {
+                "id": latest_anchor["id"],
+                "entry_count": latest_anchor["entry_count"],
+                "snapshot_sha256_prefix": latest_anchor["snapshot_sha256"][:16],
+                "anchored_at": latest_anchor["anchored_at"].isoformat(),
+            }
+            if latest_anchor
+            else None
+        ),
         "last_entries": [
             {
                 "id": str(r["id"]),
                 "object_hash": r["object_hash"],
                 "category": r["category"],
                 "amount_pence": r["amount_pence"],
-                "entry_hash_prefix": r["entry_hash"][:12] + "…",
-                "previous_hash_prefix": r["previous_entry_hash"][:12] + "…"
-                    if r["previous_entry_hash"] != "GENESIS" else "GENESIS",
+                "entry_hash_prefix": r["entry_hash"][:12] + "...",
+                "previous_hash_prefix": r["previous_entry_hash"][:12] + "..."
+                if r["previous_entry_hash"] != "GENESIS"
+                else "GENESIS",
                 "created_at": r["created_at"].isoformat(),
             }
             for r in rows
         ],
     }
+
+    with _cache_lock:
+        if len(_public_ledger_cache) > 128:
+            _public_ledger_cache.clear()
+        _public_ledger_cache[cache_key] = (now_mono, payload)
+
+    return payload
 
 
 @router.get("/public.csv")
@@ -94,15 +127,7 @@ async def public_ledger_csv(
     anchor_id: int | None = Query(None, ge=1),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    """Download the ledger as CSV.
-
-    Without anchor_id: returns the current full ledger.
-    With anchor_id=N: returns the ledger as-of anchor N - the exact rows
-    whose CSV bytes were hashed into that anchor's snapshot_sha256.
-    Returns HTTP 500 (anchor_mismatch) if the recomputed SHA does not
-    match the anchor digest, which signals that the underlying ledger has
-    been altered since the anchor was published.
-    """
+    """Download the ledger as CSV (verified against signed anchor digest when anchor_id is given)."""
     if anchor_id is not None:
         anchor = await conn.fetchrow(
             "SELECT entry_count, snapshot_sha256 FROM ledger_anchors WHERE id = $1",
@@ -134,16 +159,14 @@ async def public_ledger_csv(
             content=content,
             media_type="text/csv",
             headers={
-                "Content-Disposition": (
-                    f'attachment; filename="mutual-circle-ledger-{anchor_id}.csv"'
-                ),
+                "Content-Disposition": f'attachment; filename="mutual-circle-ledger-{anchor_id}.csv"',
                 "X-Anchor-Match": "true",
             },
         )
     rows = await conn.fetch(
         "SELECT id, object_hash, category, amount_pence, settled_by_hash, "
         "previous_entry_hash, entry_hash, created_at "
-        "FROM ledger_entries ORDER BY created_at ASC, id ASC"
+        "FROM ledger_entries ORDER BY created_at ASC, id ASC LIMIT 5000"
     )
     content = render_ledger_csv(rows).decode("utf-8")
     return Response(

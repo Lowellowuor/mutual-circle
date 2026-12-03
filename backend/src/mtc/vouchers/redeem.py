@@ -7,9 +7,12 @@ without exposing the full code in the DB.
 from datetime import datetime, timezone
 
 import asyncpg
-import bcrypt
+from mtc.passwords import verify_secret
 
+import hashlib
 from mtc.audit.log import append_audit
+from mtc.ledger.post import post_transaction
+from mtc.routes.ledger_public import invalidate_public_ledger_cache
 
 
 async def redeem_voucher(
@@ -41,7 +44,7 @@ async def redeem_voucher(
                 locked = True
                 continue
             
-            if bcrypt.checkpw(pin.encode(), v["pin_hash"].encode()):
+            if await verify_secret(pin, v["pin_hash"]):
                 matched = v
                 break
 
@@ -105,6 +108,18 @@ async def redeem_voucher(
             "INSERT INTO voucher_redemptions (voucher_id, partner_name, amount_pence, status) VALUES ($1, $2, $3, 'success')",
             matched["id"], partner_name, amount_pence,
         )
+        obj_hash = hashlib.sha256(f"voucher:{matched['id']}".encode("utf-8")).hexdigest()[:16]
+        settled_hash = hashlib.sha256(partner_name.encode("utf-8")).hexdigest()[:16]
+        entry_category = "hospital_invoice" if matched["partner_type"] == "hospital" else "swap_bundle"
+        await post_transaction(
+            conn,
+            object_hash=obj_hash,
+            category=entry_category,
+            amount_pence=amount_pence,
+            settled_by_hash=settled_hash,
+            postings=[("FULFILMENTS_OUT", amount_pence), ("CASH", -amount_pence)],
+        )
+    invalidate_public_ledger_cache()
     if matched["request_id"]:
         from mtc.notifications.service import notify
         await conn.execute(

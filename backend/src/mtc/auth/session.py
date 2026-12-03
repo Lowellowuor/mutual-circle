@@ -1,9 +1,9 @@
-"""Staff session management - JWT + DB-backed revocation + MFA state."""
+"""Staff session management - PyJWT + DB-backed revocation + MFA state."""
 import logging
 from datetime import datetime, timedelta, timezone
 
 import asyncpg
-from jose import JWTError, jwt
+import jwt
 
 from mtc.config import settings
 
@@ -50,7 +50,7 @@ async def create_session(
 async def verify_session_token(conn: asyncpg.Connection, token: str) -> dict | None:
     try:
         payload = jwt.decode(token, settings.jwt_secret, algorithms=[ALGORITHM])
-    except JWTError:
+    except jwt.PyJWTError:
         return None
 
     session_id = payload.get("sid")

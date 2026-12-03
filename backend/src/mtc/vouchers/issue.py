@@ -9,7 +9,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 import asyncpg
-import bcrypt
+from mtc.passwords import hash_secret
 
 from mtc.config import settings
 from mtc.audit.log import append_audit
@@ -48,7 +48,7 @@ async def issue_voucher(
         pin = f"{secrets.randbelow(1000000):06d}"
         if settings.environment == "development":
             logger.info("🔑 [DEV] Generated Voucher PIN for %s: %s", partner_name, pin)
-        pin_hash = bcrypt.hashpw(pin.encode(), bcrypt.gensalt()).decode("utf-8")
+        pin_hash = await hash_secret(pin)
         pin_last4 = pin[-4:]
         expires_at = datetime.now(timezone.utc) + timedelta(days=VOUCHER_VALID_DAYS)
 

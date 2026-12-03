@@ -1,4 +1,4 @@
-"""Locker Partner Webhook - Collection Callback (authenticated)."""
+"""Locker Partner Webhook - Collection Callback (authenticated & locker-scoped)."""
 import logging
 
 import asyncpg
@@ -15,7 +15,8 @@ router = APIRouter(prefix="/locker", tags=["locker"])
 
 class CollectionEvent(BaseModel):
     locker_id: str = Field(..., min_length=2, max_length=64)
-    pin: str = Field(..., min_length=4, max_length=12)
+    pin: str = Field(..., min_length=6, max_length=12, pattern=r"^\d{6,12}$")
+    request_id: str | None = Field(None, min_length=32, max_length=64)
 
 
 @router.post("/collection-callback")
@@ -25,34 +26,23 @@ async def collection_callback(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Called by an authenticated locker partner API when a door is opened."""
-    logger.info(
-        "Partner %s locker %s reports collection with PIN ending in ...%s",
-        partner["id"], event.locker_id, event.pin[-4:] if event.pin else "----",
-    )
-
     try:
         result = await verify_and_redeem_pin(
             conn,
             event.pin,
             source_hint=f"locker:{partner['id']}:{event.locker_id}",
             lockout_scope=f"locker:{partner['id']}:{event.locker_id}",
+            locker_id=event.locker_id,
+            request_id=event.request_id,
         )
     except PinLockedError as exc:
-        logger.warning(
-            "Locker PIN locked for partner=%s locker=%s: %s",
-            partner["id"], event.locker_id, exc,
-        )
         raise HTTPException(429, str(exc))
 
     if not result:
-        logger.warning(
-            "Locker %s: invalid or expired PIN (ending ...%s)",
-            event.locker_id, event.pin[-4:] if event.pin else "----",
-        )
-        raise HTTPException(404, "Invalid or expired PIN")
+        raise HTTPException(404, "Invalid or expired PIN for this locker")
 
     logger.info(
-        "Locker collection success: %s source=%s request=%s",
+        "Locker collection success: locker=%s source=%s request=%s",
         event.locker_id, result["source"], result["request_id"],
     )
     return {"status": "success", **result}

@@ -5,14 +5,15 @@ import logging
 import bcrypt
 from mtc.db.main import get_conn
 from mtc.crypto import encrypt_phone, hash_phone
-from mtc.tokens.hmac import issue_token
+from mtc.tokens.hmac import resolve_requester_token
 from mtc.requests_.swap import create_swap
 from mtc.requests_.pool import create_pool
 from mtc.vouchers.verify_pin import verify_and_redeem_pin
 from mtc.money import kes_to_pence
+from mtc.sms.webhook_guard import mask_phone, verify_at_webhook
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/ussd", tags=["ussd"])
+router = APIRouter(prefix="/ussd", tags=["ussd"], dependencies=[Depends(verify_at_webhook)])
 
 @router.post("")
 async def ussd_inbound(
@@ -22,9 +23,9 @@ async def ussd_inbound(
     text: str = Form(""),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    logger.info("USSD session %s from %s: '%s'", sessionId, phoneNumber, text)
+    logger.info("USSD session %s from %s (depth=%d)", sessionId, mask_phone(phoneNumber), len(text.split("*")) if text else 0)
     parts = text.split("*") if text else []
-    token = issue_token(phoneNumber)
+    token = await resolve_requester_token(conn, phoneNumber)
     await conn.execute(
         """
         INSERT INTO requesters (token_hash, phone_encrypted, phone_hash)
