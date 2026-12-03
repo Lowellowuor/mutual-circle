@@ -19,7 +19,7 @@ async def run_reconciliation() -> dict:
     try:
         async with pool.acquire() as conn:
             db_rec = await reconcile(conn)
-            db_cash_pence = int(db_rec["by_account"].get("CASH", 0))
+            db_cash_pence = int(db_rec.get("cash_pence", 0))
 
             if not settings.paystack_secret_key:
                 logger.warning("PAYSTACK_SECRET_KEY not set; skipping remote Paystack /balance check")
@@ -34,12 +34,21 @@ async def run_reconciliation() -> dict:
             )
             drift_pence = remote_pence - db_cash_pence
             if drift_pence != 0:
-                await conn.execute(
-                    """INSERT INTO audit_flags (target_type, target_id, reason, severity)
-                       VALUES ('paystack_balance', $1, $2, 'high')""",
-                    target_ccy,
-                    f"Paystack balance drift detected: remote={remote_pence} vs db_cash={db_cash_pence} (drift={drift_pence} pence)",
+                flag_target = f"paystack_balance:{target_ccy}"
+                existing_flag = await conn.fetchval(
+                    """SELECT 1 FROM risk_flags
+                       WHERE target_hash = $1 AND status = 'pending'
+                       LIMIT 1""",
+                    flag_target,
                 )
+                if not existing_flag:
+                    await conn.execute(
+                        """INSERT INTO risk_flags (target_hash, severity, title, description, status)
+                           VALUES ($1, 'high', $2, $3, 'pending')""",
+                        flag_target,
+                        f"Paystack {target_ccy} balance drift",
+                        f"Paystack balance drift detected: remote={remote_pence} vs db_cash={db_cash_pence} (drift={drift_pence} pence)",
+                    )
             return {
                 "ok": drift_pence == 0 and db_rec["reconciled"],
                 "db_reconciled": db_rec["reconciled"],
