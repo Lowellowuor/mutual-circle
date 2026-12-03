@@ -15,8 +15,8 @@ from mtc.config import settings
 from mtc.db.main import get_conn
 from mtc.rate_limit.counter import RateLimitExceeded, consume_quota
 from mtc.requests_.lifecycle import WithdrawNotAllowed, list_requests, withdraw_request
-from mtc.requests_.pool import create_pool
-from mtc.requests_.swap import create_swap
+from mtc.requests_.pool import BillCooldownError, create_pool
+from mtc.requests_.swap import SwapCooldownError, check_swap_cooldown, create_swap
 from mtc.passwords import verify_secret
 from mtc.storage.evidence import load_decrypted_evidence, read_and_validate_evidence, store_encrypted_evidence
 from mtc.tokens.hmac import is_valid_token_format
@@ -79,6 +79,7 @@ async def create_swap_route(
             await consume_quota(conn, token_hash=token, value_pence=0)
         except RateLimitExceeded as e:
             raise HTTPException(429, detail={"reason": e.reason, "count": e.count, "value_pence": e.value_pence})
+        await check_swap_cooldown(conn, token, cooldown_days=7)
         hh = await conn.fetchval(
             "SELECT household_size FROM household_declarations WHERE token_hash = $1",
             token,
@@ -92,6 +93,9 @@ async def create_swap_route(
         )
         await idempotency.complete(conn, idempotency_key, "swap", token, response)
         return response
+    except SwapCooldownError as e:
+        await idempotency.release(conn, idempotency_key, "swap", token)
+        raise HTTPException(429, detail={"reason": "swap_cooldown", "retry_after_days": e.retry_after_days})
     except HTTPException:
         await idempotency.release(conn, idempotency_key, "swap", token)
         raise
@@ -125,6 +129,12 @@ async def create_pool_route(
         )
         await idempotency.complete(conn, idempotency_key, "pool", token, response)
         return response
+    except BillCooldownError as e:
+        await idempotency.release(conn, idempotency_key, "pool", token)
+        raise HTTPException(429, detail={"reason": "bill_object_cooldown", "retry_after_days": e.cooldown_days})
+    except ValueError as e:
+        await idempotency.release(conn, idempotency_key, "pool", token)
+        raise HTTPException(400, detail=str(e))
     except HTTPException:
         await idempotency.release(conn, idempotency_key, "pool", token)
         raise
