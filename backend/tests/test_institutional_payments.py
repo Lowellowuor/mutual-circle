@@ -27,7 +27,7 @@ async def clean_db():
         await conn.execute(
             "TRUNCATE institutional_payments, institutions, requesters, requests, "
             "mpesa_transactions, idempotency_keys, rate_counters, staff_sessions, "
-            "ledger_entries, audit_log RESTART IDENTITY CASCADE"
+            "ledger_entries RESTART IDENTITY CASCADE"
         )
     yield
 

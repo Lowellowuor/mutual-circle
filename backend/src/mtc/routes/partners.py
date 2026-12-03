@@ -8,14 +8,14 @@ they're owed, and can confirm delivery.
 """
 import csv
 import io
+import logging
 
 import asyncpg
-import logging
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, Field
 
+from mtc.auth.partner_signing import authenticate_partner_request, verify_partner_key
 from mtc.db.main import get_conn
-from mtc.auth.partner_signing import authenticate_partner_request
 
 logger = logging.getLogger(__name__)
 

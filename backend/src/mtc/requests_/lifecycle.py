@@ -6,6 +6,7 @@ Enforces transitions:
   - everything else: read-only
 """
 import json
+
 import asyncpg
 
 from mtc.db.rls import requester_rls_scope, system_rls_scope

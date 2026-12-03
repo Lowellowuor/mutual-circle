@@ -10,7 +10,7 @@ from mtc import idempotency
 from mtc.db.main import get_conn
 from mtc.paystack.client import PaystackError
 from mtc.paystack.payments import PaymentConflict, start_payment
-from mtc.rate_limit.counter import check_ip_rate_limit, RateLimitExceeded
+from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.routes.payments import PaystackPayBody
 
 logger = logging.getLogger(__name__)
@@ -76,10 +76,10 @@ def _row_to_dict(r):
         "locality": r["locality"],
         "max_value_pence": r["max_value_pence"],
         "status": r["status"],
-        "payment_status": r.get("payment_status", "unpaid") if hasattr(r, "get") else (r["payment_status"] if "payment_status" in r.keys() else "unpaid"),
+        "payment_status": r.get("payment_status", "unpaid") if hasattr(r, "get") else r["payment_status"],
         "created_at": r["created_at"].isoformat(),
     }
-    if "linked_request_id" in r.keys():
+    if "linked_request_id" in r:
         lid = r["linked_request_id"]
         d["linked_request_id"] = str(lid) if lid else None
     return d
@@ -105,7 +105,7 @@ async def pay_pledge(
         raise HTTPException(404, "Pledge not found")
 
     try:
-        await check_ip_rate_limit(conn, ip_address=request.client.host, endpoint="pay")
+        await check_ip_rate_limit(conn, ip_address=(request.client.host if request.client else "127.0.0.1"), endpoint="pay")
     except RateLimitExceeded as e:
         raise HTTPException(429, detail=e.reason)
 

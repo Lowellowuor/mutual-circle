@@ -6,14 +6,14 @@ doesn't expose redeemable codes.
 """
 import logging
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
-from mtc.passwords import hash_secret
 
+from mtc.audit.log import append_audit
 from mtc.config import settings
 from mtc.db.rls import requester_rls_scope
-from mtc.audit.log import append_audit
+from mtc.passwords import hash_secret
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ async def issue_voucher(
             logger.info("🔑 [DEV] Generated Voucher PIN for %s: %s", partner_name, pin)
         pin_hash = await hash_secret(pin)
         pin_last4 = pin[-4:]
-        expires_at = datetime.now(timezone.utc) + timedelta(days=VOUCHER_VALID_DAYS)
+        expires_at = datetime.now(UTC) + timedelta(days=VOUCHER_VALID_DAYS)
 
         row = await conn.fetchrow(
             """INSERT INTO vouchers

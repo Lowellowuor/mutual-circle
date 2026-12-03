@@ -16,8 +16,8 @@ Keep scopes short. Do not make HTTP calls inside one, and touch only the
 RLS-protected tables in a requester scope: `mtc_rls_scoped` has no privileges
 on any other table.
 """
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
 
 import asyncpg
 

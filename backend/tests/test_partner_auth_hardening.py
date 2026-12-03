@@ -39,7 +39,7 @@ async def clean_p4():
     partner_id = f"P4-{uuid.uuid4().hex[:8]}"
     async with pool.acquire() as conn:
         await conn.execute(
-            "TRUNCATE pledges, donor_contributions, requests, vouchers, voucher_redemptions, partner_nonces, pin_lockouts, ledger_entries, audit_log RESTART IDENTITY CASCADE"
+            "TRUNCATE pledges, donor_contributions, requests, vouchers, voucher_redemptions, partner_nonces, pin_lockouts, ledger_entries RESTART IDENTITY CASCADE"
         )
         await conn.execute(
             """INSERT INTO partners (id, name, type, api_key, active)

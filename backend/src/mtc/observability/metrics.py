@@ -1,14 +1,14 @@
 """Correlation ID middleware, structured JSON logging, and Prometheus /metrics."""
-from collections import defaultdict
+import hmac
 import json
 import logging
 import re
 import threading
 import time
 import uuid
+from collections import defaultdict
 
 import asyncpg
-import hmac
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 

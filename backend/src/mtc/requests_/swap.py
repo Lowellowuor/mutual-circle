@@ -1,10 +1,11 @@
 """Swap request creation — includes PIN, QR, and household-aware bundle sizing."""
 import json
+import logging
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import asyncpg
-import logging
+
 from mtc.passwords import hash_secret
 
 logger = logging.getLogger(__name__)
@@ -66,7 +67,7 @@ async def create_swap(
     if settings.environment == "development":
         logger.info("🔑 [DEV] Generated Swap PIN for %s: %s", locker_location, pin)
     pin_hash = await hash_secret(pin)
-    qr_payload = f"MTC-LK-{locker_location[:3].upper()}-{int(datetime.now(timezone.utc).timestamp())}"
+    qr_payload = f"MTC-LK-{locker_location[:3].upper()}-{int(datetime.now(UTC).timestamp())}"
     bundle_variant = _bundle_size_for_household(household_size)
 
     metadata = {

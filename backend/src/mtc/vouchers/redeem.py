@@ -4,14 +4,14 @@ Public endpoint — a partner till scans a PIN + amount, calls this, gets a
 success/fail. PINs are bcrypt-checked; the pin_last4 hint narrows the search
 without exposing the full code in the DB.
 """
-from datetime import datetime, timezone
+import hashlib
+from datetime import UTC, datetime
 
 import asyncpg
-from mtc.passwords import verify_secret
 
-import hashlib
 from mtc.audit.log import append_audit
 from mtc.ledger.post import post_transaction
+from mtc.passwords import verify_secret
 from mtc.routes.ledger_public import invalidate_public_ledger_cache
 
 
@@ -40,7 +40,7 @@ async def redeem_voucher(
         matched = None
         locked = False
         for v in candidates:
-            if v["locked_until"] and v["locked_until"] > datetime.now(timezone.utc):
+            if v["locked_until"] and v["locked_until"] > datetime.now(UTC):
                 locked = True
                 continue
             
@@ -83,7 +83,7 @@ async def redeem_voucher(
             )
             return {"ok": False, "reason": "Voucher already redeemed"}
 
-        if matched["expires_at"] < datetime.now(timezone.utc):
+        if matched["expires_at"] < datetime.now(UTC):
             await conn.execute(
                 "INSERT INTO voucher_redemptions (voucher_id, partner_name, amount_pence, status) VALUES ($1, $2, $3, 'expired')",
                 matched["id"], partner_name, amount_pence,
@@ -108,7 +108,7 @@ async def redeem_voucher(
             "INSERT INTO voucher_redemptions (voucher_id, partner_name, amount_pence, status) VALUES ($1, $2, $3, 'success')",
             matched["id"], partner_name, amount_pence,
         )
-        obj_hash = hashlib.sha256(f"voucher:{matched['id']}".encode("utf-8")).hexdigest()[:16]
+        obj_hash = hashlib.sha256(f"voucher:{matched['id']}".encode()).hexdigest()[:16]
         settled_hash = hashlib.sha256(partner_name.encode("utf-8")).hexdigest()[:16]
         entry_category = "hospital_invoice" if matched["partner_type"] == "hospital" else "swap_bundle"
         await post_transaction(

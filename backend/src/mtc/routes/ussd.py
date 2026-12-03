@@ -1,17 +1,18 @@
 """USSD Webhook - Complete Flow with Collection and Status."""
-from fastapi import APIRouter, Form, Depends
-import asyncpg
 import logging
-import bcrypt
+
+import asyncpg
+from fastapi import APIRouter, Depends, Form
+
+from mtc.crypto import encrypt_phone, hash_phone
 from mtc.db.main import get_conn
 from mtc.db.rls import requester_rls_scope
-from mtc.crypto import encrypt_phone, hash_phone
-from mtc.tokens.hmac import resolve_requester_token
-from mtc.requests_.swap import create_swap
-from mtc.requests_.pool import create_pool
-from mtc.vouchers.verify_pin import verify_and_redeem_pin
 from mtc.money import kes_to_pence
+from mtc.requests_.pool import create_pool
+from mtc.requests_.swap import create_swap
 from mtc.sms.webhook_guard import mask_phone, verify_at_webhook
+from mtc.tokens.hmac import resolve_requester_token
+from mtc.vouchers.verify_pin import verify_and_redeem_pin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ussd", tags=["ussd"], dependencies=[Depends(verify_at_webhook)])
@@ -124,6 +125,8 @@ async def ussd_inbound(
         elif len(parts) == 4:
             categories = {"1": "utility", "2": "school_fee", "3": "hospital_invoice"}
             cat = categories.get(parts[1])
+            if not cat:
+                return "END Invalid category."
             try:
                 amount_pence = kes_to_pence(parts[2])
                 hashed_obj = parts[3]

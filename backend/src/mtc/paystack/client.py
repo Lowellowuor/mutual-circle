@@ -35,7 +35,9 @@ def placeholder_email(donor_id: str) -> str:
 
 
 def is_plausible_email(value: str | None) -> bool:
-    return bool(value) and len(value) <= 254 and bool(_EMAIL_RE.match(value))
+    if not value:
+        return False
+    return len(value) <= 254 and bool(_EMAIL_RE.match(value))
 
 
 def _headers() -> dict[str, str]:

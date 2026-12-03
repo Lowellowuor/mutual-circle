@@ -150,6 +150,14 @@ jobs:
             "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
           test "$bypass" = "f"
 
+      - name: Lint & typecheck (ruff & mypy)
+        working-directory: backend
+        env:
+          PYTHONPATH: src
+        run: |
+          ruff check src
+          mypy --ignore-missing-imports src
+
       - name: Test (no-DB)
         working-directory: backend
         env:

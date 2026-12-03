@@ -1,8 +1,7 @@
 """Staff authentication & TOTP MFA endpoints."""
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-
-import asyncpg
 
 from mtc.audit.log import append_audit
 from mtc.auth.deps import get_current_session

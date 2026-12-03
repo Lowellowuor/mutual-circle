@@ -70,11 +70,10 @@ def _normalize_for_hash(phone: str) -> str:
     if not phone:
         return ""
     p = phone.strip().replace(" ", "").replace("-", "")
-    if p.startswith("+"):
-        p = p[1:]
+    p = p.removeprefix("+")
     if p.startswith("0"):
         p = "254" + p[1:]
-    if p.startswith("7") or p.startswith("1"):
+    if p.startswith(("7", "1")):
         p = "254" + p
     return p
 

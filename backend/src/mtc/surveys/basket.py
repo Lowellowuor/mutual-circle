@@ -17,7 +17,6 @@ and flag that shape the request workflow.
 """
 from __future__ import annotations
 
-
 # Amounts in KES pence. Category → {family_size → baseline total}.
 # Keys must match PoolBody.category (plus 'food'/'hygiene' when those
 # become selectable in the UI).
@@ -61,7 +60,7 @@ def recommend_basket(family_size: int) -> dict:
         }
         for cat, baselines in CATEGORY_BASELINES.items()
     ]
-    total_pence = sum(i["amount_pence"] for i in items)
+    total_pence = sum(int(str(i["amount_pence"])) for i in items)
     return {
         "family_size": size,
         "tier": TIER_BY_SIZE[size],

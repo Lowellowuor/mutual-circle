@@ -36,11 +36,10 @@ def _normalize_phone(phone: str) -> str:
     if not phone:
         raise ValueError("phone is empty")
     p = phone.strip().replace(" ", "").replace("-", "")
-    if p.startswith("+"):
-        p = p[1:]
+    p = p.removeprefix("+")
     if p.startswith("0"):
         p = "254" + p[1:]
-    if p.startswith("7") or p.startswith("1"):
+    if p.startswith(("7", "1")):
         p = "254" + p
     if not (p.startswith("254") and len(p) == 12 and p.isdigit()):
         raise ValueError(f"Cannot normalize phone {phone!r}")

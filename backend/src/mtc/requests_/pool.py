@@ -12,15 +12,14 @@ mtc.requests_.tiers.
 """
 import hashlib
 import hmac
-
 import json
+
 import asyncpg
 
 from mtc.config import settings
 from mtc.db.rls import requester_rls_scope, system_rls_scope
 from mtc.notifications.service import notify
 from mtc.requests_.tiers import assign_tier, initial_status
-
 
 MANY_BILLS_FLAG_TITLE = "Many different bills from one requester"
 
@@ -120,7 +119,7 @@ async def create_pool(
     object_id_hash = _hash_object_id(hashed_object_id)
     await enforce_bill_fairness(conn, token_hash=token_hash, object_id_hash=object_id_hash)
 
-    tier = assign_tier(category, amount_pence)
+    tier = assign_tier(category, amount_pence)  # type: ignore[arg-type]
     status = initial_status(tier)
     # R.U.T.H 4.7: the DB column `hashed_object_id` stores the keyed
     # HMAC hash (privacy). The raw value the requester typed is stored

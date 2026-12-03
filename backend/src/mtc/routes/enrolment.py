@@ -1,7 +1,6 @@
 """Enrolment role — intake health only, zero request details."""
-from fastapi import APIRouter, Depends
-
 import asyncpg
+from fastapi import APIRouter, Depends
 
 from mtc.auth.deps import require_role
 from mtc.db.main import get_conn

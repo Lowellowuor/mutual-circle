@@ -1,17 +1,20 @@
 """SMS Webhook for Africa's Talking - Menu-Driven State Machine."""
-from fastapi import APIRouter, Depends, Form
-import asyncpg
-import logging
 import json
-from mtc.passwords import verify_secret
+import logging
+from typing import Any
+
+import asyncpg
+from fastapi import APIRouter, Depends, Form
+
+from mtc.crypto import encrypt_phone, hash_phone
 from mtc.db.main import get_conn
 from mtc.db.rls import requester_rls_scope
-from mtc.crypto import encrypt_phone, hash_phone
-from mtc.tokens.hmac import resolve_requester_token
-from mtc.requests_.swap import create_swap
-from mtc.requests_.pool import create_pool
 from mtc.money import kes_to_pence
+from mtc.passwords import verify_secret
+from mtc.requests_.pool import create_pool
+from mtc.requests_.swap import create_swap
 from mtc.sms.webhook_guard import mask_phone, verify_at_webhook
+from mtc.tokens.hmac import resolve_requester_token
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/sms", tags=["sms"], dependencies=[Depends(verify_at_webhook)])
@@ -46,7 +49,7 @@ async def sms_inbound(
 
     if not session:
         step = "MENU"
-        ctx = {}
+        ctx: dict[str, Any] = {}
     else:
         step = session["current_step"]
         raw_ctx = session["context"]

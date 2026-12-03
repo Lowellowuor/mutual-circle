@@ -1,10 +1,13 @@
 """Fulfilment role endpoints."""
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-import asyncpg
-
-from mtc.admin.dispatch import DispatchConflict, dispatch_pool_request, list_fulfilment_queue
+from mtc.admin.dispatch import (
+    DispatchConflict,
+    dispatch_pool_request,
+    list_fulfilment_queue,
+)
 from mtc.auth.deps import require_role
 from mtc.db.main import get_conn
 from mtc.ledger.append import DuplicateObjectError

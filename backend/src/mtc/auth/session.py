@@ -1,6 +1,6 @@
 """Staff session management - PyJWT + DB-backed revocation + MFA state."""
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 import jwt
@@ -20,7 +20,7 @@ async def create_session(
     role: str,
     mfa_verified: bool = False,
 ) -> dict:
-    expires_at = datetime.now(timezone.utc) + timedelta(hours=SESSION_HOURS)
+    expires_at = datetime.now(UTC) + timedelta(hours=SESSION_HOURS)
     row = await conn.fetchrow(
         """INSERT INTO staff_sessions (staff_id, role, expires_at, mfa_verified)
            VALUES ($1, $2, $3, $4)
@@ -68,7 +68,7 @@ async def verify_session_token(conn: asyncpg.Connection, token: str) -> dict | N
         return None
     if row["revoked_at"] is not None:
         return None
-    if row["expires_at"] < datetime.now(timezone.utc):
+    if row["expires_at"] < datetime.now(UTC):
         return None
     if row["staff_id"] != staff_id or row["role"] != role:
         return None

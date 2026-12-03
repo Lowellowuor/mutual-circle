@@ -1,6 +1,6 @@
 """Third-party webhooks — Chui lockers, etc."""
-import logging
 import hmac
+import logging
 
 import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -48,26 +48,38 @@ async def chui_collection_webhook(
     We match the last 4 digits of the PIN to a verified swap request,
     mark it collected, and send a confirmation SMS.
     """
-    # Find the request. We only look for 'verified' status (ready for pickup).
-    req = await conn.fetchrow(
-        """SELECT id, token_hash, type 
-           FROM requests 
-           WHERE pin_last4 = $1 AND type = 'swap' AND status = 'verified'
-           LIMIT 1""",
-        body.pin_last4,
-    )
-    
-    if not req:
-        logger.error("Chui webhook: no verified swap found for PIN ending %s", body.pin_last4)
-        raise HTTPException(404, "No active swap request found for this PIN")
-
-    # Mark collected atomically
     async with conn.transaction():
+        req = await conn.fetchrow(
+            """SELECT id, token_hash, type, metadata
+               FROM requests
+               WHERE pin_last4 = $1
+                 AND type = 'swap'
+                 AND status = 'verified'
+                 AND (
+                     COALESCE(metadata->>'location', '') = ''
+                     OR lower(metadata->>'location') = lower($2)
+                     OR ($3::text IS NOT NULL AND metadata->>'locker_id' = $3::text)
+                 )
+               ORDER BY created_at ASC
+               LIMIT 1
+               FOR UPDATE""",
+            body.pin_last4,
+            body.location.strip(),
+            body.locker_id,
+        )
+
+        if not req:
+            logger.error(
+                "Chui webhook: no verified swap found for PIN ending %s at location=%s",
+                body.pin_last4,
+                body.location,
+            )
+            raise HTTPException(404, "No active swap request found for this PIN and location")
+
         await conn.execute(
-            "UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1",
+            "UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1 AND status = 'verified'",
             req["id"],
         )
-        # We could also log to an audit table here if needed
 
     logger.info(
         "Chui webhook: request %s collected from locker %s at %s",

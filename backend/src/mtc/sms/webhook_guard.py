@@ -1,6 +1,7 @@
 """Africa's Talking webhook authentication & PII log redaction helpers."""
 import hmac
 import ipaddress
+
 from fastapi import Header, HTTPException, Query, Request
 
 from mtc.config import settings

@@ -1,19 +1,20 @@
 """Public routes -- OTP-verified requester token issuance."""
 import logging
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
-from mtc.passwords import hash_secret, verify_secret
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from mtc.config import settings
 from mtc.crypto import encrypt_phone, hash_phone
 from mtc.db.main import get_conn
+from mtc.passwords import hash_secret, verify_secret
 from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.sms.service import send_sms
 from mtc.tokens.hmac import issue_token
+from mtc.utils.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["public"])
@@ -75,7 +76,7 @@ async def request_token_otp(
     if not phone:
         raise HTTPException(400, "Phone number is required")
 
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     try:
         await check_ip_rate_limit(conn, ip_address=client_ip, endpoint="otp_request")
     except RateLimitExceeded as exc:
@@ -84,7 +85,7 @@ async def request_token_otp(
     code = f"{secrets.randbelow(1_000_000):06d}"
     code_hash = await hash_secret(code)
     p_hash = hash_phone(phone)
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=OTP_TTL_MINUTES)
+    expires_at = datetime.now(UTC) + timedelta(minutes=OTP_TTL_MINUTES)
 
     await conn.execute(
         """
@@ -123,31 +124,35 @@ async def verify_token_otp(
     """Verify the 6-digit SMS OTP and return the anonymous requester X-Token."""
     phone = body.phone.strip()
     p_hash = hash_phone(phone)
-    row = await conn.fetchrow(
-        """SELECT code_hash, attempts, max_attempts, expires_at
-           FROM token_otp_challenges WHERE phone_hash = $1""",
-        p_hash,
-    )
-    if not row:
-        raise HTTPException(401, "Invalid or expired OTP code")
-
-    if row["expires_at"] <= datetime.now(timezone.utc):
-        await conn.execute("DELETE FROM token_otp_challenges WHERE phone_hash = $1", p_hash)
-        raise HTTPException(401, "OTP code expired; request a new code")
-
-    if row["attempts"] >= row["max_attempts"]:
-        raise HTTPException(429, "Too many invalid OTP attempts; request a new code")
-
-    if not await verify_secret(body.code, row["code_hash"]):
-        new_attempts = row["attempts"] + 1
-        await conn.execute(
-            "UPDATE token_otp_challenges SET attempts = $2 WHERE phone_hash = $1",
+    async with conn.transaction():
+        row = await conn.fetchrow(
+            """SELECT code_hash, attempts, max_attempts, expires_at
+               FROM token_otp_challenges WHERE phone_hash = $1 FOR UPDATE""",
             p_hash,
-            new_attempts,
         )
-        if new_attempts >= row["max_attempts"]:
+        if not row:
+            raise HTTPException(401, "Invalid or expired OTP code")
+
+        if row["expires_at"] <= datetime.now(UTC):
+            await conn.execute("DELETE FROM token_otp_challenges WHERE phone_hash = $1", p_hash)
+            raise HTTPException(401, "OTP code expired; request a new code")
+
+        if row["attempts"] >= row["max_attempts"]:
             raise HTTPException(429, "Too many invalid OTP attempts; request a new code")
-        raise HTTPException(401, "Invalid OTP code")
+
+        is_valid = await verify_secret(body.code, row["code_hash"])
+        if not is_valid:
+            updated = await conn.fetchrow(
+                """UPDATE token_otp_challenges
+                   SET attempts = attempts + 1
+                   WHERE phone_hash = $1 AND attempts < max_attempts
+                   RETURNING attempts, max_attempts""",
+                p_hash,
+            )
+            current_attempts = updated["attempts"] if updated else row["max_attempts"]
+            if current_attempts >= row["max_attempts"]:
+                raise HTTPException(429, "Too many invalid OTP attempts; request a new code")
+            raise HTTPException(401, "Invalid OTP code")
 
     await conn.execute("DELETE FROM token_otp_challenges WHERE phone_hash = $1", p_hash)
     token = await _upsert_requester_and_issue(conn, phone)

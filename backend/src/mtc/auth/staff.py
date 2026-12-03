@@ -6,9 +6,8 @@ a correct PIN with the wrong staff ID (cross-role attempt) is rejected.
 import logging
 from dataclasses import dataclass
 
-from mtc.passwords import verify_secret, verify_secret_sync
-
 from mtc.config import settings
+from mtc.passwords import verify_secret, verify_secret_sync
 
 logger = logging.getLogger(__name__)
 

@@ -21,6 +21,7 @@ Callers do:
         raise
 """
 import json
+
 import asyncpg
 from fastapi import HTTPException
 

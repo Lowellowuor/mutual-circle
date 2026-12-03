@@ -19,7 +19,7 @@ async def clean_db():
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "TRUNCATE requests, ledger_entries, audit_log, staff_sessions, "
+            "TRUNCATE requests, ledger_entries, staff_sessions, "
             "risk_flags, vouchers, voucher_redemptions, rate_counters RESTART IDENTITY CASCADE"
         )
     yield

@@ -1,25 +1,31 @@
 """Requester routes — token-authenticated via X-Token header."""
-from fastapi import APIRouter, Depends, HTTPException, Header, UploadFile, File
-from fastapi.responses import FileResponse
-from pathlib import Path
-import re
-
-from pydantic import BaseModel, Field, model_validator
-
 import logging
+import re
+from pathlib import Path
 
 import asyncpg
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
+from pydantic import BaseModel, Field, model_validator
 
 from mtc import idempotency
 from mtc.config import settings
 from mtc.db.main import get_conn
 from mtc.db.rls import requester_rls_scope
+from mtc.passwords import verify_secret
 from mtc.rate_limit.counter import RateLimitExceeded, consume_quota
-from mtc.requests_.lifecycle import WithdrawNotAllowed, list_requests, request_exists, withdraw_request
+from mtc.requests_.lifecycle import (
+    WithdrawNotAllowed,
+    list_requests,
+    request_exists,
+    withdraw_request,
+)
 from mtc.requests_.pool import BillCooldownError, create_pool
 from mtc.requests_.swap import SwapCooldownError, check_swap_cooldown, create_swap
-from mtc.passwords import verify_secret
-from mtc.storage.evidence import load_decrypted_evidence, read_and_validate_evidence, store_encrypted_evidence
+from mtc.storage.evidence import (
+    load_decrypted_evidence,
+    read_and_validate_evidence,
+    store_encrypted_evidence,
+)
 from mtc.tokens.hmac import is_valid_token_format
 
 logger = logging.getLogger(__name__)
@@ -265,6 +271,7 @@ async def get_household(
 
 from pydantic import BaseModel as _BaseModel
 
+
 class CollectBody(_BaseModel):
     pin: str
 
@@ -277,6 +284,7 @@ async def collect_route(
 ):
     """Verify ownership + PIN, mark collected, notify, return."""
     import json as _json
+
     from mtc.notifications.service import notify
 
     async with requester_rls_scope(conn, token):
@@ -297,7 +305,6 @@ async def collect_route(
     if status in ("withdrawn", "rejected"):
         raise HTTPException(409, f"Cannot collect in status {status!r}")
 
-    import bcrypt
     metadata = req_dict["metadata"]
     if isinstance(metadata, str):
         try:
@@ -336,6 +343,7 @@ async def collect_by_pin_route(
 ):
     """Confirm collection using PIN only. Finds most recent matching swap."""
     import json as _json
+
     from mtc.notifications.service import notify
 
     async with requester_rls_scope(conn, token):
@@ -346,7 +354,6 @@ async def collect_by_pin_route(
             token,
         )
 
-    import bcrypt
     matching = None
     for r in rows:
         md = r["metadata"]

@@ -10,7 +10,7 @@ from mtc import idempotency
 from mtc.db.main import get_conn
 from mtc.paystack.client import PaystackError
 from mtc.paystack.payments import PaymentConflict, start_payment
-from mtc.rate_limit.counter import check_ip_rate_limit, RateLimitExceeded
+from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.routes.payments import PaystackPayBody
 
 logger = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ async def my_donations(
                 "is_anonymous": r["is_anonymous"],
                 "opt_in_ledger": r["opt_in_ledger"],
                 "status": r["status"],
-                "mpesa_receipt": r["mpesa_receipt"] if "mpesa_receipt" in r.keys() else None,
+                "mpesa_receipt": r.get("mpesa_receipt", None),
                 "created_at": r["created_at"].isoformat(),
             }
             for r in rows
@@ -201,7 +201,7 @@ async def pay_donation(
         raise HTTPException(404, "Donation not found")
 
     try:
-        await check_ip_rate_limit(conn, ip_address=request.client.host, endpoint="pay")
+        await check_ip_rate_limit(conn, ip_address=(request.client.host if request.client else "127.0.0.1"), endpoint="pay")
     except RateLimitExceeded as e:
         raise HTTPException(429, detail=e.reason)
 

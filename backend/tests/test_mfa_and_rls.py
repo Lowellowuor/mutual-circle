@@ -22,7 +22,7 @@ async def clean_p7():
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "TRUNCATE staff_mfa, staff_sessions, requests, notifications, vouchers, audit_log RESTART IDENTITY CASCADE"
+            "TRUNCATE staff_mfa, staff_sessions, requests, notifications, vouchers RESTART IDENTITY CASCADE"
         )
     try:
         yield

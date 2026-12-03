@@ -31,7 +31,7 @@ async def clean_p9():
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "TRUNCATE requests, notifications, household_declarations, match_interests, vouchers, audit_log RESTART IDENTITY CASCADE"
+            "TRUNCATE requests, notifications, household_declarations, match_interests, vouchers RESTART IDENTITY CASCADE"
         )
     yield
 

@@ -12,13 +12,13 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
 from mtc.config import settings
+from mtc.crypto import decrypt_phone
 from mtc.db.main import get_conn
 from mtc.ledger.post import post_transaction
 from mtc.paystack.client import PaystackError, is_plausible_email, verify_transaction
 from mtc.paystack.payments import TARGETS, apply_transaction, get_payment
 from mtc.routes.ledger_public import invalidate_public_ledger_cache
 from mtc.sms.service import send_sms
-from mtc.crypto import decrypt_phone
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +66,7 @@ def _valid_signature(
             if abs(time.time() - int(ts_raw)) > _WEBHOOK_MAX_AGE_SECONDS:
                 logger.warning("Paystack webhook rejected: timestamp outside 300s replay window")
                 return False
-            signed_payload = f"{ts_raw}.".encode("utf-8") + raw_body
+            signed_payload = f"{ts_raw}.".encode() + raw_body
             expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha512).hexdigest()
             return hmac.compare_digest(expected, v1)
         return False
@@ -162,7 +162,7 @@ async def _settle_transfer_webhook(
                 "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
                 ip_row["request_id"],
             )
-            obj_hash = hashlib.sha256(f"institutional:{ip_row['request_id']}".encode("utf-8")).hexdigest()[:16]
+            obj_hash = hashlib.sha256(f"institutional:{ip_row['request_id']}".encode()).hexdigest()[:16]
             settled_hash = hashlib.sha256(transfer_ref.encode("utf-8")).hexdigest()[:16]
             await post_transaction(
                 conn,
@@ -191,11 +191,54 @@ async def _settle_transfer_webhook(
                 logger.warning("Transfer SMS failed for request %s: %s", ip_row["request_id"], type(exc).__name__)
         return "transfer_paid"
 
-    # transfer.failed or transfer.reversed
+    if event_name == "transfer.reversed":
+        if ip_row["status"] == "reversed":
+            return "duplicate"
+        fee_pence = int(ip_row["transfer_fee_pence"] or 0)
+        amount_pence = int(ip_row["amount_pence"])
+        async with conn.transaction():
+            updated = await conn.fetchrow(
+                """UPDATE institutional_payments
+                   SET status = 'reversed'
+                   WHERE id = $1 AND status IN ('processing', 'paid', 'failed')
+                   RETURNING id, status""",
+                ip_row["id"],
+            )
+            if updated is None:
+                return "duplicate"
+            if ip_row["status"] == "paid":
+                rev_postings: list[tuple[str, int]] = [
+                    ("FULFILMENTS_OUT", -amount_pence),
+                    ("CASH", amount_pence + fee_pence),
+                ]
+                if fee_pence > 0:
+                    rev_postings.append(("PAYMENT_FEES_OUT", -fee_pence))
+                rev_obj_hash = hashlib.sha256(f"institutional-rev:{ip_row['request_id']}:{transfer_ref}".encode()).hexdigest()[:16]
+                rev_settled_hash = hashlib.sha256(f"rev:{transfer_ref}".encode()).hexdigest()[:16]
+                await post_transaction(
+                    conn,
+                    object_hash=rev_obj_hash,
+                    category=ip_row["category"] if ip_row["category"] in ("utility", "school_fee", "hospital_invoice") else "utility",
+                    amount_pence=amount_pence,
+                    settled_by_hash=rev_settled_hash,
+                    postings=rev_postings,
+                )
+                invalidate_public_ledger_cache()
+            await conn.execute(
+                "UPDATE requests SET status = 'verified', updated_at = now() WHERE id = $1 AND status IN ('fulfilled', 'disbursing')",
+                ip_row["request_id"],
+            )
+        return "transfer_reversed"
+
+    # transfer.failed
     async with conn.transaction():
         await conn.execute(
-            "UPDATE institutional_payments SET status = 'failed' WHERE id = $1 AND status = 'processing'",
+            "UPDATE institutional_payments SET status = 'failed' WHERE id = $1 AND status IN ('processing', 'disbursing')",
             ip_row["id"],
+        )
+        await conn.execute(
+            "UPDATE requests SET status = 'verified', updated_at = now() WHERE id = $1 AND status = 'disbursing'",
+            ip_row["request_id"],
         )
     return "transfer_failed"
 
@@ -206,7 +249,8 @@ async def paystack_webhook(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     name = str(event.get("event") or "")
-    data = event.get("data") if isinstance(event.get("data"), dict) else {}
+    _raw_data = event.get("data")
+    data: dict[str, Any] = _raw_data if isinstance(_raw_data, dict) else {}
     reference = data.get("reference")
     event_id = str(data.get("id") or reference or "")
     event_key = f"{name}:{event_id}" if event_id else ""
@@ -290,6 +334,8 @@ async def verify_payment(
             invalidate_public_ledger_cache()
         logger.info("Payment verify: reference=%s outcome=%s", reference, outcome)
         payment = await get_payment(conn, reference)
+    if payment is None:
+        raise HTTPException(404, "Payment not found")
 
     return {
         "reference": payment["reference"],

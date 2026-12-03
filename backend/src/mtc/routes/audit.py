@@ -1,16 +1,24 @@
 """Audit role endpoints — OCR, flags, log, CSV export."""
-from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.responses import FileResponse
 from pathlib import Path
 
+import asyncpg
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-import asyncpg
-
+from mtc.admin.evidence import (
+    EvidenceConflict,
+    approve_evidence,
+    list_evidence_queue,
+    reject_evidence,
+)
 from mtc.admin.export import export_audit_csv
-from mtc.admin.flags import FlagConflict, clear_false_positive, list_flags, route_to_tier4
+from mtc.admin.flags import (
+    FlagConflict,
+    clear_false_positive,
+    list_flags,
+    route_to_tier4,
+)
 from mtc.admin.ocr import OcrConflict, complete_ocr, list_ocr_queue
-from mtc.admin.evidence import EvidenceConflict, list_evidence_queue, approve_evidence, reject_evidence
 from mtc.audit.log import list_audit
 from mtc.auth.deps import require_role
 from mtc.config import settings

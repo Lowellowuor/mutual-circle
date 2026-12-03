@@ -20,7 +20,7 @@ Supports two schemes:
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 from fastapi import Depends, Header, HTTPException, Request
@@ -74,7 +74,7 @@ def compute_request_signature(
 ) -> str:
     """Compute canonical per-request HMAC-SHA256 hex digest."""
     body_hash = hashlib.sha256(body).hexdigest()
-    canonical = f"{method.upper()}\n{path}\n{timestamp}\n{nonce}\n{body_hash}".encode("utf-8")
+    canonical = f"{method.upper()}\n{path}\n{timestamp}\n{nonce}\n{body_hash}".encode()
     return hmac.new(secret_material.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
 
 
@@ -88,7 +88,7 @@ async def issue_partner_key(
     key_id = f"pk_{secrets.token_hex(8)}"
     secret_material = secrets.token_hex(32)
     expires_at = (
-        datetime.now(timezone.utc) + timedelta(days=expires_in_days)
+        datetime.now(UTC) + timedelta(days=expires_in_days)
         if expires_in_days is not None
         else None
     )
@@ -115,6 +115,7 @@ async def authenticate_partner_request(
     if any(h is not None for h in (x_partner_id, x_key_id, x_timestamp, x_nonce, x_signature)):
         if not all((x_partner_id, x_key_id, x_timestamp, x_nonce, x_signature)):
             raise HTTPException(401, "Incomplete partner signature headers")
+        assert x_partner_id is not None and x_key_id is not None and x_timestamp is not None and x_nonce is not None and x_signature is not None
         if len(x_nonce) < 12 or len(x_nonce) > 128:
             raise HTTPException(401, "Invalid partner nonce")
         try:
@@ -122,7 +123,7 @@ async def authenticate_partner_request(
         except ValueError:
             raise HTTPException(401, "Invalid partner timestamp")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         now_ts = int(now.timestamp())
         if abs(now_ts - ts_int) > MAX_SKEW_SECONDS:
             raise HTTPException(401, "Partner request timestamp outside allowed skew window")

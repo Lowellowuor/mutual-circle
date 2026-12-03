@@ -6,10 +6,10 @@ Conversion MUST use Decimal, not float: int(float("2.29") * 100) returns
 
 This module is the single place that conversion happens.
 """
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 
-def kes_to_pence(amount: str | int | float) -> int:
+def kes_to_pence(amount: str | float) -> int:
     """Convert a KES amount to integer pence.
 
     Accepts strings, ints, and floats. Strings are preferred - passing
@@ -26,4 +26,4 @@ def kes_to_pence(amount: str | int | float) -> int:
         raise ValueError(f"Amount must be finite: {amount!r}")
     if d <= 0:
         raise ValueError(f"Amount must be positive: {amount!r}")
-    return int((d * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return int((d * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))

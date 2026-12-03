@@ -20,7 +20,7 @@ async def clean_p5():
     async with pool.acquire() as conn:
         await conn.execute(
             "TRUNCATE outbox, job_runs, notifications, requests, ledger_entries, "
-            "partner_nonces, pin_lockouts, audit_log RESTART IDENTITY CASCADE"
+            "partner_nonces, pin_lockouts RESTART IDENTITY CASCADE"
         )
     yield
 

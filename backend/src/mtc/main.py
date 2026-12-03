@@ -3,41 +3,42 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from mtc.api_v1 import configure_openapi, v1_router
 from mtc.config import settings
 from mtc.db.main import close_pool, get_pool, health_check
-from mtc.observability.metrics import RequestObservabilityMiddleware, router as observability_router
+from mtc.observability.metrics import RequestObservabilityMiddleware
+from mtc.observability.metrics import router as observability_router
 from mtc.routes.admin import router as admin_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
 from mtc.routes.donors import router as donors_router
 from mtc.routes.enrolment import router as enrolment_router
 from mtc.routes.fulfilment import router as fulfilment_router
-from mtc.routes.partner import router as partner_router
-from mtc.routes.pledges import router as pledges_router
-from mtc.routes.institutional import router as institutional_router
-from mtc.routes.webhooks import router as webhooks_router
-from mtc.routes.surveys import router as surveys_router
 from mtc.routes.helplines import router as helplines_router
-from mtc.routes.ledger_public import router as ledger_public_router
+from mtc.routes.institutional import router as institutional_router
 from mtc.routes.ledger_anchors import router as ledger_anchors_router
-from mtc.routes.payments import router as payments_router
+from mtc.routes.ledger_public import router as ledger_public_router
+from mtc.routes.locker import router as locker_router
 from mtc.routes.notifications import router as notifications_router
 from mtc.routes.opportunities import router as opportunities_router
+from mtc.routes.partner import router as partner_router
 from mtc.routes.partners import router as partners_router
+from mtc.routes.payments import router as payments_router
+from mtc.routes.pledges import router as pledges_router
+from mtc.routes.privacy import router as privacy_router
 from mtc.routes.public import router as public_router
 from mtc.routes.requester import router as requester_router
+from mtc.routes.sms import router as sms_router
 from mtc.routes.staff import router as staff_router
 from mtc.routes.stats import router as stats_router
-from mtc.routes.sms import router as sms_router
+from mtc.routes.surveys import router as surveys_router
 from mtc.routes.ussd import router as ussd_router
-from mtc.routes.locker import router as locker_router
-from mtc.routes.privacy import router as privacy_router
+from mtc.routes.webhooks import router as webhooks_router
 
 logging.basicConfig(level=settings.log_level.upper())
 logger = logging.getLogger(__name__)
@@ -139,7 +140,8 @@ async def lifespan(app: FastAPI):
 
 
 def _check_staff_env_on_startup() -> None:
-    import logging, os
+    import logging
+    import os
     _logger = logging.getLogger(__name__)
     required = [
         ("STAFF_ENROL_ID", "STAFF_ENROL_PIN_HASH", "enrolment"),
@@ -177,6 +179,7 @@ app = FastAPI(
 # manually adds CORS headers so the client sees the actual HTTP 500.
 import re as _re_for_cors
 
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     origin = request.headers.get("origin")
@@ -191,6 +194,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         "Unhandled exception on %s %s: %s",
         request.method, request.url.path, type(exc).__name__,
     )
+    try:
+        import os as _os_sentry
+        if _os_sentry.getenv("SENTRY_DSN"):
+            import sentry_sdk as _sentry_sdk
+            _sentry_sdk.capture_exception(exc)
+    except Exception:
+        pass
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error", "path": request.url.path},
@@ -243,6 +253,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 
 from starlette.middleware.base import BaseHTTPMiddleware as _SecBaseMiddleware
+
 
 class SecurityHeadersMiddleware(_SecBaseMiddleware):
     async def dispatch(self, request: Request, call_next):

@@ -17,7 +17,7 @@ import hmac
 import io
 import json
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 
 def canonical_bytes(value: dict) -> bytes:
@@ -39,18 +39,18 @@ def render_ledger_csv(rows) -> bytes:
             int(row["amount_pence"]),
             row["previous_entry_hash"],
             row["entry_hash"],
-            row["created_at"].astimezone(timezone.utc).isoformat(),
+            row["created_at"].astimezone(UTC).isoformat(),
         ])
     return buf.getvalue().encode("utf-8")
 
 
 def make_anchor(csv_bytes: bytes, *, entry_count: int, head_hash: str,
                 anchored_at: datetime | None = None) -> dict:
-    anchored_at = anchored_at or datetime.now(timezone.utc)
+    anchored_at = anchored_at or datetime.now(UTC)
     return {
         "version": 1,
         "scheme": "hmac-v1",
-        "anchored_at": anchored_at.astimezone(timezone.utc).isoformat(),
+        "anchored_at": anchored_at.astimezone(UTC).isoformat(),
         "entry_count": int(entry_count),
         "head_hash": head_hash,
         "snapshot_sha256": hashlib.sha256(csv_bytes).hexdigest(),

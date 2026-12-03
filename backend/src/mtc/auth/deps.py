@@ -1,7 +1,6 @@
 """FastAPI dependencies -- session lookup + role + production MFA enforcement."""
-from fastapi import Depends, Header, HTTPException
-
 import asyncpg
+from fastapi import Depends, Header, HTTPException
 
 from mtc.auth.session import verify_session_token
 from mtc.config import settings

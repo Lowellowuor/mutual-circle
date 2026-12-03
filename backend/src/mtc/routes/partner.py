@@ -13,13 +13,12 @@ through POST /fulfilment/redeem (Bearer JWT). This file is for actual
 external partner POS terminals only.
 """
 import asyncpg
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from mtc.auth.partner_signing import authenticate_partner_request
-from mtc.rate_limit.counter import check_ip_rate_limit, RateLimitExceeded
-from fastapi import Request
+from mtc.auth.partner_signing import authenticate_partner_request, verify_partner_key
 from mtc.db.main import get_conn
+from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.vouchers.redeem import redeem_voucher
 
 router = APIRouter(prefix="/partner", tags=["partner"])
@@ -72,7 +71,7 @@ async def redeem(
     by changing a JSON field.
     """
     try:
-        await check_ip_rate_limit(conn, ip_address=request.client.host, endpoint="redeem")
+        await check_ip_rate_limit(conn, ip_address=(request.client.host if request.client else "127.0.0.1"), endpoint="redeem")
     except RateLimitExceeded as e:
         raise HTTPException(429, detail=e.reason)
 

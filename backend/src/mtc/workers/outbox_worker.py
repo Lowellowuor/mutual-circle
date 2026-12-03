@@ -1,12 +1,13 @@
 """Idempotent transactional outbox worker and scheduled maintenance runner."""
 import json
 import logging
-from typing import Any, Awaitable, Callable
+import time
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any
 
 import asyncpg
 
-from pathlib import Path
-import time
 from mtc.config import settings
 from mtc.sms.service import send_sms
 

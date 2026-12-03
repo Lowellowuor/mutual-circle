@@ -7,9 +7,8 @@ Neon notes:
   - Pooled hostname (-pooler) is PgBouncer; statement_cache_size=0 avoids
     "prepared statement already exists" errors.
 """
-import os
 import logging
-from typing import Optional
+import os
 from urllib.parse import urlparse
 
 import asyncpg
@@ -17,7 +16,7 @@ import asyncpg
 from mtc.config import settings
 
 logger = logging.getLogger(__name__)
-_pool: Optional[asyncpg.Pool] = None
+_pool: asyncpg.Pool | None = None
 
 
 def _needs_ssl(url: str) -> bool:
@@ -38,8 +37,8 @@ async def get_pool() -> asyncpg.Pool:
     ssl_mode = "require" if _needs_ssl(settings.database_url_main) else False
     _pool = await asyncpg.create_pool(
         settings.database_url_main,
-        min_size=1,
-        max_size=5,
+        min_size=4,
+        max_size=20,
         command_timeout=int(os.getenv("DB_COMMAND_TIMEOUT", "10")),
         ssl=ssl_mode,
         statement_cache_size=0,

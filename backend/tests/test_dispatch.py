@@ -14,12 +14,12 @@ from mtc.tokens.hmac import issue_token
 async def clean_conn():
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute("TRUNCATE requests, ledger_entries, audit_log RESTART IDENTITY CASCADE")
+        await conn.execute("TRUNCATE requests, ledger_entries RESTART IDENTITY CASCADE")
         try:
             yield conn
         finally:
             try:
-                await conn.execute("TRUNCATE requests, ledger_entries, audit_log RESTART IDENTITY CASCADE")
+                await conn.execute("TRUNCATE requests, ledger_entries RESTART IDENTITY CASCADE")
             except Exception:
                 pass
 

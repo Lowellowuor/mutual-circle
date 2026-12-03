@@ -23,7 +23,7 @@ async def clean_db():
     async with pool.acquire() as conn:
         await conn.execute(
             "TRUNCATE intake_surveys, requests, mpesa_transactions, "
-            "idempotency_keys, rate_counters, ledger_entries, audit_log "
+            "idempotency_keys, rate_counters, ledger_entries "
             "RESTART IDENTITY CASCADE"
         )
     yield

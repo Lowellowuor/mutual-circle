@@ -141,7 +141,7 @@ async def public_ledger_csv(
                FROM ledger_entries
                ORDER BY created_at ASC, id ASC
                LIMIT $1""",
-            anchor["entry_count"],
+            min(int(anchor["entry_count"]), 5000),
         )
         content = render_ledger_csv(rows).decode("utf-8")
         actual_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
