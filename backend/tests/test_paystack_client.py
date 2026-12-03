@@ -74,6 +74,7 @@ async def test_initialize_sends_expected_request(mock_paystack):
         "currency": "KES",
         "reference": "mc-don-1",
         "callback_url": "http://localhost:3000/mutual-circle/donor/payment-return",
+        "channels": ["mobile_money", "bank_transfer", "card"],
     }
 
 

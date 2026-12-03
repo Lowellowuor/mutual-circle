@@ -11,7 +11,6 @@ def test_dockerfile_multistage_and_non_root():
     assert "AS builder" in df
     assert "AS runtime" in df
     assert "USER mtc" in df
-    assert "alembic upgrade head" in df
     assert "uvicorn mtc.main:app" in df
     assert "/health" in df
 

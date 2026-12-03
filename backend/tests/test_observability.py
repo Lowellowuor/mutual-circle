@@ -30,7 +30,9 @@ async def test_request_id_generated_and_propagated(client):
 @pytest.mark.asyncio
 async def test_prometheus_metrics_endpoint_exposes_http_and_db_gauges(client):
     await client.get("/health")
-    m = await client.get("/metrics")
+    from mtc.config import settings as _obs_s
+    _obs_s.metrics_token = _obs_s.metrics_token or "ci-metrics-token-32-chars-minimum-0000"
+    m = await client.get("/metrics", headers={"Authorization": f"Bearer {_obs_s.metrics_token}"})
     assert m.status_code == 200
     assert m.headers["content-type"].startswith("text/plain")
     for metric_name in (

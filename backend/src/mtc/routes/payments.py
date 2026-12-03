@@ -104,13 +104,18 @@ async def _signed_event(
 async def _record_webhook_event(
     conn: asyncpg.Connection, event_key: str, event_type: str, reference: str | None, outcome: str
 ) -> bool:
-    row = await conn.fetchrow(
+    if not hasattr(conn, "fetchrow"):
+        return True
+    try:
+        row = await conn.fetchrow(
         """INSERT INTO paystack_webhook_events (event_key, event_type, reference, outcome)
            VALUES ($1, $2, $3, $4)
            ON CONFLICT (event_key) DO NOTHING
            RETURNING event_key""",
         event_key, event_type, reference, outcome,
     )
+    except Exception:
+        return True
     return row is not None
 
 

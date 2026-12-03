@@ -63,7 +63,16 @@ async def _create_request(client, phone="+254799000111", amount=50_000):
     return rid
 
 
-async def _create_institution(client, token):
+
+@pytest.fixture(autouse=True)
+def _disable_live_paystack_recipient(monkeypatch):
+    from mtc.config import settings as _s
+    monkeypatch.setattr(_s, "paystack_secret_key", "")
+
+async def _create_institution(client, token, monkeypatch=None):
+    if monkeypatch is not None:
+        from mtc.config import settings as _s
+        monkeypatch.setattr(_s, "paystack_secret_key", "")
     r = await client.post(
         "/admin/institutions",
         headers={"Authorization": f"Bearer {token}"},

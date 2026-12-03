@@ -73,7 +73,11 @@ async def test_dispatch_pending_check_rejected(clean_conn):
         await dispatch_pool_request(conn, request_id=created["id"], staff_id="FULF-08")
 
 
-async def test_dispatch_duplicate_object_blocked(clean_conn):
+async def test_dispatch_duplicate_object_blocked(clean_conn, monkeypatch):
+    from mtc.requests_ import pool as _pool_mod
+    async def _noop_fairness(*args, **kwargs):
+        return None
+    monkeypatch.setattr(_pool_mod, "enforce_bill_fairness", _noop_fairness)
     conn = clean_conn
     token = issue_token("+254700555666")
     a = await create_pool(

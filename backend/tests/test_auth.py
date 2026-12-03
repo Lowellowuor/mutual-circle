@@ -32,16 +32,16 @@ def test_bcrypt_verify_wrong_pin():
     assert not verify_pin("9999", settings.staff_fulf_pin_hash)
 
 
-def test_authenticate_correct():
-    assert authenticate("fulfilment", "FULF-08", "7355") is not None
+async def test_authenticate_correct():
+    assert await authenticate("fulfilment", "FULF-08", "7355") is not None
 
 
-def test_authenticate_wrong_role():
-    assert authenticate("fulfilment", "ENROL-04", "4821") is None
+async def test_authenticate_wrong_role():
+    assert await authenticate("fulfilment", "ENROL-04", "4821") is None
 
 
-def test_authenticate_wrong_pin():
-    assert authenticate("fulfilment", "FULF-08", "0000") is None
+async def test_authenticate_wrong_pin():
+    assert await authenticate("fulfilment", "FULF-08", "0000") is None
 
 
 async def test_login_success(client, clean_db):
