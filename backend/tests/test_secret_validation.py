@@ -78,6 +78,7 @@ def test_production_all_valid_no_raise():
         paystack_secret_key="e" * 64,
         at_api_key="g" * 64,
         at_webhook_secret="i" * 64,
+        metrics_token="j" * 64,
     )
     with patch("mtc.main.settings", s):
         _validate_secrets()
@@ -107,6 +108,7 @@ def test_development_valid_no_warning(caplog):
         paystack_secret_key="e" * 64,
         at_api_key="g" * 64,
         at_webhook_secret="i" * 64,
+        metrics_token="j" * 64,
     )
     with patch("mtc.main.settings", s):
         _validate_secrets()

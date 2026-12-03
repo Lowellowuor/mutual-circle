@@ -52,6 +52,7 @@ _REQUIRED_SECRETS = (
     "PAYSTACK_SECRET_KEY",
     "AT_API_KEY",
     "AT_WEBHOOK_SECRET",
+    "METRICS_TOKEN",
 )
 
 
@@ -75,6 +76,7 @@ def _validate_secrets() -> None:
         "PAYSTACK_SECRET_KEY": settings.paystack_secret_key,
         "AT_API_KEY": settings.at_api_key,
         "AT_WEBHOOK_SECRET": settings.at_webhook_secret,
+        "METRICS_TOKEN": settings.metrics_token,
     }
     missing = [
         name for name in _REQUIRED_SECRETS

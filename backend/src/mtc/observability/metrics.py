@@ -8,9 +8,12 @@ import time
 import uuid
 
 import asyncpg
-from fastapi import APIRouter, Depends, Request, Response
+import hmac
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from mtc.auth.session import verify_session_token
+from mtc.config import settings
 from mtc.db.main import get_conn
 
 logger = logging.getLogger("mtc.access")
@@ -123,8 +126,28 @@ class RequestObservabilityMiddleware(BaseHTTPMiddleware):
         return response
 
 
+async def _require_metrics_access(
+    authorization: str | None = Header(None, alias="Authorization"),
+    conn: asyncpg.Connection = Depends(get_conn),
+) -> None:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Bearer token required for /metrics")
+    bearer = authorization[7:].strip()
+    if settings.metrics_token and hmac.compare_digest(bearer.encode("utf-8"), settings.metrics_token.encode("utf-8")):
+        return
+    session = await verify_session_token(conn, bearer)
+    if session and session.get("role") == "audit":
+        if settings.environment == "production" and not session.get("mfa_verified"):
+            raise HTTPException(403, "MFA required for audit metrics access in production")
+        return
+    raise HTTPException(403, "Invalid metrics token or insufficient role")
+
+
 @router.get("/metrics", include_in_schema=False)
-async def prometheus_metrics(conn: asyncpg.Connection = Depends(get_conn)) -> Response:
+async def prometheus_metrics(
+    _: None = Depends(_require_metrics_access),
+    conn: asyncpg.Connection = Depends(get_conn),
+) -> Response:
     """Expose HTTP counters/histograms plus live PostgreSQL ledger & outbox gauges."""
     lines = registry.render_http_metrics()
 
