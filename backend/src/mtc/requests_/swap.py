@@ -13,6 +13,26 @@ from mtc.notifications.service import notify
 from mtc.requests_.tiers import assign_tier, initial_status
 
 
+class SwapCooldownError(Exception):
+    """Requester already claimed or requested a swap bundle within the cooldown window."""
+
+    def __init__(self, retry_after_days: int = 7):
+        super().__init__(f"Swap bundle cooldown active ({retry_after_days}d)")
+        self.retry_after_days = retry_after_days
+
+
+async def check_swap_cooldown(conn: asyncpg.Connection, token_hash: str, cooldown_days: int = 7) -> None:
+    recent = await conn.fetchval(
+        """SELECT COUNT(*) FROM requests
+           WHERE token_hash = $1 AND type = 'swap'
+             AND status NOT IN ('withdrawn', 'rejected')
+             AND created_at >= now() - make_interval(days => $2)""",
+        token_hash, cooldown_days,
+    )
+    if int(recent or 0) > 0:
+        raise SwapCooldownError(cooldown_days)
+
+
 def _bundle_size_for_household(size: int | None) -> str:
     """Map household size to bundle variant.
 

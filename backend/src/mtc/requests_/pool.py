@@ -21,6 +21,54 @@ from mtc.notifications.service import notify
 from mtc.requests_.tiers import assign_tier, initial_status
 
 
+class BillCooldownError(Exception):
+    """Object/meter already has a pool request within the cooldown window."""
+
+    def __init__(self, cooldown_days: int = 30):
+        super().__init__(f"Bill/object cooldown active ({cooldown_days}d)")
+        self.cooldown_days = cooldown_days
+
+
+def validate_bill_plausibility(category: str, raw_object_id: str, amount_pence: int) -> None:
+    cleaned = raw_object_id.strip()
+    if not cleaned:
+        raise ValueError("Object identifier cannot be blank")
+    if category == "utility" and amount_pence > 25_000_000:
+        raise ValueError("Utility request exceeds single-bill plausibility cap")
+
+
+async def enforce_bill_fairness(
+    conn: asyncpg.Connection,
+    *,
+    token_hash: str,
+    object_id_hash: str,
+    cooldown_days: int = 30,
+) -> None:
+    existing = await conn.fetchval(
+        """SELECT COUNT(*) FROM requests
+           WHERE type = 'pool' AND hashed_object_id = $1
+             AND status NOT IN ('withdrawn', 'rejected')
+             AND created_at >= now() - make_interval(days => $2)""",
+        object_id_hash, cooldown_days,
+    )
+    if int(existing or 0) > 0:
+        raise BillCooldownError(cooldown_days)
+
+    distinct_objects = await conn.fetchval(
+        """SELECT COUNT(DISTINCT hashed_object_id) FROM requests
+           WHERE token_hash = $1 AND type = 'pool'
+             AND created_at >= now() - make_interval(days => $2)""",
+        token_hash, cooldown_days,
+    )
+    if int(distinct_objects or 0) >= 3:
+        await conn.execute(
+            """INSERT INTO audit_flags (target_type, target_id, reason, severity)
+               VALUES ('requester_token', $1, $2, 'medium')""",
+            token_hash,
+            f"Token submitted {int(distinct_objects) + 1} distinct pool objects in {cooldown_days}d",
+        )
+
+
 def _hash_object_id(raw: str) -> str:
     """Keyed HMAC of a raw meter / admission / invoice number.
 
@@ -52,7 +100,9 @@ async def create_pool(
     # Compute the keyed hash before storage (R.U.T.H 4.7). The param
     # name `hashed_object_id` is legacy — the client sends the raw
     # value under this field for wire compatibility.
+    validate_bill_plausibility(category, hashed_object_id, amount_pence)
     object_id_hash = _hash_object_id(hashed_object_id)
+    await enforce_bill_fairness(conn, token_hash=token_hash, object_id_hash=object_id_hash)
 
     tier = assign_tier(category, amount_pence)
     status = initial_status(tier)
