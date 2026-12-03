@@ -23,7 +23,10 @@ from pydantic import BaseModel, Field
 from mtc.crypto import decrypt_phone
 from mtc.db.main import get_conn
 from mtc.sms.service import send_sms
+import hashlib
 from mtc.auth.deps import require_role
+from mtc.ledger.post import post_transaction
+from mtc.routes.ledger_public import invalidate_public_ledger_cache
 
 logger = logging.getLogger(__name__)
 
@@ -256,6 +259,17 @@ async def confirm_payment(
             "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
             request_id,
         )
+        obj_hash = hashlib.sha256(f"institutional:{request_id}".encode("utf-8")).hexdigest()[:16]
+        settled_hash = hashlib.sha256(body.bank_transaction_ref.encode("utf-8")).hexdigest()[:16]
+        await post_transaction(
+            conn,
+            object_hash=obj_hash,
+            category="utility",
+            amount_pence=request["amount_pence"],
+            settled_by_hash=settled_hash,
+            postings=[("FULFILMENTS_OUT", request["amount_pence"]), ("CASH", -request["amount_pence"])],
+        )
+    invalidate_public_ledger_cache()
 
     # Send SMS (best-effort, outside transaction — never roll back a payment over SMS failure)
     sms_body = (

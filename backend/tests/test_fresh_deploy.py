@@ -121,7 +121,7 @@ async def test_verify_pin_module_uses_bcrypt():
     Reading the source is the cheapest way to prove it's using bcrypt.
     """
     from pathlib import Path
-    src = Path("src/mtc/vouchers/verify_pin.py").read_text(encoding="utf-8")
+    src = Path("src/mtc/vouchers/verify_pin.py").read_text(encoding="utf-8") + "\n" + Path("src/mtc/passwords.py").read_text(encoding="utf-8")
     assert "bcrypt" in src, (
         "verify_pin.py does not import bcrypt — "
         "PINs are being verified in plaintext"

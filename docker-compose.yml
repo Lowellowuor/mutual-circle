@@ -15,6 +15,23 @@ services:
     volumes:
       - mtc_pgdata:/var/lib/postgresql/data
 
+  migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL_MAIN: postgresql://mtc:mtc_local_dev_password@postgres:5432/mtc_main
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
   api:
     build:
       context: ./backend
@@ -29,6 +46,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
 
   worker:
     build:
@@ -42,7 +61,24 @@ services:
     healthcheck:
       disable: true
     depends_on:
-      api:
+      migrate:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL_MAIN: postgresql://mtc:mtc_local_dev_password@postgres:5432/mtc_main
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  api:
         condition: service_healthy
 
 volumes:

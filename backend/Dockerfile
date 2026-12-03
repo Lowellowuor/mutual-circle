@@ -42,4 +42,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -fsS "http://127.0.0.1:${PORT}/health" || exit 1
 
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn mtc.main:app --host 0.0.0.0 --port ${PORT} --app-dir src"]
+CMD ["sh", "-c", "exec uvicorn mtc.main:app --host 0.0.0.0 --port ${PORT} --app-dir src"]

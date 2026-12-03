@@ -159,10 +159,14 @@ def _check_staff_env_on_startup() -> None:
 
 _check_staff_env_on_startup()
 
+_IS_PROD = settings.environment == "production"
 app = FastAPI(
     title="Mutual Circle API",
     version="1.0.0",
     description="Anonymized resource-sharing network - R.U.T.H prototype backend",
+    docs_url=None if _IS_PROD else "/docs",
+    redoc_url=None if _IS_PROD else "/redoc",
+    openapi_url=None if _IS_PROD else "/openapi.json",
     lifespan=lifespan,
 )
 
@@ -238,6 +242,20 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     )
 
 
+from starlette.middleware.base import BaseHTTPMiddleware as _SecBaseMiddleware
+
+class SecurityHeadersMiddleware(_SecBaseMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        if settings.environment == "production":
+            response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+        return response
+
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestObservabilityMiddleware)
 
 app.add_middleware(
@@ -288,13 +306,13 @@ configure_openapi(app)
 
 @app.get("/")
 async def root():
-    return {"service": "mutual-circle-api", "version": "0.6.0"}
+    return {"service": "mutual-circle-api", "version": "1.0.0"}
 
 
 @app.get("/health")
 async def health():
     db = await health_check()
-    return {"ok": True, "environment": settings.environment, "version": "0.6.0", **db}
+    return {"ok": True, "environment": settings.environment, "version": "1.0.0", **db}
 
 
 @app.get("/ready")

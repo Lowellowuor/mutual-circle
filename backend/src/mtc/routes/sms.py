@@ -6,7 +6,7 @@ import json
 from mtc.passwords import verify_secret
 from mtc.db.main import get_conn
 from mtc.crypto import encrypt_phone, hash_phone
-from mtc.tokens.hmac import issue_token
+from mtc.tokens.hmac import resolve_requester_token
 from mtc.requests_.swap import create_swap
 from mtc.requests_.pool import create_pool
 from mtc.money import kes_to_pence
@@ -25,7 +25,7 @@ async def sms_inbound(
     """Stateful SMS menu. Users reply with numbers to navigate."""
     logger.info("SMS received from %s (len=%d)", mask_phone(from_), len(text))
 
-    token = issue_token(from_)
+    token = await resolve_requester_token(conn, from_)
     await conn.execute(
         """
         INSERT INTO requesters (token_hash, phone_encrypted, phone_hash)
