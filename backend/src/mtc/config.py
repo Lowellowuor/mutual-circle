@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     at_username: str = "sandbox"
     at_api_key: str = ""
     at_sender_id: str = ""
+    at_webhook_secret: str = ""
+    at_allowed_ips: str = ""
+    otp_required: bool = False
     # Tier 2 photo evidence (R.U.T.H §4.3 fallback path)
     evidence_storage_dir: str = "uploads/evidence"
     evidence_max_size_mb: int = 5

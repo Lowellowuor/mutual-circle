@@ -1,9 +1,10 @@
-"""FastAPI dependencies — session lookup + role enforcement."""
+"""FastAPI dependencies -- session lookup + role + production MFA enforcement."""
 from fastapi import Depends, Header, HTTPException
 
 import asyncpg
 
 from mtc.auth.session import verify_session_token
+from mtc.config import settings
 from mtc.db.main import get_conn
 
 
@@ -24,5 +25,10 @@ def require_role(role: str):
     async def dep(session: dict = Depends(get_current_session)) -> dict:
         if session["role"] != role:
             raise HTTPException(403, f"Role '{role}' required for this endpoint")
+        if settings.environment == "production" and not session.get("mfa_verified"):
+            raise HTTPException(
+                403,
+                "TOTP MFA enrollment and verification required in production",
+            )
         return session
     return dep

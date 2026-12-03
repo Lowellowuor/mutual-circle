@@ -51,6 +51,7 @@ _REQUIRED_SECRETS = (
     "CHUI_WEBHOOK_SECRET",
     "PAYSTACK_SECRET_KEY",
     "AT_API_KEY",
+    "AT_WEBHOOK_SECRET",
 )
 
 
@@ -73,6 +74,7 @@ def _validate_secrets() -> None:
         "CHUI_WEBHOOK_SECRET": settings.chui_webhook_secret,
         "PAYSTACK_SECRET_KEY": settings.paystack_secret_key,
         "AT_API_KEY": settings.at_api_key,
+        "AT_WEBHOOK_SECRET": settings.at_webhook_secret,
     }
     missing = [
         name for name in _REQUIRED_SECRETS

@@ -1,7 +1,7 @@
 ﻿import React, { useState, useEffect } from 'react';
 import { ConsoleBills } from './ConsoleBills';
 import { useApp } from '../../context/AppContext';
-import { STAFF_CREDS } from '../../services/auth';
+import { STAFF_ROLE_LABELS } from '../../services/auth';
 import { DetailModal } from './DetailModal';
 import EvidenceCard from './EvidenceCard';
 import {
@@ -34,8 +34,8 @@ export const ConsoleView: React.FC = () => {
   const { push } = useToast();
 
   const [loginRole, setLoginRole] = useState<Role>('fulfilment');
-  const [loginId, setLoginId] = useState(STAFF_CREDS[loginRole].id);
-  const [loginPin, setLoginPin] = useState(STAFF_CREDS[loginRole].pin);
+  const [loginId, setLoginId] = useState('');
+  const [loginPin, setLoginPin] = useState('');
   const [loginError, setLoginError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<Tab>('queue');
@@ -126,7 +126,7 @@ export const ConsoleView: React.FC = () => {
     setLoginError(null);
     const ok = await loginStaff(loginRole, loginId, loginPin);
     if (!ok) { setLoginError('Invalid ID or PIN for this role.'); setLoginPin(''); return; }
-    setLoginId(STAFF_CREDS[loginRole].id); setLoginPin(STAFF_CREDS[loginRole].pin); setTab('queue'); setAuditSub('flags'); setReceipt(null);
+    setLoginId(''); setLoginPin(''); setTab('queue'); setAuditSub('flags'); setReceipt(null);
   };
 
 
@@ -166,12 +166,12 @@ export const ConsoleView: React.FC = () => {
                     <button
                       key={r}
                       type="button"
-                      onClick={() => { setLoginRole(r); setLoginId(STAFF_CREDS[r].id); setLoginPin(STAFF_CREDS[r].pin); setLoginError(null); }}
+                      onClick={() => { setLoginRole(r); setLoginId(''); setLoginPin(''); setLoginError(null); }}
                       className={`py-2 rounded-lg text-xs font-semibold transition-all border ${
                         loginRole === r ? 'bg-pine text-white border-pine shadow-soft' : 'bg-surface text-muted border-tile hover:bg-tint'
                       }`}
                     >
-                      {STAFF_CREDS[r].label.split(' ')[0]}
+                      {STAFF_ROLE_LABELS[r].split(' ')[0]}
                     </button>
                   ))}
                 </div>
@@ -181,7 +181,7 @@ export const ConsoleView: React.FC = () => {
                 <input
                   value={loginId}
                   onChange={e => setLoginId(e.target.value)}
-                  placeholder="Auto-filled"
+                  placeholder="Enter assigned Staff ID"
                   autoFocus
                   className="w-full bg-canvas border border-tile rounded-xl px-3 py-2.5 text-sm mt-2 focus:ring-2 focus:ring-pine outline-none"
                 />
@@ -192,7 +192,7 @@ export const ConsoleView: React.FC = () => {
                   type="password"
                   value={loginPin}
                   onChange={e => setLoginPin(e.target.value)}
-                  placeholder="Auto-filled"
+                  placeholder="Enter assigned Staff ID"
                   maxLength={4}
                   className="w-full bg-canvas border border-tile rounded-xl px-3 py-2.5 text-sm tracking-widest mt-2 focus:ring-2 focus:ring-pine outline-none"
                 />

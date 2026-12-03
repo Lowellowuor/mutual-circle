@@ -10,9 +10,10 @@ from mtc.tokens.hmac import issue_token
 from mtc.requests_.swap import create_swap
 from mtc.requests_.pool import create_pool
 from mtc.money import kes_to_pence
+from mtc.sms.webhook_guard import mask_phone, verify_at_webhook
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/sms", tags=["sms"])
+router = APIRouter(prefix="/sms", tags=["sms"], dependencies=[Depends(verify_at_webhook)])
 
 
 @router.post("")
@@ -22,7 +23,7 @@ async def sms_inbound(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Stateful SMS menu. Users reply with numbers to navigate."""
-    logger.info("SMS received from %s: %s", from_, text)
+    logger.info("SMS received from %s (len=%d)", mask_phone(from_), len(text))
 
     token = issue_token(from_)
     await conn.execute(
