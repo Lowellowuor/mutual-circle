@@ -1,3 +1,4 @@
+from uuid import UUID
 """Institutional payments — direct KPLC / school / hospital disbursement.
 
 R.U.T.H 4.3: The Pool pays institutions directly. The requester never
@@ -27,6 +28,7 @@ from mtc.auth.deps import require_role
 from mtc.config import settings
 from mtc.crypto import decrypt_phone
 from mtc.db.main import get_conn
+from mtc.ledger.append import DuplicateObjectError
 from mtc.ledger.post import post_transaction
 from mtc.paystack.client import (
     PaystackError,
@@ -60,7 +62,7 @@ class InstitutionBody(BaseModel):
 class ConfirmPaymentBody(BaseModel):
     bank_transaction_ref: str = Field(..., min_length=3, max_length=64)
     kplc_token: str = Field(..., min_length=4, max_length=64)
-    institution_id: str | None = None
+    institution_id: UUID | None = None
 
 
 # ─── Institutions (needed before any payments can run) ──────────────────────
@@ -217,37 +219,7 @@ async def confirm_payment(
 ):
     """Admin enters bank ref + KPLC token. System records payment, sends SMS, fulfils request."""
     payment: Any = None
-    async with conn.transaction():
-        request = await conn.fetchrow(
-            "SELECT id, token_hash, amount_pence, category, status FROM requests WHERE id = $1 FOR UPDATE",
-            request_id,
-        )
-        if not request:
-            raise HTTPException(404, "Request not found")
-        if request["category"] != "utility":
-            raise HTTPException(
-                400,
-                f"Only utility requests can be confirmed via institutional payment "
-                f"(request category is '{request['category']}')",
-            )
-        if request["status"] not in ("verified", "pending_check"):
-            raise HTTPException(
-                409,
-                f"Cannot confirm payment for request in status '{request['status']}'. "
-                f"Only 'verified' or 'pending_check' are payable.",
-            )
-        existing_pay = await conn.fetchrow(
-            "SELECT id, status, paystack_transfer_ref FROM institutional_payments WHERE request_id = $1 FOR UPDATE",
-            request_id,
-        )
-        if existing_pay and existing_pay["status"] in ("processing", "paid"):
-            raise HTTPException(
-                409,
-                f"Cannot manually confirm payment while institutional payment is '{existing_pay['status']}'",
-            )
-
-    # Resolve institution
-    institution_id = body.institution_id
+    institution_id = str(body.institution_id) if body.institution_id is not None else None
     if institution_id is None:
         inst = await conn.fetchrow(
             "SELECT id FROM institutions WHERE type = 'utility' AND active = true "
@@ -261,57 +233,90 @@ async def confirm_payment(
             )
         institution_id = str(inst["id"])
 
-    # Look up requester phone for SMS delivery
-    requester = await conn.fetchrow(
-        "SELECT phone_encrypted FROM requesters WHERE token_hash = $1",
-        request["token_hash"],
-    )
-    if not requester:
-        raise HTTPException(
-            409,
-            "No phone on file for this requester. Cannot deliver KPLC token. "
-            "Requester must initiate via a channel that saves the phone first.",
-        )
-
     try:
-        phone = decrypt_phone(requester["phone_encrypted"])
-    except Exception as exc:
-        logger.error("Cannot decrypt requester phone for request %s: %r", request_id, exc)
-        raise HTTPException(500, "Phone decryption failed") from exc
+        async with conn.transaction():
+            await conn.execute("SET LOCAL lock_timeout = '2000ms'")
+            request = await conn.fetchrow(
+                "SELECT id, token_hash, amount_pence, category, status FROM requests WHERE id = $1 FOR UPDATE",
+                request_id,
+            )
+            if not request:
+                raise HTTPException(404, "Request not found")
+            if request["category"] != "utility":
+                raise HTTPException(
+                    400,
+                    f"Only utility requests can be confirmed via institutional payment "
+                    f"(request category is '{request['category']}')",
+                )
+            if request["status"] not in ("verified", "pending_check"):
+                raise HTTPException(
+                    409,
+                    f"Cannot confirm payment for request in status '{request['status']}'. "
+                    f"Only 'verified' or 'pending_check' are payable.",
+                )
+            existing_pay = await conn.fetchrow(
+                "SELECT id, status, paystack_transfer_ref FROM institutional_payments WHERE request_id = $1 FOR UPDATE",
+                request_id,
+            )
+            if existing_pay and existing_pay["status"] in ("processing", "paid"):
+                raise HTTPException(
+                    409,
+                    f"Cannot manually confirm payment while institutional payment is '{existing_pay['status']}'",
+                )
 
-    # Record payment + fulfil request atomically
-    async with conn.transaction():
-        payment = await conn.fetchrow(
-            """INSERT INTO institutional_payments
-                   (request_id, institution_id, amount_pence, status,
-                    bank_transaction_ref, kplc_token, paid_at)
-               VALUES ($1, $2, $3, 'paid', $4, $5, now())
-               ON CONFLICT (request_id) DO UPDATE SET
-                   status = 'paid',
-                   bank_transaction_ref = EXCLUDED.bank_transaction_ref,
-                   kplc_token = EXCLUDED.kplc_token,
-                   paid_at = now()
-               WHERE institutional_payments.status NOT IN ('processing', 'paid')
-               RETURNING id, paid_at""",
-            request_id, institution_id, request["amount_pence"],
-            body.bank_transaction_ref, body.kplc_token,
-        )
-        if not payment:
-            raise HTTPException(409, "Payment already in progress or completed")
-        await conn.execute(
-            "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
-            request_id,
-        )
-        obj_hash = hashlib.sha256(f"institutional:{request_id}".encode()).hexdigest()[:16]
-        settled_hash = hashlib.sha256(body.bank_transaction_ref.encode("utf-8")).hexdigest()[:16]
-        await post_transaction(
-            conn,
-            object_hash=obj_hash,
-            category="utility",
-            amount_pence=request["amount_pence"],
-            settled_by_hash=settled_hash,
-            postings=[("FULFILMENTS_OUT", request["amount_pence"]), ("CASH", -request["amount_pence"])],
-        )
+            requester = await conn.fetchrow(
+                "SELECT phone_encrypted FROM requesters WHERE token_hash = $1",
+                request["token_hash"],
+            )
+            if not requester:
+                raise HTTPException(
+                    409,
+                    "No phone on file for this requester. Cannot deliver KPLC token. "
+                    "Requester must initiate via a channel that saves the phone first.",
+                )
+
+            try:
+                phone = decrypt_phone(requester["phone_encrypted"])
+            except Exception as exc:
+                logger.error("Cannot decrypt requester phone for request %s: %r", request_id, exc)
+                raise HTTPException(500, "Phone decryption failed") from exc
+
+            payment = await conn.fetchrow(
+                """INSERT INTO institutional_payments
+                       (request_id, institution_id, amount_pence, status,
+                        bank_transaction_ref, kplc_token, paid_at)
+                   VALUES ($1, $2, $3, 'paid', $4, $5, now())
+                   ON CONFLICT (request_id) DO UPDATE SET
+                       status = 'paid',
+                       bank_transaction_ref = EXCLUDED.bank_transaction_ref,
+                       kplc_token = EXCLUDED.kplc_token,
+                       paid_at = now()
+                   WHERE institutional_payments.status NOT IN ('processing', 'paid')
+                   RETURNING id, paid_at""",
+                request_id, institution_id, request["amount_pence"],
+                body.bank_transaction_ref, body.kplc_token,
+            )
+            if not payment:
+                raise HTTPException(409, "Payment already in progress or completed")
+            await conn.execute(
+                "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
+                request_id,
+            )
+            obj_hash = hashlib.sha256(f"institutional:{request_id}".encode()).hexdigest()[:16]
+            settled_hash = hashlib.sha256(body.bank_transaction_ref.encode("utf-8")).hexdigest()[:16]
+            try:
+                await post_transaction(
+                    conn,
+                    object_hash=obj_hash,
+                    category="utility",
+                    amount_pence=request["amount_pence"],
+                    settled_by_hash=settled_hash,
+                    postings=[("FULFILMENTS_OUT", request["amount_pence"]), ("CASH", -request["amount_pence"])],
+                )
+            except DuplicateObjectError as exc:
+                raise HTTPException(409, "Payment already settled in ledger") from exc
+    except (TimeoutError, asyncpg.exceptions.LockNotAvailableError) as exc:
+        raise HTTPException(503, "Payment confirmation busy; retry") from exc
     invalidate_public_ledger_cache()
 
     # Send SMS (best-effort, outside transaction — never roll back a payment over SMS failure)
@@ -375,7 +380,7 @@ async def get_payment(
 @router.post("/institutional-payments/{request_id}/disburse")
 async def disburse_institutional_via_paystack(
     request_id: str,
-    institution_id: str | None = None,
+    institution_id: UUID | None = None,
     session: dict = Depends(require_fulfilment),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
