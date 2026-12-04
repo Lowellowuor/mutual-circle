@@ -1,4 +1,5 @@
 """Phase P10 API v1 contract, OpenAPI security schemes, and error envelope tests."""
+
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient

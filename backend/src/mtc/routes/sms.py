@@ -1,4 +1,5 @@
 """SMS Webhook for Africa's Talking - Menu-Driven State Machine."""
+
 import json
 import logging
 from typing import Any
@@ -17,7 +18,9 @@ from mtc.sms.webhook_guard import mask_phone, verify_at_webhook
 from mtc.tokens.hmac import resolve_requester_token
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/sms", tags=["sms"], dependencies=[Depends(verify_at_webhook)])
+router = APIRouter(
+    prefix="/sms", tags=["sms"], dependencies=[Depends(verify_at_webhook)]
+)
 
 
 @router.post("")
@@ -38,7 +41,9 @@ async def sms_inbound(
             phone_encrypted = EXCLUDED.phone_encrypted,
             updated_at = now()
         """,
-        token, encrypt_phone(from_), hash_phone(from_)
+        token,
+        encrypt_phone(from_),
+        hash_phone(from_),
     )
 
     msg = text.strip()
@@ -63,7 +68,9 @@ async def sms_inbound(
                SET current_step = EXCLUDED.current_step,
                    context = EXCLUDED.context,
                    updated_at = now()""",
-            token, new_step, json.dumps(new_ctx),
+            token,
+            new_step,
+            json.dumps(new_ctx),
         )
 
     async def clear_state():
@@ -72,7 +79,9 @@ async def sms_inbound(
     # Global reset
     if msg.upper() in ("CANCEL", "STOP", "RESET", "MENU", "HELP", "0"):
         await clear_state()
-        return {"reply": "Welcome to Mutual Circle.\nReply:\n1. Request Food\n2. Pay Bill\n3. My Token\n4. Family Size\n\n(You can also text STATUS or COLLECT <PIN>)"}
+        return {
+            "reply": "Welcome to Mutual Circle.\nReply:\n1. Request Food\n2. Pay Bill\n3. My Token\n4. Family Size\n\n(You can also text STATUS or COLLECT <PIN>)"
+        }
 
     # Main menu
 
@@ -82,7 +91,7 @@ async def sms_inbound(
         pin_last4 = pin[-4:]
         rows = await conn.fetch(
             "SELECT id, request_id, pin_hash FROM vouchers WHERE pin_last4 = $1 AND status = 'active'",
-            pin_last4
+            pin_last4,
         )
         matched = None
         for r in rows:
@@ -92,11 +101,16 @@ async def sms_inbound(
         if not matched:
             return {"reply": "Invalid or expired PIN."}
         async with conn.transaction():
-            await conn.execute("UPDATE vouchers SET status = 'redeemed' WHERE id = $1", matched["id"])
-            await conn.execute("UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1", matched["request_id"])
+            await conn.execute(
+                "UPDATE vouchers SET status = 'redeemed' WHERE id = $1", matched["id"]
+            )
+            await conn.execute(
+                "UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1",
+                matched["request_id"],
+            )
             await conn.execute(
                 "INSERT INTO voucher_redemptions (voucher_id, partner_name, amount_pence, status) VALUES ($1, 'SMS Agent', 0, 'success')",
-                matched["id"]
+                matched["id"],
             )
         return {"reply": "Collection confirmed. Thank you!"}
 
@@ -104,27 +118,34 @@ async def sms_inbound(
         async with requester_rls_scope(conn, token):
             row = await conn.fetchrow(
                 "SELECT id, status, amount_pence FROM requests WHERE token_hash = $1 ORDER BY created_at DESC LIMIT 1",
-                token
+                token,
             )
         if not row:
             return {"reply": "You have no active requests."}
         status_map = {
-            "pending_check": "Under Review", "verified": "Verified",
-            "submitted_to_partner": "Sent to Partner", "voucher_issued": "Voucher Ready",
-            "fulfilled": "Fulfilled", "collected": "Collected", "withdrawn": "Withdrawn"
+            "pending_check": "Under Review",
+            "verified": "Verified",
+            "submitted_to_partner": "Sent to Partner",
+            "voucher_issued": "Voucher Ready",
+            "fulfilled": "Fulfilled",
+            "collected": "Collected",
+            "withdrawn": "Withdrawn",
         }
         readable_status = status_map.get(row["status"], row["status"])
         if row["amount_pence"]:
-            amount_str = f"KES {row['amount_pence']//100}"
+            amount_str = f"KES {row['amount_pence'] // 100}"
         else:
             amount_str = "N/A (Swap)"
-        return {"reply": f"Ref: {str(row['id'])[:8]}\nStatus: {readable_status}\nAmount: {amount_str}"}
-
+        return {
+            "reply": f"Ref: {str(row['id'])[:8]}\nStatus: {readable_status}\nAmount: {amount_str}"
+        }
 
     if step == "MENU":
         if msg == "1":
             await save_state("SWAP_LOC", {})
-            return {"reply": "Select Locker Location:\n1. Kibera\n2. Mathare\n3. Kawangware"}
+            return {
+                "reply": "Select Locker Location:\n1. Kibera\n2. Mathare\n3. Kawangware"
+            }
         elif msg == "2":
             await save_state("POOL_TYPE", {})
             return {"reply": "Select Bill Type:\n1. Utility\n2. School\n3. Hospital"}
@@ -133,13 +154,21 @@ async def sms_inbound(
             return {"reply": "Your anonymous token is: " + token + ". Keep this safe."}
         elif msg == "4":
             await save_state("FAMILY_SIZE", {})
-            return {"reply": "How many people in your household? (Reply with a number 1-15)"}
+            return {
+                "reply": "How many people in your household? (Reply with a number 1-15)"
+            }
         else:
-            return {"reply": "Invalid choice. Reply 1, 2, 3, or 4. (Also try STATUS or COLLECT <PIN>)"}
+            return {
+                "reply": "Invalid choice. Reply 1, 2, 3, or 4. (Also try STATUS or COLLECT <PIN>)"
+            }
 
     # Swap flow
     elif step == "SWAP_LOC":
-        locations = {"1": "Kibera Hub", "2": "Mathare Central", "3": "Kawangware Station"}
+        locations = {
+            "1": "Kibera Hub",
+            "2": "Mathare Central",
+            "3": "Kawangware Station",
+        }
         if msg in locations:
             ctx["location"] = locations[msg]
             await save_state("SWAP_BUNDLE", ctx)
@@ -166,7 +195,8 @@ async def sms_inbound(
             """INSERT INTO household_declarations (token_hash, household_size)
                VALUES ($1, $2)
                ON CONFLICT (token_hash) DO UPDATE SET household_size = EXCLUDED.household_size""",
-            token, size,
+            token,
+            size,
         )
         try:
             res = await create_swap(
@@ -174,10 +204,15 @@ async def sms_inbound(
                 token_hash=token,
                 bundle_category=ctx["bundle"],
                 locker_location=ctx["location"],
-                 phone=from_,
+                phone=from_,
             )
             await clear_state()
-            return {"reply": "Success! Locker reserved at " + ctx["location"] + ".\nPIN: " + str(res["pin"])}
+            return {
+                "reply": "Success! Locker reserved at "
+                + ctx["location"]
+                + ".\nPIN: "
+                + str(res["pin"])
+            }
         except Exception as e:
             logger.error("SMS Swap failed: %s", e)
             await clear_state()
@@ -211,10 +246,12 @@ async def sms_inbound(
                 category=ctx["category"],
                 hashed_object_id=ctx["hashed_object_id"],
                 amount_pence=ctx["amount_pence"],
-                 phone=from_,
+                phone=from_,
             )
             await clear_state()
-            return {"reply": "Request submitted! We will notify you when it is fulfilled."}
+            return {
+                "reply": "Request submitted! We will notify you when it is fulfilled."
+            }
         except Exception as e:
             logger.error("SMS Pool failed: %s", e)
             await clear_state()
@@ -233,7 +270,8 @@ async def sms_inbound(
             """INSERT INTO household_declarations (token_hash, household_size)
                VALUES ($1, $2)
                ON CONFLICT (token_hash) DO UPDATE SET household_size = EXCLUDED.household_size""",
-            token, size,
+            token,
+            size,
         )
         await clear_state()
         return {"reply": "Household size updated to " + str(size) + "."}

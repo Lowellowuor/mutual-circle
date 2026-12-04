@@ -1,4 +1,5 @@
 """Locker Partner Webhook - Collection Callback (authenticated & locker-scoped)."""
+
 import logging
 
 import asyncpg
@@ -43,6 +44,8 @@ async def collection_callback(
 
     logger.info(
         "Locker collection success: locker=%s source=%s request=%s",
-        event.locker_id, result["source"], result["request_id"],
+        event.locker_id,
+        result["source"],
+        result["request_id"],
     )
     return {"status": "success", **result}

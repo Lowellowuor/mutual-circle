@@ -3,6 +3,7 @@
 Each role has its own ID and PIN hash. The IDs are also used as a guard:
 a correct PIN with the wrong staff ID (cross-role attempt) is rejected.
 """
+
 import logging
 from dataclasses import dataclass
 
@@ -21,11 +22,17 @@ class StaffCredential:
 
 def get_credential_for_role(role: str) -> StaffCredential | None:
     if role == "enrolment":
-        return StaffCredential(role, settings.staff_enrol_id, settings.staff_enrol_pin_hash)
+        return StaffCredential(
+            role, settings.staff_enrol_id, settings.staff_enrol_pin_hash
+        )
     if role == "fulfilment":
-        return StaffCredential(role, settings.staff_fulf_id, settings.staff_fulf_pin_hash)
+        return StaffCredential(
+            role, settings.staff_fulf_id, settings.staff_fulf_pin_hash
+        )
     if role == "audit":
-        return StaffCredential(role, settings.staff_audit_id, settings.staff_audit_pin_hash)
+        return StaffCredential(
+            role, settings.staff_audit_id, settings.staff_audit_pin_hash
+        )
     return None
 
 

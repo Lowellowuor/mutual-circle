@@ -8,13 +8,15 @@ Aligns the schema with R.U.T.H Phase 1:
 Revision ID: 015_partner_institutions
 Revises: 014_intake_surveys
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
 revision: str = "015_partner_institutions"
-down_revision: Union[str, None] = "014_intake_surveys"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "014_intake_surveys"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

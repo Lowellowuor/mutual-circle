@@ -1,4 +1,5 @@
 """Money conversion tests - regression for float-truncation bugs."""
+
 import pytest
 
 from mtc.money import kes_to_pence

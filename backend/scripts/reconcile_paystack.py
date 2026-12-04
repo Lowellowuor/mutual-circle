@@ -3,6 +3,7 @@
 Compares live Paystack GET /balance against PostgreSQL CASH ledger postings
 and raises a high-severity audit_flag if any drift is detected.
 """
+
 import asyncio
 import logging
 
@@ -22,8 +23,15 @@ async def run_reconciliation() -> dict:
             db_cash_pence = int(db_rec.get("cash_pence", 0))
 
             if not settings.paystack_secret_key:
-                logger.warning("PAYSTACK_SECRET_KEY not set; skipping remote Paystack /balance check")
-                return {"ok": True, "db_reconciled": db_rec["reconciled"], "db_cash_pence": db_cash_pence, "remote_checked": False}
+                logger.warning(
+                    "PAYSTACK_SECRET_KEY not set; skipping remote Paystack /balance check"
+                )
+                return {
+                    "ok": True,
+                    "db_reconciled": db_rec["reconciled"],
+                    "db_cash_pence": db_cash_pence,
+                    "remote_checked": False,
+                }
 
             balances = await get_balance()
             target_ccy = settings.paystack_currency.upper()

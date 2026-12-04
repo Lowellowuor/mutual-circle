@@ -7,6 +7,7 @@ the empty env vars, so the `missing` list was empty and no RuntimeError
 was raised. These tests bypass .env entirely by instantiating Settings
 with env_file=None, so the validation logic is exercised in isolation.
 """
+
 from unittest.mock import patch
 
 import pytest
@@ -30,9 +31,8 @@ def test_production_all_empty_raises():
         ledger_hmac_key="",
         token_hmac_key_current="",
     )
-    with patch("mtc.main.settings", s):
-        with pytest.raises(RuntimeError) as exc:
-            _validate_secrets()
+    with patch("mtc.main.settings", s), pytest.raises(RuntimeError) as exc:
+        _validate_secrets()
     assert "JWT_SECRET" in str(exc.value)
     assert "LEDGER_HMAC_KEY" in str(exc.value)
     assert "TOKEN_HMAC_KEY_CURRENT" in str(exc.value)
@@ -45,9 +45,8 @@ def test_production_partial_empty_raises_naming_only_missing():
         ledger_hmac_key="",
         token_hmac_key_current="c" * 64,
     )
-    with patch("mtc.main.settings", s):
-        with pytest.raises(RuntimeError) as exc:
-            _validate_secrets()
+    with patch("mtc.main.settings", s), pytest.raises(RuntimeError) as exc:
+        _validate_secrets()
     msg = str(exc.value)
     assert "LEDGER_HMAC_KEY" in msg
     assert "JWT_SECRET" not in msg
@@ -61,9 +60,8 @@ def test_production_short_secret_raises():
         ledger_hmac_key="b" * 64,
         token_hmac_key_current="c" * 64,
     )
-    with patch("mtc.main.settings", s):
-        with pytest.raises(RuntimeError) as exc:
-            _validate_secrets()
+    with patch("mtc.main.settings", s), pytest.raises(RuntimeError) as exc:
+        _validate_secrets()
     assert "JWT_SECRET" in str(exc.value)
 
 

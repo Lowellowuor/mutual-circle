@@ -9,6 +9,7 @@ to the browser simulator at:
 A sandbox "success" is HTTP 200 with statusCode 101 and a messageId.
 Real delivery requires a live account + registered Sender ID.
 """
+
 import logging
 from typing import Any
 
@@ -102,7 +103,8 @@ async def send_sms(*, phone: str, message: str) -> dict[str, Any]:
     if not ok:
         logger.warning(
             "AT SMS non-success: code=%r status=%r",
-            status_code, recipient.get("status"),
+            status_code,
+            recipient.get("status"),
         )
 
     return {

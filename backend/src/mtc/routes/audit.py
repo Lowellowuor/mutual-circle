@@ -1,4 +1,5 @@
 """Audit role endpoints — OCR, flags, log, CSV export."""
+
 from pathlib import Path
 
 import asyncpg
@@ -48,7 +49,9 @@ async def complete_ocr_route(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     try:
-        return await complete_ocr(conn, request_id=request_id, staff_id=session["staff_id"])
+        return await complete_ocr(
+            conn, request_id=request_id, staff_id=session["staff_id"]
+        )
     except LookupError:
         raise HTTPException(404, "Request not found")
     except OcrConflict as e:
@@ -91,7 +94,10 @@ async def clear_flag(
 ):
     try:
         return await clear_false_positive(
-            conn, flag_id=flag_id, staff_id=session["staff_id"], note=body.note,
+            conn,
+            flag_id=flag_id,
+            staff_id=session["staff_id"],
+            note=body.note,
         )
     except LookupError:
         raise HTTPException(404, "Flag not found")
@@ -117,12 +123,16 @@ async def export_csv(
     return Response(
         content=csv_text,
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="mutual-circle-audit-log.csv"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="mutual-circle-audit-log.csv"'
+        },
     )
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Tier 2 photo evidence review (R.U.T.H 4.3 fallback path)
 # ═══════════════════════════════════════════════════════════════════════════
+
 
 @router.get("/evidence-queue")
 async def evidence_queue_route(
@@ -161,7 +171,9 @@ async def evidence_approve_route(
 ):
     try:
         return await approve_evidence(
-            conn, request_id=request_id, staff_id=session["staff_id"],
+            conn,
+            request_id=request_id,
+            staff_id=session["staff_id"],
         )
     except LookupError:
         raise HTTPException(404, "Request not found")
@@ -182,7 +194,9 @@ async def evidence_reject_route(
 ):
     try:
         return await reject_evidence(
-            conn, request_id=request_id, staff_id=session["staff_id"],
+            conn,
+            request_id=request_id,
+            staff_id=session["staff_id"],
             reason=body.reason,
         )
     except LookupError:

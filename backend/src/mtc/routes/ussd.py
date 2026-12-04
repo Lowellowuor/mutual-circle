@@ -1,4 +1,5 @@
 """USSD Webhook - Complete Flow with Collection and Status."""
+
 import logging
 
 import asyncpg
@@ -15,7 +16,10 @@ from mtc.tokens.hmac import resolve_requester_token
 from mtc.vouchers.verify_pin import verify_and_redeem_pin
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/ussd", tags=["ussd"], dependencies=[Depends(verify_at_webhook)])
+router = APIRouter(
+    prefix="/ussd", tags=["ussd"], dependencies=[Depends(verify_at_webhook)]
+)
+
 
 @router.post("")
 async def ussd_inbound(
@@ -25,7 +29,12 @@ async def ussd_inbound(
     text: str = Form(""),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    logger.info("USSD session %s from %s (depth=%d)", sessionId, mask_phone(phoneNumber), len(text.split("*")) if text else 0)
+    logger.info(
+        "USSD session %s from %s (depth=%d)",
+        sessionId,
+        mask_phone(phoneNumber),
+        len(text.split("*")) if text else 0,
+    )
     parts = text.split("*") if text else []
     token = await resolve_requester_token(conn, phoneNumber)
     await conn.execute(
@@ -36,9 +45,10 @@ async def ussd_inbound(
             phone_encrypted = EXCLUDED.phone_encrypted,
             updated_at = now()
         """,
-        token, encrypt_phone(phoneNumber), hash_phone(phoneNumber)
+        token,
+        encrypt_phone(phoneNumber),
+        hash_phone(phoneNumber),
     )
-
 
     if len(parts) == 0 or parts == [""]:
         return (
@@ -60,19 +70,27 @@ async def ussd_inbound(
             async with requester_rls_scope(conn, token):
                 row = await conn.fetchrow(
                     "SELECT id, status, amount_pence FROM requests WHERE token_hash = $1 ORDER BY created_at DESC LIMIT 1",
-                    token
+                    token,
                 )
             if not row:
                 return "END You have no active requests."
-            
+
             status_map = {
-                "pending_check": "Under Review", "verified": "Verified",
-                "submitted_to_partner": "Sent to Partner", "voucher_issued": "Voucher Ready",
-                "fulfilled": "Fulfilled", "collected": "Collected", "withdrawn": "Withdrawn"
+                "pending_check": "Under Review",
+                "verified": "Verified",
+                "submitted_to_partner": "Sent to Partner",
+                "voucher_issued": "Voucher Ready",
+                "fulfilled": "Fulfilled",
+                "collected": "Collected",
+                "withdrawn": "Withdrawn",
             }
             readable_status = status_map.get(row["status"], row["status"])
             # Swaps have no amount.
-            amount = f"KES {row['amount_pence'] // 100}" if row["amount_pence"] else "N/A (Swap)"
+            amount = (
+                f"KES {row['amount_pence'] // 100}"
+                if row["amount_pence"]
+                else "N/A (Swap)"
+            )
             return f"END Ref: {str(row['id'])[:8]}\nStatus: {readable_status}\nAmount: {amount}"
         elif parts[0] == "4":
             return "CON Enter the PIN given to you:"
@@ -96,7 +114,11 @@ async def ussd_inbound(
         elif len(parts) == 3:
             return "CON How many people in your household? (1-15)"
         elif len(parts) == 4:
-            locations = {"1": "Kibera Hub", "2": "Mathare Central", "3": "Kawangware Station"}
+            locations = {
+                "1": "Kibera Hub",
+                "2": "Mathare Central",
+                "3": "Kawangware Station",
+            }
             bundles = {"1": "Standard Pantry", "2": "Hygiene Kit"}
             loc = locations.get(parts[1])
             bundle = bundles.get(parts[2])
@@ -106,9 +128,16 @@ async def ussd_inbound(
                 size = int(parts[3])
                 await conn.execute(
                     "INSERT INTO household_declarations (token_hash, household_size) VALUES ($1, $2) ON CONFLICT (token_hash) DO UPDATE SET household_size = EXCLUDED.household_size",
-                    token, size
+                    token,
+                    size,
                 )
-                res = await create_swap(conn, token_hash=token, bundle_category=bundle, locker_location=loc, household_size=size)
+                res = await create_swap(
+                    conn,
+                    token_hash=token,
+                    bundle_category=bundle,
+                    locker_location=loc,
+                    household_size=size,
+                )
                 return f"END Success! Locker reserved.\nPIN: {res['pin']}\nShow this at the locker."
             except ValueError:
                 return "END Invalid number."
@@ -130,7 +159,13 @@ async def ussd_inbound(
             try:
                 amount_pence = kes_to_pence(parts[2])
                 hashed_obj = parts[3]
-                await create_pool(conn, token_hash=token, category=cat, hashed_object_id=hashed_obj, amount_pence=amount_pence)
+                await create_pool(
+                    conn,
+                    token_hash=token,
+                    category=cat,
+                    hashed_object_id=hashed_obj,
+                    amount_pence=amount_pence,
+                )
                 return "END Request submitted! We will notify you via SMS."
             except ValueError:
                 return "END Invalid amount."
@@ -144,7 +179,8 @@ async def ussd_inbound(
             size = int(parts[1])
             await conn.execute(
                 "INSERT INTO household_declarations (token_hash, household_size) VALUES ($1, $2) ON CONFLICT (token_hash) DO UPDATE SET household_size = EXCLUDED.household_size",
-                token, size
+                token,
+                size,
             )
             return f"END Household size updated to {size}."
         except Exception:

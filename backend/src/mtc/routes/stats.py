@@ -3,6 +3,7 @@
 Every number here is computed from real tables. If the ledger is empty,
 returns zeros. If donations exist, sums reflect them. No mocks.
 """
+
 import asyncpg
 from fastapi import APIRouter, Depends
 
@@ -13,16 +14,30 @@ router = APIRouter(prefix="/stats", tags=["stats"])
 
 @router.get("/impact")
 async def impact_stats(conn: asyncpg.Connection = Depends(get_conn)):
-    total_pooled = await conn.fetchval("SELECT COALESCE(SUM(amount_pence), 0) FROM donor_contributions") or 0
-    bundles = await conn.fetchval(
-        "SELECT COUNT(*) FROM requests WHERE type = 'swap' AND status IN ('collected', 'verified')"
-    ) or 0
-    utility_meters = await conn.fetchval(
-        "SELECT COUNT(*) FROM requests WHERE category = 'utility' AND status IN ('submitted_to_partner', 'voucher_issued', 'fulfilled')"
-    ) or 0
-    students = await conn.fetchval(
-        "SELECT COUNT(*) FROM requests WHERE category = 'school_fee' AND status IN ('submitted_to_partner', 'voucher_issued', 'fulfilled')"
-    ) or 0
+    total_pooled = (
+        await conn.fetchval(
+            "SELECT COALESCE(SUM(amount_pence), 0) FROM donor_contributions"
+        )
+        or 0
+    )
+    bundles = (
+        await conn.fetchval(
+            "SELECT COUNT(*) FROM requests WHERE type = 'swap' AND status IN ('collected', 'verified')"
+        )
+        or 0
+    )
+    utility_meters = (
+        await conn.fetchval(
+            "SELECT COUNT(*) FROM requests WHERE category = 'utility' AND status IN ('submitted_to_partner', 'voucher_issued', 'fulfilled')"
+        )
+        or 0
+    )
+    students = (
+        await conn.fetchval(
+            "SELECT COUNT(*) FROM requests WHERE category = 'school_fee' AND status IN ('submitted_to_partner', 'voucher_issued', 'fulfilled')"
+        )
+        or 0
+    )
     return {
         "total_pooled_pence": int(total_pooled),
         "bundles_delivered": int(bundles),

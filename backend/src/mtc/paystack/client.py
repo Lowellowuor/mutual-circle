@@ -1,4 +1,5 @@
 """Paystack REST client: collections (STK Push, Offline Paybill, PesaLink) & B2B Transfers."""
+
 import logging
 import re
 from typing import Any
@@ -50,7 +51,9 @@ def _headers() -> dict[str, str]:
 
 
 def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(base_url=PAYSTACK_BASE_URL, timeout=_TIMEOUT, transport=_transport)
+    return httpx.AsyncClient(
+        base_url=PAYSTACK_BASE_URL, timeout=_TIMEOUT, transport=_transport
+    )
 
 
 def _unwrap(resp: httpx.Response, action: str) -> Any:
@@ -58,18 +61,28 @@ def _unwrap(resp: httpx.Response, action: str) -> Any:
     try:
         body = resp.json()
     except ValueError:
-        raise PaystackError(f"Paystack {action}: non-JSON reply (HTTP {resp.status_code})", resp.status_code)
+        raise PaystackError(
+            f"Paystack {action}: non-JSON reply (HTTP {resp.status_code})",
+            resp.status_code,
+        )
 
     if not isinstance(body, dict):
-        raise PaystackError(f"Paystack {action}: unexpected reply shape", resp.status_code)
+        raise PaystackError(
+            f"Paystack {action}: unexpected reply shape", resp.status_code
+        )
 
     message = str(body.get("message") or "")[:200]
     if resp.status_code not in (200, 201) or body.get("status") is not True:
-        raise PaystackError(f"Paystack {action} failed (HTTP {resp.status_code}): {message}", resp.status_code)
+        raise PaystackError(
+            f"Paystack {action} failed (HTTP {resp.status_code}): {message}",
+            resp.status_code,
+        )
 
     data = body.get("data")
     if not isinstance(data, (dict, list)):
-        raise PaystackError(f"Paystack {action}: reply has no data payload", resp.status_code)
+        raise PaystackError(
+            f"Paystack {action}: reply has no data payload", resp.status_code
+        )
     return data
 
 
@@ -99,16 +112,26 @@ async def initialize_transaction(
         payload["metadata"] = metadata
     try:
         async with _client() as client:
-            resp = await client.post("/transaction/initialize", json=payload, headers=_headers())
+            resp = await client.post(
+                "/transaction/initialize", json=payload, headers=_headers()
+            )
     except httpx.HTTPError as exc:
-        raise PaystackError(f"Paystack initialize: network error ({type(exc).__name__})") from exc
+        raise PaystackError(
+            f"Paystack initialize: network error ({type(exc).__name__})"
+        ) from exc
 
     data = _unwrap(resp, "initialize")
     url = data.get("authorization_url")
     if not isinstance(url, str) or not url.startswith("https://"):
-        raise PaystackError("Paystack initialize: reply has no https authorization_url", resp.status_code)
+        raise PaystackError(
+            "Paystack initialize: reply has no https authorization_url",
+            resp.status_code,
+        )
     if data.get("reference") not in (None, reference):
-        raise PaystackError("Paystack initialize: reply reference does not match request", resp.status_code)
+        raise PaystackError(
+            "Paystack initialize: reply reference does not match request",
+            resp.status_code,
+        )
 
     return {
         "authorization_url": url,
@@ -123,9 +146,13 @@ async def verify_transaction(reference: str) -> dict[str, Any]:
         raise ValueError("reference is empty")
     try:
         async with _client() as client:
-            resp = await client.get(f"/transaction/verify/{quote(reference, safe='')}", headers=_headers())
+            resp = await client.get(
+                f"/transaction/verify/{quote(reference, safe='')}", headers=_headers()
+            )
     except httpx.HTTPError as exc:
-        raise PaystackError(f"Paystack verify: network error ({type(exc).__name__})") from exc
+        raise PaystackError(
+            f"Paystack verify: network error ({type(exc).__name__})"
+        ) from exc
     return _unwrap(resp, "verify")
 
 
@@ -150,13 +177,19 @@ async def create_transfer_recipient(
         payload["metadata"] = metadata
     try:
         async with _client() as client:
-            resp = await client.post("/transferrecipient", json=payload, headers=_headers())
+            resp = await client.post(
+                "/transferrecipient", json=payload, headers=_headers()
+            )
     except httpx.HTTPError as exc:
-        raise PaystackError(f"Paystack transferrecipient: network error ({type(exc).__name__})") from exc
+        raise PaystackError(
+            f"Paystack transferrecipient: network error ({type(exc).__name__})"
+        ) from exc
     data = _unwrap(resp, "transferrecipient")
     code = data.get("recipient_code")
     if not isinstance(code, str) or not code:
-        raise PaystackError("Paystack transferrecipient: missing recipient_code", resp.status_code)
+        raise PaystackError(
+            "Paystack transferrecipient: missing recipient_code", resp.status_code
+        )
     return {"recipient_code": code}
 
 
@@ -183,7 +216,9 @@ async def initiate_transfer(
         async with _client() as client:
             resp = await client.post("/transfer", json=payload, headers=_headers())
     except httpx.HTTPError as exc:
-        raise PaystackError(f"Paystack transfer: network error ({type(exc).__name__})") from exc
+        raise PaystackError(
+            f"Paystack transfer: network error ({type(exc).__name__})"
+        ) from exc
     data = _unwrap(resp, "transfer")
     return {
         "transfer_code": data.get("transfer_code"),
@@ -198,6 +233,8 @@ async def get_balance() -> list[dict[str, Any]]:
         async with _client() as client:
             resp = await client.get("/balance", headers=_headers())
     except httpx.HTTPError as exc:
-        raise PaystackError(f"Paystack balance: network error ({type(exc).__name__})") from exc
+        raise PaystackError(
+            f"Paystack balance: network error ({type(exc).__name__})"
+        ) from exc
     data = _unwrap(resp, "balance")
     return data if isinstance(data, list) else [data]

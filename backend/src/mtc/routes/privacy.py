@@ -1,4 +1,5 @@
 """Kenya Data Protection Act (ODPC) subject-rights endpoints."""
+
 import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException
 
@@ -120,9 +121,15 @@ async def erase_subject_data(
 
     async with conn.transaction():
         async with requester_rls_scope(conn, token):
-            del_notifs = await conn.execute("DELETE FROM notifications WHERE token_hash = $1", token)
-        del_hh = await conn.execute("DELETE FROM household_declarations WHERE token_hash = $1", token)
-        del_mi = await conn.execute("DELETE FROM match_interests WHERE token_hash = $1", token)
+            del_notifs = await conn.execute(
+                "DELETE FROM notifications WHERE token_hash = $1", token
+            )
+        del_hh = await conn.execute(
+            "DELETE FROM household_declarations WHERE token_hash = $1", token
+        )
+        del_mi = await conn.execute(
+            "DELETE FROM match_interests WHERE token_hash = $1", token
+        )
 
         # Anonymising moves the rows out of the requester's ownership, which the
         # requester policy forbids by design, so this one step is system work.

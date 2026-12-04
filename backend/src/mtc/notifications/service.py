@@ -11,6 +11,7 @@ best-effort, never breaks the caller.
 
 R.U.T.H Gap 1 fix: the requester always knows what happened to their request.
 """
+
 import logging
 from contextlib import nullcontext
 
@@ -23,15 +24,15 @@ from mtc.sms.service import send_sms
 logger = logging.getLogger(__name__)
 
 TEMPLATES = {
-    "swap_submitted":  "Mutual Circle: Bundle reserved at {location}. PIN: {pin}. Collect anytime.",
-    "pool_submitted":  "Mutual Circle: Request received. Ref: {ref}. We will notify you when verified.",
-    "pool_pending":    "Mutual Circle: Your bill requires extra verification. We will update you within 24 hours. Ref: {ref}.",
-    "verified":        "Mutual Circle: Verified. Ref: {ref}. Payment queued.",
-    "dispatched":      "Mutual Circle: Payment sent to the institution. Ref: {ref}. Confirmation within 2 hours.",
-    "withdrawn":       "Mutual Circle: Request withdrawn. Ref: {ref}.",
-    "collected":       "Mutual Circle: Bundle collected. Thank you.",
-    "pool_collected":  "Mutual Circle: Your bill was paid at {partner}. Ref: {ref}. Thank you.",
-    "pool_fulfilled":  "Mutual Circle: Payment confirmed by {partner}. Ref: {ref}. Thank you.",
+    "swap_submitted": "Mutual Circle: Bundle reserved at {location}. PIN: {pin}. Collect anytime.",
+    "pool_submitted": "Mutual Circle: Request received. Ref: {ref}. We will notify you when verified.",
+    "pool_pending": "Mutual Circle: Your bill requires extra verification. We will update you within 24 hours. Ref: {ref}.",
+    "verified": "Mutual Circle: Verified. Ref: {ref}. Payment queued.",
+    "dispatched": "Mutual Circle: Payment sent to the institution. Ref: {ref}. Confirmation within 2 hours.",
+    "withdrawn": "Mutual Circle: Request withdrawn. Ref: {ref}.",
+    "collected": "Mutual Circle: Bundle collected. Thank you.",
+    "pool_collected": "Mutual Circle: Your bill was paid at {partner}. Ref: {ref}. Thank you.",
+    "pool_fulfilled": "Mutual Circle: Payment confirmed by {partner}. Ref: {ref}. Thank you.",
     "evidence_rejected": "Mutual Circle: Your request {ref} could not be verified. Reason: {reason}. Please try again with a clearer photo.",
 }
 
@@ -55,6 +56,7 @@ async def notify(
     under that requester's RLS scope. Staff and system flows stay in system
     mode. The scope is never held open across the SMS call.
     """
+
     def _scope():
         return requester_rls_scope(conn, token_hash) if as_requester else nullcontext()
 
@@ -82,13 +84,16 @@ async def notify(
                     meta = row["metadata"]
                     if isinstance(meta, str):
                         import json as _j
+
                         meta = _j.loads(meta)
                     if isinstance(meta, dict):
                         raw = meta.get("raw_object_id")
                         if raw:
                             context = {**context, "ref": raw}
             except Exception as exc:
-                logger.warning("raw_object_id lookup failed for %s: %s", request_id, exc)
+                logger.warning(
+                    "raw_object_id lookup failed for %s: %s", request_id, exc
+                )
     try:
         content = template.format(**(context or {}))
     except (KeyError, IndexError) as exc:
@@ -103,7 +108,10 @@ async def notify(
                 """INSERT INTO notifications (token_hash, request_id, template, content)
                    VALUES ($1, $2, $3, $4)
                    RETURNING id""",
-                token_hash, request_id, template_key, content,
+                token_hash,
+                request_id,
+                template_key,
+                content,
             )
     except Exception as exc:
         logger.error("Notification insert failed (%s): %s", template_key, exc)
@@ -123,15 +131,21 @@ async def notify(
                 )
             logger.info(
                 "Notification %s sent via SMS (msg_id=%s)",
-                notification_id, result.get("message_id"),
+                notification_id,
+                result.get("message_id"),
             )
             return
         logger.warning(
             "SMS failed for notification %s: %s -- queueing outbox retry",
-            notification_id, result.get("error") or result.get("status"),
+            notification_id,
+            result.get("error") or result.get("status"),
         )
     except Exception as exc:
-        logger.warning("SMS send raised for notification %s: %s -- queueing outbox retry", notification_id, exc)
+        logger.warning(
+            "SMS send raised for notification %s: %s -- queueing outbox retry",
+            notification_id,
+            exc,
+        )
 
     if notification_id is not None:
         try:
@@ -146,4 +160,8 @@ async def notify(
                 },
             )
         except Exception as outbox_exc:
-            logger.error("Failed to enqueue SMS outbox retry for %s: %s", notification_id, outbox_exc)
+            logger.error(
+                "Failed to enqueue SMS outbox retry for %s: %s",
+                notification_id,
+                outbox_exc,
+            )

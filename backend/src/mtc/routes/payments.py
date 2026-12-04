@@ -1,4 +1,5 @@
 """Paystack webhooks (collections + B2B transfers) and payment verification."""
+
 import hashlib
 import hmac
 import json
@@ -64,15 +65,21 @@ def _valid_signature(
         v1 = parts.get("v1", "").strip().lower()
         if ts_raw.isdigit() and v1:
             if abs(time.time() - int(ts_raw)) > _WEBHOOK_MAX_AGE_SECONDS:
-                logger.warning("Paystack webhook rejected: timestamp outside 300s replay window")
+                logger.warning(
+                    "Paystack webhook rejected: timestamp outside 300s replay window"
+                )
                 return False
             signed_payload = f"{ts_raw}.".encode() + raw_body
-            expected = hmac.new(secret.encode("utf-8"), signed_payload, hashlib.sha512).hexdigest()
+            expected = hmac.new(
+                secret.encode("utf-8"), signed_payload, hashlib.sha512
+            ).hexdigest()
             return hmac.compare_digest(expected, v1)
         return False
 
     if x_paystack_signature:
-        expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha512).hexdigest()
+        expected = hmac.new(
+            secret.encode("utf-8"), raw_body, hashlib.sha512
+        ).hexdigest()
         return hmac.compare_digest(expected, x_paystack_signature.strip().lower())
 
     return False
@@ -84,7 +91,9 @@ async def _signed_event(
     x_paystack_signature: str | None = Header(None, alias="x-paystack-signature"),
 ) -> dict[str, Any]:
     if not _webhook_secret():
-        logger.error("Paystack webhook received but PAYSTACK_SECRET_KEY / PAYSTACK_WEBHOOK_SECRET is not configured")
+        logger.error(
+            "Paystack webhook received but PAYSTACK_SECRET_KEY / PAYSTACK_WEBHOOK_SECRET is not configured"
+        )
         raise HTTPException(500, "Payment provider not configured")
 
     raw = await request.body()
@@ -102,18 +111,25 @@ async def _signed_event(
 
 
 async def _record_webhook_event(
-    conn: asyncpg.Connection, event_key: str, event_type: str, reference: str | None, outcome: str
+    conn: asyncpg.Connection,
+    event_key: str,
+    event_type: str,
+    reference: str | None,
+    outcome: str,
 ) -> bool:
     if not hasattr(conn, "fetchrow"):
         return True
     try:
         row = await conn.fetchrow(
-        """INSERT INTO paystack_webhook_events (event_key, event_type, reference, outcome)
+            """INSERT INTO paystack_webhook_events (event_key, event_type, reference, outcome)
            VALUES ($1, $2, $3, $4)
            ON CONFLICT (event_key) DO NOTHING
            RETURNING event_key""",
-        event_key, event_type, reference, outcome,
-    )
+            event_key,
+            event_type,
+            reference,
+            outcome,
+        )
     except Exception:
         return True
     return row is not None
@@ -162,12 +178,16 @@ async def _settle_transfer_webhook(
                 "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
                 ip_row["request_id"],
             )
-            obj_hash = hashlib.sha256(f"institutional:{ip_row['request_id']}".encode()).hexdigest()[:16]
+            obj_hash = hashlib.sha256(
+                f"institutional:{ip_row['request_id']}".encode()
+            ).hexdigest()[:16]
             settled_hash = hashlib.sha256(transfer_ref.encode("utf-8")).hexdigest()[:16]
             await post_transaction(
                 conn,
                 object_hash=obj_hash,
-                category=ip_row["category"] if ip_row["category"] in ("utility", "school_fee", "hospital_invoice") else "utility",
+                category=ip_row["category"]
+                if ip_row["category"] in ("utility", "school_fee", "hospital_invoice")
+                else "utility",
                 amount_pence=ip_row["amount_pence"],
                 settled_by_hash=settled_hash,
                 postings=postings,
@@ -188,7 +208,11 @@ async def _settle_transfer_webhook(
                 )
                 await send_sms(phone=phone, message=msg)
             except Exception as exc:
-                logger.warning("Transfer SMS failed for request %s: %s", ip_row["request_id"], type(exc).__name__)
+                logger.warning(
+                    "Transfer SMS failed for request %s: %s",
+                    ip_row["request_id"],
+                    type(exc).__name__,
+                )
         return "transfer_paid"
 
     if event_name == "transfer.reversed":
@@ -213,12 +237,19 @@ async def _settle_transfer_webhook(
                 ]
                 if fee_pence > 0:
                     rev_postings.append(("PAYMENT_FEES_OUT", -fee_pence))
-                rev_obj_hash = hashlib.sha256(f"institutional-rev:{ip_row['request_id']}:{transfer_ref}".encode()).hexdigest()[:16]
-                rev_settled_hash = hashlib.sha256(f"rev:{transfer_ref}".encode()).hexdigest()[:16]
+                rev_obj_hash = hashlib.sha256(
+                    f"institutional-rev:{ip_row['request_id']}:{transfer_ref}".encode()
+                ).hexdigest()[:16]
+                rev_settled_hash = hashlib.sha256(
+                    f"rev:{transfer_ref}".encode()
+                ).hexdigest()[:16]
                 await post_transaction(
                     conn,
                     object_hash=rev_obj_hash,
-                    category=ip_row["category"] if ip_row["category"] in ("utility", "school_fee", "hospital_invoice") else "utility",
+                    category=ip_row["category"]
+                    if ip_row["category"]
+                    in ("utility", "school_fee", "hospital_invoice")
+                    else "utility",
                     amount_pence=amount_pence,
                     settled_by_hash=rev_settled_hash,
                     postings=rev_postings,
@@ -258,12 +289,16 @@ async def paystack_webhook(
     if name in ("transfer.success", "transfer.failed", "transfer.reversed"):
         outcome = await _settle_transfer_webhook(conn, name, data)
         if event_key:
-            await _record_webhook_event(conn, event_key, name, str(reference or ""), outcome)
+            await _record_webhook_event(
+                conn, event_key, name, str(reference or ""), outcome
+            )
         return {"status": outcome}
 
     if name.startswith("charge.dispute."):
         if event_key:
-            inserted = await _record_webhook_event(conn, event_key, name, str(reference or ""), "dispute_logged")
+            inserted = await _record_webhook_event(
+                conn, event_key, name, str(reference or ""), "dispute_logged"
+            )
             if not inserted:
                 return {"status": "duplicate"}
         ref_str = str(reference or "unknown")
@@ -303,7 +338,8 @@ async def paystack_webhook(
     except Exception as exc:
         logger.error(
             "Paystack webhook: processing failed for reference=%s (%s); returning 500 so Paystack retries",
-            reference, type(exc).__name__,
+            reference,
+            type(exc).__name__,
         )
         raise HTTPException(500, "Webhook processing failed") from exc
 
@@ -327,8 +363,13 @@ async def verify_payment(
         try:
             tx = await verify_transaction(reference)
         except PaystackError as exc:
-            logger.warning("Paystack verify failed for reference=%s: %s", reference, exc)
-            raise HTTPException(503, "Could not reach Paystack to confirm this payment. Try again shortly.")
+            logger.warning(
+                "Paystack verify failed for reference=%s: %s", reference, exc
+            )
+            raise HTTPException(
+                503,
+                "Could not reach Paystack to confirm this payment. Try again shortly.",
+            )
         outcome = await apply_transaction(conn, payment, tx, record_failure=True)
         if outcome == "paid":
             invalidate_public_ledger_cache()

@@ -1,4 +1,5 @@
 """Tests for the Chui locker webhook."""
+
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -21,9 +22,7 @@ async def client():
 async def clean_db():
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute(
-            "TRUNCATE requests RESTART IDENTITY CASCADE"
-        )
+        await conn.execute("TRUNCATE requests RESTART IDENTITY CASCADE")
     yield
 
 
@@ -41,16 +40,23 @@ async def test_chui_webhook_happy_path(client, clean_db):
         token = issue_token("+254799111222")
         # Create a swap request (it generates a PIN automatically)
         created = await create_swap(
-            conn, token_hash=token, bundle_category="Standard Pantry", locker_location="Kibera Hub"
+            conn,
+            token_hash=token,
+            bundle_category="Standard Pantry",
+            locker_location="Kibera Hub",
         )
         # Force it to verified so it's ready for pickup
-        await conn.execute("UPDATE requests SET status = 'verified' WHERE id = $1", created["id"])
-        
+        await conn.execute(
+            "UPDATE requests SET status = 'verified' WHERE id = $1", created["id"]
+        )
+
         # Get the PIN we just generated
-        pin_last4 = await conn.fetchval("SELECT pin_last4 FROM requests WHERE id = $1", created["id"])
+        pin_last4 = await conn.fetchval(
+            "SELECT pin_last4 FROM requests WHERE id = $1", created["id"]
+        )
 
     payload = {"pin_last4": pin_last4, "location": "Kibera Hub", "locker_id": "CHUI-04"}
-    
+
     r = await client.post("/webhooks/chui", headers=_headers(), json=payload)
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "collected"
@@ -58,7 +64,9 @@ async def test_chui_webhook_happy_path(client, clean_db):
 
     # Verify DB was updated
     async with pool.acquire() as conn:
-        status = await conn.fetchval("SELECT status FROM requests WHERE id = $1", created["id"])
+        status = await conn.fetchval(
+            "SELECT status FROM requests WHERE id = $1", created["id"]
+        )
         assert status == "collected"
 
 
@@ -66,7 +74,9 @@ async def test_chui_webhook_happy_path(client, clean_db):
 async def test_chui_webhook_invalid_secret(client, clean_db):
     """Rejects if the secret is wrong."""
     payload = {"pin_last4": "1234", "location": "Kibera Hub"}
-    r = await client.post("/webhooks/chui", headers=_headers(secret="wrong-secret"), json=payload)
+    r = await client.post(
+        "/webhooks/chui", headers=_headers(secret="wrong-secret"), json=payload
+    )
     assert r.status_code == 401
 
 

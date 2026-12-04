@@ -6,6 +6,7 @@ The audit_log table is append-only by convention. The application never
 issues UPDATE or DELETE against it. In production this would be enforced
 by a separate role that has INSERT-only on this table.
 """
+
 import json
 import logging
 
@@ -35,7 +36,11 @@ async def append_audit(
     # metadata.raw_object_id from the linked request and stash it
     # in the audit row's metadata JSONB under _target_display.
     meta = dict(metadata) if metadata else {}
-    if target_hash and len(target_hash) == 64 and all(c in "0123456789abcdef" for c in target_hash):
+    if (
+        target_hash
+        and len(target_hash) == 64
+        and all(c in "0123456789abcdef" for c in target_hash)
+    ):
         try:
             req_row = await conn.fetchrow(
                 "SELECT metadata FROM requests WHERE hashed_object_id = $1 LIMIT 1",
@@ -57,7 +62,11 @@ async def append_audit(
         """INSERT INTO audit_log (actor_role, actor_id, action, target_hash, metadata)
            VALUES ($1, $2, $3, $4, $5::jsonb)
            RETURNING id""",
-        actor_role, actor_id, action, target_hash, meta_json,
+        actor_role,
+        actor_id,
+        action,
+        target_hash,
+        meta_json,
     )
     logger.info("audit: %s %s — %s", actor_role, actor_id, action)
     return str(row["id"])
@@ -71,6 +80,7 @@ async def list_audit(conn: asyncpg.Connection, *, limit: int = 100) -> list[dict
            LIMIT $1""",
         limit,
     )
+
     def _display(r) -> str | None:
         meta = r["metadata"]
         if isinstance(meta, str):

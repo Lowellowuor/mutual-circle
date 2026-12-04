@@ -16,6 +16,7 @@ Keep scopes short. Do not make HTTP calls inside one, and touch only the
 RLS-protected tables in a requester scope: `mtc_rls_scoped` has no privileges
 on any other table.
 """
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -91,7 +92,9 @@ async def requester_rls_scope(
 
 
 @asynccontextmanager
-async def system_rls_scope(conn: asyncpg.Connection) -> AsyncIterator[asyncpg.Connection]:
+async def system_rls_scope(
+    conn: asyncpg.Connection,
+) -> AsyncIterator[asyncpg.Connection]:
     """Run queries in explicit system mode.
 
     For the few steps of a requester flow that must cross requesters, such as

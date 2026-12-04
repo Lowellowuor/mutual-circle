@@ -3,13 +3,15 @@
 Revision ID: 037_block_audit_log_truncate
 Revises: 036_rls_empty_mode_is_system
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
 revision: str = "037_block_audit_log_truncate"
-down_revision: Union[str, None] = "036_rls_empty_mode_is_system"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "036_rls_empty_mode_is_system"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

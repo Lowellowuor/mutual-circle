@@ -1,5 +1,7 @@
 """Phase P5 Transactional Outbox & Worker tests."""
-from datetime import datetime, timedelta, timezone
+
+import hashlib
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -9,7 +11,6 @@ from mtc.admin.dispatch import dispatch_pool_request
 from mtc.db.main import get_pool
 from mtc.notifications.service import notify
 from mtc.outbox.store import enqueue_outbox
-import hashlib
 from mtc.tokens.hmac import issue_token
 from mtc.workers.outbox_worker import process_outbox_batch, run_maintenance_jobs
 
@@ -35,10 +36,13 @@ async def test_dispatch_enqueues_outbox_atomically_and_idempotently(clean_p5):
             """INSERT INTO requests (token_hash, type, category, hashed_object_id, amount_pence, tier, status)
                VALUES ($1, 'pool', 'utility', $2, 150000, 2, 'verified')
                RETURNING id""",
-            tok, obj_hash,
+            tok,
+            obj_hash,
         )
 
-        res = await dispatch_pool_request(conn, request_id=str(req_id), staff_id="FULF-08")
+        res = await dispatch_pool_request(
+            conn, request_id=str(req_id), staff_id="FULF-08"
+        )
         assert res["status"] == "submitted_to_partner"
 
         # Duplicate enqueue with same idempotency_key is ignored
@@ -68,18 +72,28 @@ async def test_sms_failure_queues_outbox_and_worker_recovers(clean_p5):
         tok = issue_token("+254700555222")
 
         # 1. Simulate transient AT outage during inline notify()
-        with patch("mtc.notifications.service.send_sms", new=AsyncMock(side_effect=RuntimeError("AT timeout"))):
+        with patch(
+            "mtc.notifications.service.send_sms",
+            new=AsyncMock(side_effect=RuntimeError("AT timeout")),
+        ):
             await notify(
-                conn, tok, None, "swap_submitted",
+                conn,
+                tok,
+                None,
+                "swap_submitted",
                 {"location": "Kibera Hub", "pin": "4321"},
                 phone="+254700555222",
             )
 
-        notif = await conn.fetchrow("SELECT id, status FROM notifications WHERE token_hash = $1", tok)
+        notif = await conn.fetchrow(
+            "SELECT id, status FROM notifications WHERE token_hash = $1", tok
+        )
         assert notif is not None
         assert notif["status"] != "sent"
 
-        pending = await conn.fetchval("SELECT count(*) FROM outbox WHERE status = 'pending'")
+        pending = await conn.fetchval(
+            "SELECT count(*) FROM outbox WHERE status = 'pending'"
+        )
         assert pending == 1
 
         # 2. Worker runs when AT recovers -> delivers once & marks notification sent
@@ -94,7 +108,9 @@ async def test_sms_failure_queues_outbox_and_worker_recovers(clean_p5):
             assert summary_repeat["claimed"] == 0
             assert mock_send.await_count == 1
 
-        updated_status = await conn.fetchval("SELECT status FROM notifications WHERE id = $1", notif["id"])
+        updated_status = await conn.fetchval(
+            "SELECT status FROM notifications WHERE id = $1", notif["id"]
+        )
         assert updated_status == "sent"
 
 
@@ -119,16 +135,24 @@ async def test_outbox_exponential_backoff_and_dead_letter(clean_p5):
         # Attempt 1 -> retried with future next_attempt_at
         s1 = await process_outbox_batch(conn, handlers=handlers)
         assert s1 == {"claimed": 1, "delivered": 0, "retried": 1, "dead_letter": 0}
-        row1 = await conn.fetchrow("SELECT status, attempts, next_attempt_at > now() AS in_future FROM outbox WHERE id = $1", oid)
+        row1 = await conn.fetchrow(
+            "SELECT status, attempts, next_attempt_at > now() AS in_future FROM outbox WHERE id = $1",
+            oid,
+        )
         assert row1["status"] == "pending"
         assert row1["attempts"] == 1
         assert row1["in_future"] is True
 
         # Make due immediately for attempt 2 -> reaches max_attempts=2 -> dead_letter
-        await conn.execute("UPDATE outbox SET next_attempt_at = now() - interval '1 second' WHERE id = $1", oid)
+        await conn.execute(
+            "UPDATE outbox SET next_attempt_at = now() - interval '1 second' WHERE id = $1",
+            oid,
+        )
         s2 = await process_outbox_batch(conn, handlers=handlers)
         assert s2 == {"claimed": 1, "delivered": 0, "retried": 0, "dead_letter": 1}
-        row2 = await conn.fetchrow("SELECT status, attempts, last_error FROM outbox WHERE id = $1", oid)
+        row2 = await conn.fetchrow(
+            "SELECT status, attempts, last_error FROM outbox WHERE id = $1", oid
+        )
         assert row2["status"] == "dead_letter"
         assert row2["attempts"] == 2
         assert "downstream 503" in row2["last_error"]
@@ -137,17 +161,20 @@ async def test_outbox_exponential_backoff_and_dead_letter(clean_p5):
 @pytest.mark.asyncio
 async def test_maintenance_jobs_purge_expired_and_record_job_run(clean_p5):
     pool = await get_pool()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     async with pool.acquire() as conn:
         await conn.execute(
             """INSERT INTO partner_nonces (partner_id, nonce, seen_at, expires_at)
                VALUES ('P1', 'expired-nonce', $1, $2), ('P1', 'active-nonce', $1, $3)""",
-            now, now - timedelta(minutes=1), now + timedelta(minutes=5),
+            now,
+            now - timedelta(minutes=1),
+            now + timedelta(minutes=5),
         )
         await conn.execute(
             """INSERT INTO pin_lockouts (scope_key, failed_attempts, locked_until)
                VALUES ('expired-lock', 3, $1), ('active-lock', 3, $2)""",
-            now - timedelta(minutes=1), now + timedelta(minutes=10),
+            now - timedelta(minutes=1),
+            now + timedelta(minutes=10),
         )
 
         res = await run_maintenance_jobs(conn)
@@ -160,7 +187,10 @@ async def test_maintenance_jobs_purge_expired_and_record_job_run(clean_p5):
         assert remaining_nonces == 1
         assert remaining_locks == 1
 
-        job_row = await conn.fetchrow("SELECT job_name, status, processed_count FROM job_runs WHERE id = $1", res["job_run_id"])
+        job_row = await conn.fetchrow(
+            "SELECT job_name, status, processed_count FROM job_runs WHERE id = $1",
+            res["job_run_id"],
+        )
         assert job_row["job_name"] == "security_housekeeping"
         assert job_row["status"] == "success"
         assert job_row["processed_count"] == 2

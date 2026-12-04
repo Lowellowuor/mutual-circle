@@ -1,5 +1,7 @@
 """Phase 16 verification: 7-day swap cooldown & 30-day bill/object cooldown."""
+
 from uuid import uuid4
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -43,7 +45,11 @@ async def test_pool_thirty_day_object_cooldown():
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         r1 = await client.post(
             "/requests/pool",
-            json={"category": "utility", "hashed_object_id": meter, "amount_pence": 150000},
+            json={
+                "category": "utility",
+                "hashed_object_id": meter,
+                "amount_pence": 150000,
+            },
             headers={"X-Token": tok1},
         )
         assert r1.status_code == 200
@@ -51,7 +57,11 @@ async def test_pool_thirty_day_object_cooldown():
         # Even a different token cannot submit the same meter within 30 days
         r2 = await client.post(
             "/requests/pool",
-            json={"category": "utility", "hashed_object_id": meter, "amount_pence": 150000},
+            json={
+                "category": "utility",
+                "hashed_object_id": meter,
+                "amount_pence": 150000,
+            },
             headers={"X-Token": tok2},
         )
         assert r2.status_code == 429
@@ -59,7 +69,9 @@ async def test_pool_thirty_day_object_cooldown():
 
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute("DELETE FROM requests WHERE token_hash IN ($1, $2)", tok1, tok2)
+        await conn.execute(
+            "DELETE FROM requests WHERE token_hash IN ($1, $2)", tok1, tok2
+        )
 
 
 @pytest.mark.asyncio
@@ -69,17 +81,24 @@ async def test_fourth_distinct_bill_is_accepted_and_flagged_once():
     base = uuid4().int % 90000000 + 10000000
     pool = await get_pool()
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
             for i in range(5):
                 r = await client.post(
                     "/requests/pool",
-                    json={"category": "utility", "hashed_object_id": f"{base + i}", "amount_pence": 150000},
+                    json={
+                        "category": "utility",
+                        "hashed_object_id": f"{base + i}",
+                        "amount_pence": 150000,
+                    },
                     headers={"X-Token": tok},
                 )
                 assert r.status_code == 200, f"bill {i + 1}: {r.text}"
                 async with pool.acquire() as conn:
                     flags = await conn.fetch(
-                        "SELECT severity, status, description FROM risk_flags WHERE target_hash = $1", tok
+                        "SELECT severity, status, description FROM risk_flags WHERE target_hash = $1",
+                        tok,
                     )
                 assert len(flags) == (0 if i < 3 else 1), f"bill {i + 1}"
         assert (flags[0]["severity"], flags[0]["status"]) == ("elevated", "pending")
@@ -92,10 +111,13 @@ async def test_fourth_distinct_bill_is_accepted_and_flagged_once():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind, amount, expected", [
-    ("swap", None, "Amount: N/A (Swap)"),
-    ("pool", 150000, "Amount: KES 1500"),
-])
+@pytest.mark.parametrize(
+    "kind, amount, expected",
+    [
+        ("swap", None, "Amount: N/A (Swap)"),
+        ("pool", 150000, "Amount: KES 1500"),
+    ],
+)
 async def test_ussd_check_status_shows_swaps_and_bills(kind, amount, expected):
     phone = f"+2547{uuid4().int % 90000000 + 10000000}"
     tok = issue_token(phone)
@@ -104,13 +126,23 @@ async def test_ussd_check_status_shows_swaps_and_bills(kind, amount, expected):
         await conn.execute(
             """INSERT INTO requests (token_hash, type, category, amount_pence, tier, status)
                VALUES ($1, $2, 'utility', $3, 1, 'verified')""",
-            tok, kind, amount,
+            tok,
+            kind,
+            amount,
         )
     try:
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            r = await client.post("/ussd", data={
-                "sessionId": "s1", "serviceCode": "*1#", "phoneNumber": phone, "text": "3",
-            })
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            r = await client.post(
+                "/ussd",
+                data={
+                    "sessionId": "s1",
+                    "serviceCode": "*1#",
+                    "phoneNumber": phone,
+                    "text": "3",
+                },
+            )
         assert r.status_code == 200
         assert expected in r.text
     finally:

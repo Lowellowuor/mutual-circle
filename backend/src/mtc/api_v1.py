@@ -1,4 +1,5 @@
 """Versioned /api/v1 API router and OpenAPI schema enrichment for frontend SDKs."""
+
 from fastapi import APIRouter
 from fastapi.openapi.utils import get_openapi
 from pydantic import BaseModel
@@ -41,29 +42,61 @@ v1_router = APIRouter(
     prefix="/api/v1",
     responses={
         400: {"model": ApiErrorEnvelope, "description": "Bad request"},
-        401: {"model": ApiErrorEnvelope, "description": "Missing or invalid credentials"},
-        403: {"model": ApiErrorEnvelope, "description": "Insufficient role permissions"},
+        401: {
+            "model": ApiErrorEnvelope,
+            "description": "Missing or invalid credentials",
+        },
+        403: {
+            "model": ApiErrorEnvelope,
+            "description": "Insufficient role permissions",
+        },
         404: {"model": ApiErrorEnvelope, "description": "Resource not found"},
-        409: {"model": ApiErrorEnvelope, "description": "State conflict or duplicate settlement"},
+        409: {
+            "model": ApiErrorEnvelope,
+            "description": "State conflict or duplicate settlement",
+        },
         422: {"model": ApiErrorEnvelope, "description": "Validation error"},
-        429: {"model": ApiErrorEnvelope, "description": "Rate limit or PIN lockout active"},
+        429: {
+            "model": ApiErrorEnvelope,
+            "description": "Rate limit or PIN lockout active",
+        },
     },
 )
 
 for _r in (
-    public_router, requester_router, staff_router, fulfilment_router,
-    audit_router, partner_router, enrolment_router, campaigns_router,
-    donors_router, pledges_router, institutional_router, webhooks_router,
-    surveys_router, admin_router, opportunities_router, helplines_router,
-    stats_router, notifications_router, ledger_public_router,
-    ledger_anchors_router, partners_router, payments_router, sms_router,
-    ussd_router, locker_router, privacy_router,
+    public_router,
+    requester_router,
+    staff_router,
+    fulfilment_router,
+    audit_router,
+    partner_router,
+    enrolment_router,
+    campaigns_router,
+    donors_router,
+    pledges_router,
+    institutional_router,
+    webhooks_router,
+    surveys_router,
+    admin_router,
+    opportunities_router,
+    helplines_router,
+    stats_router,
+    notifications_router,
+    ledger_public_router,
+    ledger_anchors_router,
+    partners_router,
+    payments_router,
+    sms_router,
+    ussd_router,
+    locker_router,
+    privacy_router,
 ):
     v1_router.include_router(_r)
 
 
 def configure_openapi(app) -> None:
     """Attach clean Bearer JWT, Requester X-Token, and Partner HMAC security schemes to OpenAPI."""
+
     def custom_openapi():
         if app.openapi_schema:
             return app.openapi_schema
@@ -74,9 +107,21 @@ def configure_openapi(app) -> None:
             routes=app.routes,
         )
         schemes = schema.setdefault("components", {}).setdefault("securitySchemes", {})
-        schemes["StaffBearerAuth"] = {"type": "http", "scheme": "bearer", "bearerFormat": "JWT"}
-        schemes["RequesterTokenAuth"] = {"type": "apiKey", "in": "header", "name": "X-Token"}
-        schemes["PartnerHmacAuth"] = {"type": "apiKey", "in": "header", "name": "X-Partner-Signature"}
+        schemes["StaffBearerAuth"] = {
+            "type": "http",
+            "scheme": "bearer",
+            "bearerFormat": "JWT",
+        }
+        schemes["RequesterTokenAuth"] = {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-Token",
+        }
+        schemes["PartnerHmacAuth"] = {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-Partner-Signature",
+        }
         app.openapi_schema = schema
         return app.openapi_schema
 

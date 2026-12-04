@@ -22,13 +22,15 @@ For EXISTING databases (e.g. Neon) that are already at 005:
   alembic upgrade head
 That stamps the current DB as baseline-applied before continuing.
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
-revision: str = '000_baseline'
-down_revision: Union[str, None] = None
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+revision: str = "000_baseline"
+down_revision: str | None = None
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -197,16 +199,32 @@ def upgrade() -> None:
 
     op.execute("CREATE INDEX IF NOT EXISTS idx_requests_token ON requests(token_hash)")
     op.execute("CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_notifications_token ON notifications(token_hash)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_notifications_request ON notifications(request_id) WHERE request_id IS NOT NULL")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_donor_contrib_hash ON donor_contributions(donor_hash)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notifications_token ON notifications(token_hash)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_notifications_request ON notifications(request_id) WHERE request_id IS NOT NULL"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_donor_contrib_hash ON donor_contributions(donor_hash)"
+    )
     op.execute("CREATE INDEX IF NOT EXISTS idx_pledges_donor ON pledges(donor_hash)")
     op.execute("CREATE INDEX IF NOT EXISTS idx_pledges_status ON pledges(status)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_vouchers_request ON vouchers(request_id)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_vouchers_pin_last4 ON vouchers(pin_last4)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_partner_confirmations_request ON partner_confirmations(request_id)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at)")
-    op.execute("CREATE INDEX IF NOT EXISTS idx_match_interests_token ON match_interests(token_hash)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_vouchers_request ON vouchers(request_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_vouchers_pin_last4 ON vouchers(pin_last4)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_partner_confirmations_request ON partner_confirmations(request_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS idx_match_interests_token ON match_interests(token_hash)"
+    )
     op.execute("CREATE INDEX IF NOT EXISTS idx_risk_flags_status ON risk_flags(status)")
 
 

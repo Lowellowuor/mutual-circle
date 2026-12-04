@@ -1,4 +1,5 @@
 """P14 verification: append-only audit_log trigger, double-entry voucher/KPLC postings, weekly salt fallback, security headers & health v1.0.0."""
+
 import asyncpg
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -24,17 +25,25 @@ async def test_audit_log_is_append_only_at_db_layer():
             action="P14 immutability check",
             target_hash="deadbeef00001111",
         )
-        row_id = await conn.fetchval("SELECT id FROM audit_log ORDER BY created_at DESC LIMIT 1")
+        row_id = await conn.fetchval(
+            "SELECT id FROM audit_log ORDER BY created_at DESC LIMIT 1"
+        )
         with pytest.raises(asyncpg.exceptions.CheckViolationError):
-            await conn.execute("UPDATE audit_log SET action = 'tampered' WHERE id = $1", row_id)
+            await conn.execute(
+                "UPDATE audit_log SET action = 'tampered' WHERE id = $1", row_id
+            )
         with pytest.raises(asyncpg.exceptions.CheckViolationError):
             await conn.execute("DELETE FROM audit_log WHERE id = $1", row_id)
 
 
 @pytest.mark.asyncio
 async def test_weekly_token_salt_rotation_fallback(monkeypatch):
-    monkeypatch.setattr(settings, "token_hmac_key_previous", "old-weekly-salt-32-chars-minimum!!")
-    monkeypatch.setattr(settings, "token_hmac_key_current", "new-weekly-salt-32-chars-minimum!!")
+    monkeypatch.setattr(
+        settings, "token_hmac_key_previous", "old-weekly-salt-32-chars-minimum!!"
+    )
+    monkeypatch.setattr(
+        settings, "token_hmac_key_current", "new-weekly-salt-32-chars-minimum!!"
+    )
     phone = "+254712345678"
     old_tok = derive_token(phone, "old-weekly-salt-32-chars-minimum!!")
 
@@ -64,9 +73,12 @@ async def test_voucher_redemption_posts_double_entry_and_reconciles():
             """INSERT INTO vouchers
                (request_id, token_hash, partner_name, partner_type, description, max_value_pence, pin_hash, pin_last4, expires_at, issued_by)
                VALUES ($1, 'tok-p14-voucher', 'Naivas Test', 'retailer', 'food', 250000, $2, '4159', now() + interval '7 days', 'FULF-01')""",
-            req_id, pin_hash,
+            req_id,
+            pin_hash,
         )
-        res = await redeem_voucher(conn, pin="314159", partner_name="Naivas Test", amount_pence=150000)
+        res = await redeem_voucher(
+            conn, pin="314159", partner_name="Naivas Test", amount_pence=150000
+        )
         assert res["ok"] is True
 
         rec = await reconcile(conn)

@@ -28,15 +28,15 @@ Invariants (checked by reconcile(), not the DB):
   donor_funds <= 0
   cash + donor_funds + fulfilments == 0
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
 
-
 revision: str = "025_ledger_accounts_postings"
-down_revision: Union[str, None] = "024_survey_deep_context"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "024_survey_deep_context"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -67,9 +67,15 @@ def upgrade() -> None:
             created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
-    op.execute("CREATE INDEX IF NOT EXISTS ledger_postings_entry_idx ON ledger_postings(entry_id)")
-    op.execute("CREATE INDEX IF NOT EXISTS ledger_postings_account_idx ON ledger_postings(account_code)")
-    op.execute("CREATE INDEX IF NOT EXISTS ledger_postings_created_idx ON ledger_postings(created_at DESC)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ledger_postings_entry_idx ON ledger_postings(entry_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ledger_postings_account_idx ON ledger_postings(account_code)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ledger_postings_created_idx ON ledger_postings(created_at DESC)"
+    )
 
     op.execute("""
         CREATE OR REPLACE FUNCTION ledger_postings_balance_check()

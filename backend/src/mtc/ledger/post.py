@@ -6,6 +6,7 @@ itself still lives in ``ledger_entries`` and is hashed onto the chain
 by ``append_entry``; the postings live in ``ledger_postings`` and are
 enforced to sum to zero by a deferred constraint trigger.
 """
+
 import asyncpg
 
 from mtc.ledger.append import append_entry
@@ -47,6 +48,8 @@ async def post_transaction(
             await conn.execute(
                 """INSERT INTO ledger_postings (entry_id, account_code, amount_pence)
                    VALUES ($1, $2, $3)""",
-                entry["entry_id"], code, amt,
+                entry["entry_id"],
+                code,
+                amt,
             )
     return entry

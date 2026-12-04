@@ -6,6 +6,7 @@ can only have one institutional payment at a time.
 Revision ID: 020_institutional_payment_unique
 Revises: 019_requesters_table
 """
+
 from alembic import op
 
 revision = "020_institutional_payment_unique"
@@ -29,4 +30,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE institutional_payments DROP CONSTRAINT IF EXISTS institutional_payments_request_id_key")
+    op.execute(
+        "ALTER TABLE institutional_payments DROP CONSTRAINT IF EXISTS institutional_payments_request_id_key"
+    )

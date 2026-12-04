@@ -1,4 +1,5 @@
 """Africa's Talking webhook authentication & PII log redaction helpers."""
+
 import hmac
 import ipaddress
 
@@ -50,10 +51,14 @@ async def verify_at_webhook(
     if settings.at_allowed_ips:
         client_ip = _extract_client_ip(request)
         if not _ip_allowed(client_ip, settings.at_allowed_ips):
-            raise HTTPException(403, "Source IP not allowed for Africa's Talking webhook")
+            raise HTTPException(
+                403, "Source IP not allowed for Africa's Talking webhook"
+            )
 
     expected = settings.at_webhook_secret
     if expected or settings.environment == "production":
         supplied = x_webhook_token or token or ""
-        if not expected or not hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8")):
+        if not expected or not hmac.compare_digest(
+            supplied.encode("utf-8"), expected.encode("utf-8")
+        ):
             raise HTTPException(401, "Invalid or missing webhook token")

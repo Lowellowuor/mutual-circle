@@ -14,6 +14,7 @@ Key derivation: if the setting value is already a valid Fernet key
 (44-char base64, 32 bytes), use it directly. Otherwise derive via
 SHA-256 so any passphrase-shaped string works in dev.
 """
+
 import base64
 import hashlib
 import hmac

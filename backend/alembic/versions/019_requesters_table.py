@@ -4,11 +4,12 @@ R.U.T.H 4.1: requesters are represented by a token. But to send them
 KPLC tokens or Locker PINs, we must store their phone encrypted at rest.
 This table links a token_hash to the encrypted phone.
 """
+
 from alembic import op
-import sqlalchemy as sa
 
 revision = "019_requesters_table"
 down_revision = "018_survey_token_hash"
+
 
 def upgrade():
     op.execute("""
@@ -20,6 +21,7 @@ def upgrade():
             updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
+
 
 def downgrade():
     op.execute("DROP TABLE IF EXISTS requesters")

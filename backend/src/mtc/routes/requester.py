@@ -1,4 +1,5 @@
 """Requester routes — token-authenticated via X-Token header."""
+
 import logging
 import re
 from pathlib import Path
@@ -46,14 +47,17 @@ async def _raise_not_owned(conn: asyncpg.Connection, request_id: str) -> None:
     raise HTTPException(404, "Request not found")
 
 
-async def _mark_collected(conn: asyncpg.Connection, request_id: str, token: str) -> None:
+async def _mark_collected(
+    conn: asyncpg.Connection, request_id: str, token: str
+) -> None:
     """Collect the requester's own request and settle its pledge atomically."""
     async with conn.transaction():
         async with requester_rls_scope(conn, token):
             await conn.execute(
                 "UPDATE requests SET status = 'collected', updated_at = now() "
                 "WHERE id = $1 AND token_hash = $2",
-                request_id, token,
+                request_id,
+                token,
             )
         await _settle_pledge_for_request(conn, request_id)
 
@@ -68,7 +72,7 @@ class PoolBody(BaseModel):
     hashed_object_id: str = Field(..., min_length=4, max_length=64)
     amount_pence: int = Field(..., gt=0, le=100_000_000)
 
-    @model_validator(mode='after')
+    @model_validator(mode="after")
     def _validate_object_format(self):
         # R.U.T.H 4.3: object-level verification. Format check per
         # category so a client can't submit 'hello' as a meter number.
@@ -76,9 +80,9 @@ class PoolBody(BaseModel):
         # (spec 8 item 2 — external lookup unconfirmed; fallback is
         # photo + automated plausibility).
         patterns = {
-            'utility':          r'^\d{8,12}$',
-            'school_fee':       r'^[A-Z0-9]{6,10}$',
-            'hospital_invoice': r'^[A-Z0-9-]{4,12}$',
+            "utility": r"^\d{8,12}$",
+            "school_fee": r"^[A-Z0-9]{6,10}$",
+            "hospital_invoice": r"^[A-Z0-9-]{4,12}$",
         }
         pattern = patterns[self.category]
         if not re.fullmatch(pattern, self.hashed_object_id):
@@ -104,7 +108,14 @@ async def create_swap_route(
         try:
             await consume_quota(conn, token_hash=token, value_pence=0)
         except RateLimitExceeded as e:
-            raise HTTPException(429, detail={"reason": e.reason, "count": e.count, "value_pence": e.value_pence})
+            raise HTTPException(
+                429,
+                detail={
+                    "reason": e.reason,
+                    "count": e.count,
+                    "value_pence": e.value_pence,
+                },
+            )
         await check_swap_cooldown(conn, token, cooldown_days=7)
         hh = await conn.fetchval(
             "SELECT household_size FROM household_declarations WHERE token_hash = $1",
@@ -121,7 +132,10 @@ async def create_swap_route(
         return response
     except SwapCooldownError as e:
         await idempotency.release(conn, idempotency_key, "swap", token)
-        raise HTTPException(429, detail={"reason": "swap_cooldown", "retry_after_days": e.retry_after_days})
+        raise HTTPException(
+            429,
+            detail={"reason": "swap_cooldown", "retry_after_days": e.retry_after_days},
+        )
     except HTTPException:
         await idempotency.release(conn, idempotency_key, "swap", token)
         raise
@@ -145,7 +159,14 @@ async def create_pool_route(
         try:
             await consume_quota(conn, token_hash=token, value_pence=body.amount_pence)
         except RateLimitExceeded as e:
-            raise HTTPException(429, detail={"reason": e.reason, "count": e.count, "value_pence": e.value_pence})
+            raise HTTPException(
+                429,
+                detail={
+                    "reason": e.reason,
+                    "count": e.count,
+                    "value_pence": e.value_pence,
+                },
+            )
         response = await create_pool(
             conn,
             token_hash=token,
@@ -157,7 +178,13 @@ async def create_pool_route(
         return response
     except BillCooldownError as e:
         await idempotency.release(conn, idempotency_key, "pool", token)
-        raise HTTPException(429, detail={"reason": "bill_object_cooldown", "retry_after_days": e.cooldown_days})
+        raise HTTPException(
+            429,
+            detail={
+                "reason": "bill_object_cooldown",
+                "retry_after_days": e.cooldown_days,
+            },
+        )
     except ValueError as e:
         await idempotency.release(conn, idempotency_key, "pool", token)
         raise HTTPException(400, detail=str(e))
@@ -192,13 +219,16 @@ async def withdraw_route(
     except WithdrawNotAllowed as e:
         raise HTTPException(409, f"Cannot withdraw from status '{e.current_status}'")
 
+
 @router.get("/vouchers/mine", tags=["vouchers"])
 async def list_my_vouchers(
     token: str = Depends(require_token),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     from mtc.vouchers.issue import list_vouchers_for_token
+
     return {"vouchers": await list_vouchers_for_token(conn, token_hash=token)}
+
 
 class MatchInterestBody(BaseModel):
     opportunity_id: str = Field(..., min_length=1, max_length=50)
@@ -207,7 +237,8 @@ class MatchInterestBody(BaseModel):
 
 @router.post("/match/{request_id}/interest")
 async def express_interest(
-    request_id: str, body: MatchInterestBody,
+    request_id: str,
+    body: MatchInterestBody,
     token: str = Depends(require_token),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
@@ -215,7 +246,9 @@ async def express_interest(
     row = await conn.fetchrow(
         """INSERT INTO match_interests (opportunity_id, title, token_hash, status)
            VALUES ($1, $2, $3, 'pending') RETURNING id, created_at""",
-        body.opportunity_id, body.title, token,
+        body.opportunity_id,
+        body.title,
+        token,
     )
     return {
         "id": str(row["id"]),
@@ -243,7 +276,8 @@ async def set_household(
            SET household_size = EXCLUDED.household_size,
                updated_at = now()
            RETURNING household_size, declared_at, updated_at""",
-        token, body.household_size,
+        token,
+        body.household_size,
     )
     return {
         "household_size": row["household_size"],
@@ -269,11 +303,13 @@ async def get_household(
         "declared_at": row["declared_at"].isoformat(),
     }
 
+
 from pydantic import BaseModel as _BaseModel
 
 
 class CollectBody(_BaseModel):
     pin: str
+
 
 @router.post("/{request_id}/collect")
 async def collect_route(
@@ -289,7 +325,9 @@ async def collect_route(
 
     async with requester_rls_scope(conn, token):
         req = await conn.fetchrow(
-            "SELECT * FROM requests WHERE id = $1 AND token_hash = $2", request_id, token,
+            "SELECT * FROM requests WHERE id = $1 AND token_hash = $2",
+            request_id,
+            token,
         )
     if req is None:
         await _raise_not_owned(conn, request_id)
@@ -332,8 +370,10 @@ async def collect_route(
 
     return {"id": request_id, "status": "collected"}
 
+
 class CollectByPinBody(_BaseModel):
     pin: str
+
 
 @router.post("/collect")
 async def collect_by_pin_route(
@@ -358,8 +398,10 @@ async def collect_by_pin_route(
     for r in rows:
         md = r["metadata"]
         if isinstance(md, str):
-            try: md = _json.loads(md)
-            except Exception: md = {}
+            try:
+                md = _json.loads(md)
+            except Exception:
+                md = {}
         if not isinstance(md, dict):
             continue
         ph = md.get("pin_hash")
@@ -371,7 +413,7 @@ async def collect_by_pin_route(
             except Exception:
                 matched = False
         elif pp:
-            matched = (pp == body.pin)
+            matched = pp == body.pin
         if matched:
             matching = r
             break
@@ -416,13 +458,16 @@ async def _settle_pledge_for_request(conn: asyncpg.Connection, request_id: str) 
         logger.critical(
             "PLEDGE_SETTLE_UNPAID: request=%s pledge=%s payment_status=%s. "
             "Not settling — pledge must be paid first. Manual review required.",
-            request_id, pledge_id, pledge["payment_status"],
+            request_id,
+            pledge_id,
+            pledge["payment_status"],
         )
         return
     await conn.execute(
         "UPDATE pledges SET status = 'settled' WHERE id = $1 AND status = 'matched'",
         str(pledge_id),
     )
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Tier 2 photo evidence (R.U.T.H §4.3 fallback path)
@@ -451,7 +496,8 @@ async def upload_pool_evidence(
     async with requester_rls_scope(conn, token):
         row = await conn.fetchrow(
             "SELECT id, tier, status, type FROM requests WHERE id = $1 AND token_hash = $2",
-            request_id, token,
+            request_id,
+            token,
         )
     if row is None:
         await _raise_not_owned(conn, request_id)
@@ -474,12 +520,17 @@ async def upload_pool_evidence(
             "SET evidence_photo_path = $1, evidence_submitted_at = now(), "
             "    status = 'pending_check', updated_at = now() "
             "WHERE id = $2 AND token_hash = $3",
-            filename, request_id, token,
+            filename,
+            request_id,
+            token,
         )
 
     logger.info(
         "Tier 2 evidence uploaded for request %s: %s (%d bytes, %s)",
-        request_id, filename, len(data), real_mime,
+        request_id,
+        filename,
+        len(data),
+        real_mime,
     )
 
     return {
@@ -502,7 +553,8 @@ async def get_pool_evidence(
     async with requester_rls_scope(conn, token):
         row = await conn.fetchrow(
             "SELECT evidence_photo_path FROM requests WHERE id = $1 AND token_hash = $2",
-            request_id, token,
+            request_id,
+            token,
         )
     if row is None:
         await _raise_not_owned(conn, request_id)

@@ -3,14 +3,15 @@
 Revision ID: 031_outbox_and_jobs
 Revises: 030_partner_auth_hardening
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
 
 revision: str = "031_outbox_and_jobs"
-down_revision: Union[str, None] = "030_partner_auth_hardening"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "030_partner_auth_hardening"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -47,8 +48,7 @@ def upgrade() -> None:
         )
     """)
     op.execute(
-        "CREATE INDEX job_runs_name_started_idx "
-        "ON job_runs (job_name, started_at DESC)"
+        "CREATE INDEX job_runs_name_started_idx ON job_runs (job_name, started_at DESC)"
     )
 
 

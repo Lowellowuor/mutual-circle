@@ -1,5 +1,5 @@
 """Day 5 tests — flags, vouchers, partner till, enrolment."""
-import pytest
+
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
@@ -26,14 +26,18 @@ async def clean_db():
 
 
 async def _audit_headers(client):
-    r = await client.post("/staff/login", json={"role": "audit", "staff_id": "AUDIT-02", "pin": "9142"})
+    r = await client.post(
+        "/staff/login", json={"role": "audit", "staff_id": "AUDIT-02", "pin": "9142"}
+    )
     return {"Authorization": f"Bearer {r.json()['session_token']}"}
 
 
 async def _fulf_headers(client):
-    r = await client.post("/staff/login", json={"role": "fulfilment", "staff_id": "FULF-08", "pin": "7355"})
+    r = await client.post(
+        "/staff/login",
+        json={"role": "fulfilment", "staff_id": "FULF-08", "pin": "7355"},
+    )
     return {"Authorization": f"Bearer {r.json()['session_token']}"}
-
 
 
 async def test_flags_list(client, clean_db):
@@ -66,11 +70,11 @@ async def test_flag_clear(client, clean_db):
         flag_id = str(row["id"])
     r = await client.post(
         f"/audit/flags/{flag_id}/clear",
-        headers=h, json={"note": "Shared-meter household"},
+        headers=h,
+        json={"note": "Shared-meter household"},
     )
     assert r.status_code == 200
     assert r.json()["status"] == "cleared_false_positive"
-
 
 
 _verified_pool_counter = 0
@@ -90,7 +94,8 @@ async def _create_verified_pool(client, phone="+254700111222", amount=350000):
     tok = (await client.post("/tokens", json={"phone": phone})).json()["token"]
     r = await client.post(
         "/requests/pool",
-        headers={"X-Token": tok}, json={
+        headers={"X-Token": tok},
+        json={
             "category": "utility",
             "hashed_object_id": object_id,
             "amount_pence": amount,
@@ -110,7 +115,8 @@ async def test_issue_voucher(client, clean_db):
     h = await _fulf_headers(client)
     r = await client.post(
         f"/fulfilment/requests/{request_id}/voucher",
-        headers=h, json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
+        headers=h,
+        json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
     )
     assert r.status_code == 200
     body = r.json()
@@ -124,7 +130,8 @@ async def test_redeem_voucher_success(client, clean_db):
     h = await _fulf_headers(client)
     issue = await client.post(
         f"/fulfilment/requests/{request_id}/voucher",
-        headers=h, json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
+        headers=h,
+        json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
     )
     pin = issue.json()["pin"]
     r = await client.post(
@@ -141,7 +148,8 @@ async def test_redeem_wrong_partner(client, clean_db):
     h = await _fulf_headers(client)
     issue = await client.post(
         f"/fulfilment/requests/{request_id}/voucher",
-        headers=h, json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
+        headers=h,
+        json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
     )
     pin = issue.json()["pin"]
     r = await client.post(
@@ -157,12 +165,21 @@ async def test_redeem_twice(client, clean_db):
     h = await _fulf_headers(client)
     issue = await client.post(
         f"/fulfilment/requests/{request_id}/voucher",
-        headers=h, json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
+        headers=h,
+        json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
     )
     pin = issue.json()["pin"]
-    r1 = await client.post("/fulfilment/redeem", headers=h, json={"pin": pin, "partner_name": "Naivas Kibera", "amount_pence": 100000})
+    r1 = await client.post(
+        "/fulfilment/redeem",
+        headers=h,
+        json={"pin": pin, "partner_name": "Naivas Kibera", "amount_pence": 100000},
+    )
     assert r1.json()["ok"] is True
-    r2 = await client.post("/fulfilment/redeem", headers=h, json={"pin": pin, "partner_name": "Naivas Kibera", "amount_pence": 100000})
+    r2 = await client.post(
+        "/fulfilment/redeem",
+        headers=h,
+        json={"pin": pin, "partner_name": "Naivas Kibera", "amount_pence": 100000},
+    )
     assert r2.json()["ok"] is False
     assert "already" in r2.json()["reason"].lower()
 
@@ -172,10 +189,15 @@ async def test_redeem_exceeds_value(client, clean_db):
     h = await _fulf_headers(client)
     issue = await client.post(
         f"/fulfilment/requests/{request_id}/voucher",
-        headers=h, json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
+        headers=h,
+        json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
     )
     pin = issue.json()["pin"]
-    r = await client.post("/fulfilment/redeem", headers=h, json={"pin": pin, "partner_name": "Naivas Kibera", "amount_pence": 500000})
+    r = await client.post(
+        "/fulfilment/redeem",
+        headers=h,
+        json={"pin": pin, "partner_name": "Naivas Kibera", "amount_pence": 500000},
+    )
     assert r.json()["ok"] is False
 
 
@@ -184,7 +206,8 @@ async def test_redeem_lockout(client, clean_db):
     h = await _fulf_headers(client)
     issue = await client.post(
         f"/fulfilment/requests/{request_id}/voucher",
-        headers=h, json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
+        headers=h,
+        json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
     )
     pin = issue.json()["pin"]
     # Change the FIRST digit only, preserving the last 4 (so lookup succeeds)
@@ -193,19 +216,33 @@ async def test_redeem_lockout(client, clean_db):
     wrong_pin = prefix + pin[1:]
 
     for _ in range(3):
-        r = await client.post("/fulfilment/redeem", headers=h, json={"pin": wrong_pin, "partner_name": "Naivas Kibera", "amount_pence": 1000})
+        r = await client.post(
+            "/fulfilment/redeem",
+            headers=h,
+            json={
+                "pin": wrong_pin,
+                "partner_name": "Naivas Kibera",
+                "amount_pence": 1000,
+            },
+        )
         assert r.json()["ok"] is False
 
-    r = await client.post("/fulfilment/redeem", headers=h, json={"pin": pin, "partner_name": "Naivas Kibera", "amount_pence": 1000})
+    r = await client.post(
+        "/fulfilment/redeem",
+        headers=h,
+        json={"pin": pin, "partner_name": "Naivas Kibera", "amount_pence": 1000},
+    )
     assert r.json()["ok"] is False
     assert "locked" in r.json()["reason"].lower()
+
 
 async def test_requester_lists_vouchers(client, clean_db):
     tok, request_id = await _create_verified_pool(client)
     h = await _fulf_headers(client)
     await client.post(
         f"/fulfilment/requests/{request_id}/voucher",
-        headers=h, json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
+        headers=h,
+        json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
     )
     r = await client.get("/requests/vouchers/mine", headers={"X-Token": tok})
     assert r.status_code == 200
@@ -213,9 +250,11 @@ async def test_requester_lists_vouchers(client, clean_db):
     assert r.json()["vouchers"][0]["partner_name"] == "Naivas Kibera"
 
 
-
 async def test_enrolment_metrics(client, clean_db):
-    r = await client.post("/staff/login", json={"role": "enrolment", "staff_id": "ENROL-04", "pin": "4821"})
+    r = await client.post(
+        "/staff/login",
+        json={"role": "enrolment", "staff_id": "ENROL-04", "pin": "4821"},
+    )
     h = {"Authorization": f"Bearer {r.json()['session_token']}"}
     resp = await client.get("/enrolment/metrics", headers=h)
     assert resp.status_code == 200

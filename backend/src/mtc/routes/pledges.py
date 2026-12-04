@@ -1,4 +1,5 @@
 """Pledges — donor side of The Match."""
+
 import logging
 import uuid
 
@@ -38,7 +39,11 @@ async def create_pledge(
     row = await conn.fetchrow(
         """INSERT INTO pledges (donor_hash, type, description, max_value_pence, locality)
            VALUES ($1, $2, $3, $4, $5) RETURNING id, created_at""",
-        donor_hash, body.type, body.description, body.max_value_pence, body.locality,
+        donor_hash,
+        body.type,
+        body.description,
+        body.max_value_pence,
+        body.locality,
     )
     return {
         "id": str(row["id"]),
@@ -76,7 +81,9 @@ def _row_to_dict(r):
         "locality": r["locality"],
         "max_value_pence": r["max_value_pence"],
         "status": r["status"],
-        "payment_status": r.get("payment_status", "unpaid") if hasattr(r, "get") else r["payment_status"],
+        "payment_status": r.get("payment_status", "unpaid")
+        if hasattr(r, "get")
+        else r["payment_status"],
         "created_at": r["created_at"].isoformat(),
     }
     if "linked_request_id" in r:
@@ -105,18 +112,25 @@ async def pay_pledge(
         raise HTTPException(404, "Pledge not found")
 
     try:
-        await check_ip_rate_limit(conn, ip_address=(request.client.host if request.client else "127.0.0.1"), endpoint="pay")
+        await check_ip_rate_limit(
+            conn,
+            ip_address=(request.client.host if request.client else "127.0.0.1"),
+            endpoint="pay",
+        )
     except RateLimitExceeded as e:
         raise HTTPException(429, detail=e.reason)
 
-    cached = await idempotency.check_or_claim(conn, idempotency_key, "pledge_pay", donor_hash)
+    cached = await idempotency.check_or_claim(
+        conn, idempotency_key, "pledge_pay", donor_hash
+    )
     if cached is not None:
         return cached
 
     try:
         row = await conn.fetchrow(
             "SELECT id, max_value_pence, status, payment_status FROM pledges WHERE id = $1 AND donor_hash = $2",
-            pledge_uuid, donor_hash,
+            pledge_uuid,
+            donor_hash,
         )
         if not row:
             raise HTTPException(404, "Pledge not found")
@@ -134,7 +148,9 @@ async def pay_pledge(
             email=body.email if body else None,
         )
         response = {"ok": True, **checkout}
-        await idempotency.complete(conn, idempotency_key, "pledge_pay", donor_hash, response)
+        await idempotency.complete(
+            conn, idempotency_key, "pledge_pay", donor_hash, response
+        )
         return response
     except PaymentConflict as e:
         await idempotency.release(conn, idempotency_key, "pledge_pay", donor_hash)

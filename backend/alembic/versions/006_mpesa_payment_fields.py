@@ -20,14 +20,15 @@ tracking:
 Partial index on mpesa_checkout_request_id: only rows with a non-null
 value need lookup by it. Cuts index size on the mostly-'n/a' table.
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
-
 revision: str = "006_mpesa_payment_fields"
-down_revision: Union[str, None] = "005_notification_read_at"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "005_notification_read_at"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -67,7 +68,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP INDEX IF EXISTS idx_requests_mpesa_checkout")
-    op.execute("ALTER TABLE requests DROP CONSTRAINT IF EXISTS requests_payment_status_check")
+    op.execute(
+        "ALTER TABLE requests DROP CONSTRAINT IF EXISTS requests_payment_status_check"
+    )
     op.execute("ALTER TABLE requests DROP COLUMN IF EXISTS payment_status")
     op.execute("ALTER TABLE requests DROP COLUMN IF EXISTS mpesa_receipt")
     op.execute("ALTER TABLE requests DROP COLUMN IF EXISTS mpesa_checkout_request_id")

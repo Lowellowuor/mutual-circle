@@ -1,6 +1,7 @@
 """Phase P6 deployment artifact & dual-process configuration tests."""
-from pathlib import Path
+
 import tomllib
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_DIR = REPO_ROOT / "backend"

@@ -6,6 +6,7 @@ Derived:  CASH == donations_in - fulfilments_out
 An empty ledger is reconciled (all zeros) until Phase 1b wires the
 money paths. Any drift is a loud failure, not a silent discrepancy.
 """
+
 import asyncpg
 
 

@@ -1,11 +1,12 @@
 """End-to-end tests for backend/scripts/verify_ledger_anchor.py."""
+
 import base64
 import hashlib
 import hmac
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "verify_ledger_anchor.py"
@@ -21,7 +22,7 @@ def _make_anchor_files(tmp_path, csv_bytes, entry_count, head_hash, key=SECRET):
     anchor = {
         "version": 1,
         "scheme": "hmac-v1",
-        "anchored_at": datetime.now(timezone.utc).isoformat(),
+        "anchored_at": datetime.now(UTC).isoformat(),
         "entry_count": entry_count,
         "head_hash": head_hash,
         "snapshot_sha256": hashlib.sha256(csv_bytes).hexdigest(),
@@ -42,7 +43,10 @@ def _make_anchor_files(tmp_path, csv_bytes, entry_count, head_hash, key=SECRET):
 def _run_verify(anchor_path, csv_path, key_b64):
     return subprocess.run(
         [sys.executable, str(SCRIPT), str(anchor_path), str(csv_path), key_b64],
-        capture_output=True, text=True, timeout=30,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
 
 

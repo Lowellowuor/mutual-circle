@@ -3,6 +3,7 @@
 These only prove something when the suite runs as a normal database user.
 A superuser bypasses RLS, so CI connects as a NOSUPERUSER role.
 """
+
 import asyncpg
 import pytest
 import pytest_asyncio
@@ -21,7 +22,9 @@ TOK_B = issue_token("+254700555002")
 
 @pytest_asyncio.fixture
 async def client():
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as c:
         yield c
 
 
@@ -29,9 +32,13 @@ async def client():
 async def conn():
     pool = await get_pool()
     async with pool.acquire() as c:
-        await c.execute("TRUNCATE requests, notifications, vouchers, rate_counters CASCADE")
+        await c.execute(
+            "TRUNCATE requests, notifications, vouchers, rate_counters CASCADE"
+        )
         yield c
-        await c.execute("TRUNCATE requests, notifications, vouchers, rate_counters CASCADE")
+        await c.execute(
+            "TRUNCATE requests, notifications, vouchers, rate_counters CASCADE"
+        )
 
 
 @pytest_asyncio.fixture
@@ -46,13 +53,15 @@ async def rows(conn):
         )
         await conn.execute(
             "INSERT INTO notifications (token_hash, request_id, template, content) VALUES ($1, $2, 'x', $1)",
-            tok, rid,
+            tok,
+            rid,
         )
         await conn.execute(
             """INSERT INTO vouchers (request_id, token_hash, partner_name, partner_type, description,
                                      max_value_pence, pin_hash, pin_last4, expires_at, issued_by)
                VALUES ($1, $2, 'P', 'retailer', 'd', 100, 'h', '0000', now() + interval '1 day', 'FULF-08')""",
-            rid, tok,
+            rid,
+            tok,
         )
         ids[tok] = rid
     return ids
@@ -73,9 +82,17 @@ async def _assert_isolated(conn, rows):
 
     b_id = rows[TOK_B]
     assert await conn.fetchrow("SELECT * FROM requests WHERE id = $1", b_id) is None
-    assert await conn.execute("UPDATE requests SET status = 'withdrawn' WHERE id = $1", b_id) == "UPDATE 0"
+    assert (
+        await conn.execute(
+            "UPDATE requests SET status = 'withdrawn' WHERE id = $1", b_id
+        )
+        == "UPDATE 0"
+    )
     assert await conn.execute("DELETE FROM requests WHERE id = $1", b_id) == "DELETE 0"
-    assert await conn.execute("DELETE FROM notifications WHERE token_hash = $1", TOK_B) == "DELETE 0"
+    assert (
+        await conn.execute("DELETE FROM notifications WHERE token_hash = $1", TOK_B)
+        == "DELETE 0"
+    )
 
     # Creating a row for B, or handing A's own row to B, is rejected outright.
     with pytest.raises(asyncpg.InsufficientPrivilegeError, match="row-level security"):
@@ -87,22 +104,36 @@ async def _assert_isolated(conn, rows):
             )
     with pytest.raises(asyncpg.InsufficientPrivilegeError, match="row-level security"):
         async with conn.transaction():
-            await conn.execute("UPDATE requests SET token_hash = $1 WHERE id = $2", TOK_B, rows[TOK_A])
+            await conn.execute(
+                "UPDATE requests SET token_hash = $1 WHERE id = $2", TOK_B, rows[TOK_A]
+            )
 
     # A can still use their own row.
-    assert await conn.execute("UPDATE requests SET updated_at = now() WHERE id = $1", rows[TOK_A]) == "UPDATE 1"
+    assert (
+        await conn.execute(
+            "UPDATE requests SET updated_at = now() WHERE id = $1", rows[TOK_A]
+        )
+        == "UPDATE 1"
+    )
 
 
 async def test_requester_cannot_read_or_write_another_requesters_request(conn, rows):
     async with requester_rls_scope(conn, TOK_A):
         await _assert_isolated(conn, rows)
-    assert await conn.fetchval("SELECT status FROM requests WHERE id = $1", rows[TOK_B]) == "pending_evidence"
+    assert (
+        await conn.fetchval("SELECT status FROM requests WHERE id = $1", rows[TOK_B])
+        == "pending_evidence"
+    )
 
 
 async def test_isolation_holds_when_the_scoped_role_is_missing(conn, rows, monkeypatch):
     """Hosted databases may not have mtc_rls_scoped; FORCE RLS must be enough."""
-    if await conn.fetchval("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"):
-        pytest.skip("this database user bypasses RLS, so only the scoped role can enforce it")
+    if await conn.fetchval(
+        "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user"
+    ):
+        pytest.skip(
+            "this database user bypasses RLS, so only the scoped role can enforce it"
+        )
     monkeypatch.setattr(rls, "SCOPED_ROLE", "mtc_role_that_does_not_exist")
     user = await conn.fetchval("SELECT current_user")
     async with requester_rls_scope(conn, TOK_A):
@@ -117,21 +148,37 @@ async def test_http_routes_refuse_another_requesters_request(client, conn, rows)
     mine = (await client.get("/requests/mine", headers=as_a)).json()["requests"]
     assert [r["id"] for r in mine] == [str(rows[TOK_A])]
 
-    assert (await client.post(f"/requests/{b_id}/withdraw", headers=as_a)).status_code == 403
-    assert (await client.post(f"/requests/{b_id}/collect", headers=as_a, json={"pin": "123456"})).status_code == 403
-    assert (await client.get(f"/requests/pool/{b_id}/evidence", headers=as_a)).status_code == 403
+    assert (
+        await client.post(f"/requests/{b_id}/withdraw", headers=as_a)
+    ).status_code == 403
+    assert (
+        await client.post(
+            f"/requests/{b_id}/collect", headers=as_a, json={"pin": "123456"}
+        )
+    ).status_code == 403
+    assert (
+        await client.get(f"/requests/pool/{b_id}/evidence", headers=as_a)
+    ).status_code == 403
     upload = await client.post(
-        f"/requests/pool/{b_id}/evidence", headers=as_a,
+        f"/requests/pool/{b_id}/evidence",
+        headers=as_a,
         files={"file": ("bill.png", b"\x89PNG\r\n\x1a\n" + b"0" * 64, "image/png")},
     )
     assert upload.status_code == 403
     missing = "00000000-0000-0000-0000-000000000000"
-    assert (await client.post(f"/requests/{missing}/withdraw", headers=as_a)).status_code == 404
+    assert (
+        await client.post(f"/requests/{missing}/withdraw", headers=as_a)
+    ).status_code == 404
 
-    assert await conn.fetchval("SELECT status FROM requests WHERE id = $1", b_id) == "pending_evidence"
+    assert (
+        await conn.fetchval("SELECT status FROM requests WHERE id = $1", b_id)
+        == "pending_evidence"
+    )
 
 
-async def test_requester_scope_does_not_lock_system_work_out_of_the_connection(conn, rows):
+async def test_requester_scope_does_not_lock_system_work_out_of_the_connection(
+    conn, rows
+):
     """Regression: SET LOCAL leaves '' behind, which the 032 policies rejected."""
     before = await _settings(conn)
     async with requester_rls_scope(conn, TOK_A):
@@ -147,7 +194,10 @@ async def test_requester_scope_does_not_lock_system_work_out_of_the_connection(c
     await conn.execute(
         "INSERT INTO staff_sessions (staff_id, role, expires_at) VALUES ('RLS-TEST', 'audit', now())"
     )
-    assert await conn.execute("DELETE FROM staff_sessions WHERE staff_id = 'RLS-TEST'") == "DELETE 1"
+    assert (
+        await conn.execute("DELETE FROM staff_sessions WHERE staff_id = 'RLS-TEST'")
+        == "DELETE 1"
+    )
 
 
 async def test_nested_scopes_restore_the_outer_settings(conn, rows):
@@ -180,7 +230,11 @@ async def test_requester_scope_rejects_an_empty_token(conn):
 
 async def test_bill_cooldown_still_counts_other_requesters(conn):
     """The shared-bill check must not be blinded by requester isolation."""
-    bill = {"category": "utility", "hashed_object_id": "77770001", "amount_pence": 350_000}
+    bill = {
+        "category": "utility",
+        "hashed_object_id": "77770001",
+        "amount_pence": 350_000,
+    }
     await create_pool(conn, token_hash=TOK_A, **bill)
     with pytest.raises(BillCooldownError):
         await create_pool(conn, token_hash=TOK_B, **bill)

@@ -3,14 +3,15 @@
 Revision ID: 032_staff_mfa_and_rls
 Revises: 031_outbox_and_jobs
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
 
 revision: str = "032_staff_mfa_and_rls"
-down_revision: Union[str, None] = "031_outbox_and_jobs"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "031_outbox_and_jobs"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -57,7 +58,13 @@ def upgrade() -> None:
         $$;
     """)
 
-    for tbl in ("requests", "notifications", "vouchers", "staff_sessions", "partner_keys"):
+    for tbl in (
+        "requests",
+        "notifications",
+        "vouchers",
+        "staff_sessions",
+        "partner_keys",
+    ):
         op.execute(f"ALTER TABLE {tbl} ENABLE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE {tbl} FORCE ROW LEVEL SECURITY")
         op.execute(f"""
@@ -109,7 +116,13 @@ def upgrade() -> None:
 def downgrade() -> None:
     for tbl in ("vouchers", "notifications", "requests"):
         op.execute(f"DROP POLICY IF EXISTS {tbl}_requester_isolation ON {tbl}")
-    for tbl in ("requests", "notifications", "vouchers", "staff_sessions", "partner_keys"):
+    for tbl in (
+        "requests",
+        "notifications",
+        "vouchers",
+        "staff_sessions",
+        "partner_keys",
+    ):
         op.execute(f"DROP POLICY IF EXISTS {tbl}_system_bypass ON {tbl}")
         op.execute(f"ALTER TABLE {tbl} NO FORCE ROW LEVEL SECURITY")
         op.execute(f"ALTER TABLE {tbl} DISABLE ROW LEVEL SECURITY")

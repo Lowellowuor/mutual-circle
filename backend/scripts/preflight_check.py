@@ -6,9 +6,10 @@ payment/SMS provider flags before cutover.
 Usage:
   python scripts/preflight_check.py
 """
+
 import os
 import sys
-from typing import Mapping
+from collections.abc import Mapping
 
 _REQUIRED_SECRETS = (
     "JWT_SECRET",
@@ -34,7 +35,9 @@ def run_preflight_checks(env: Mapping[str, str] | None = None) -> list[str]:
 
     environment = cfg.get("ENVIRONMENT", "development").strip().lower()
     if environment != "production":
-        errors.append(f"ENVIRONMENT must be 'production' for launch preflight (got {environment!r})")
+        errors.append(
+            f"ENVIRONMENT must be 'production' for launch preflight (got {environment!r})"
+        )
 
     for key in _REQUIRED_SECRETS:
         val = cfg.get(key, "").strip()
@@ -45,13 +48,19 @@ def run_preflight_checks(env: Mapping[str, str] | None = None) -> list[str]:
 
     db_url = cfg.get("DATABASE_URL_MAIN", "").strip()
     if not db_url.startswith(("postgres://", "postgresql://")):
-        errors.append("DATABASE_URL_MAIN must be a valid postgres:// or postgresql:// URI")
+        errors.append(
+            "DATABASE_URL_MAIN must be a valid postgres:// or postgresql:// URI"
+        )
     elif "sslmode=require" not in db_url and "sslmode=verify-full" not in db_url:
-        errors.append("DATABASE_URL_MAIN must enforce TLS (sslmode=require or sslmode=verify-full)")
+        errors.append(
+            "DATABASE_URL_MAIN must enforce TLS (sslmode=require or sslmode=verify-full)"
+        )
 
     paystack_key = cfg.get("PAYSTACK_SECRET_KEY", "").strip()
     if paystack_key and not paystack_key.startswith("sk_live_"):
-        errors.append("PAYSTACK_SECRET_KEY must be a live key (sk_live_...) in production")
+        errors.append(
+            "PAYSTACK_SECRET_KEY must be a live key (sk_live_...) in production"
+        )
 
     at_env = cfg.get("AT_ENVIRONMENT", "").strip().lower()
     if at_env != "production":
@@ -65,7 +74,9 @@ def run_preflight_checks(env: Mapping[str, str] | None = None) -> list[str]:
         if not phash.startswith("$2"):
             errors.append(f"{role_prefix}_PIN_HASH must be a bcrypt hash")
         elif phash in _CI_PUBLIC_HASHES:
-            errors.append(f"{role_prefix}_PIN_HASH is still using the public CI test PIN hash")
+            errors.append(
+                f"{role_prefix}_PIN_HASH is still using the public CI test PIN hash"
+            )
 
     return errors
 

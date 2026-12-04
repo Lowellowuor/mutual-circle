@@ -15,6 +15,7 @@ Flow:
 Only Tier 2 requests (>= KES 500 and < KES 5000) hit this queue.
 Tier 1 auto-verifies; Tier 3 uses the OCR flow in admin/ocr.py.
 """
+
 import asyncpg
 
 from mtc.audit.log import append_audit
@@ -23,6 +24,7 @@ from mtc.notifications.service import notify
 
 class EvidenceConflict(Exception):
     """Raised when a request is not in a state that can be approved/rejected."""
+
     def __init__(self, reason: str):
         super().__init__(reason)
         self.reason = reason
@@ -52,7 +54,8 @@ async def list_evidence_queue(conn: asyncpg.Connection) -> list[dict]:
             "status": r["status"],
             "evidence_submitted_at": (
                 r["evidence_submitted_at"].isoformat()
-                if r["evidence_submitted_at"] else None
+                if r["evidence_submitted_at"]
+                else None
             ),
             "created_at": r["created_at"].isoformat(),
         }
@@ -81,9 +84,7 @@ async def approve_evidence(
                 f"Only Tier 2 requests use photo evidence (got tier {req['tier']})"
             )
         if req["status"] != "pending_check":
-            raise EvidenceConflict(
-                f"Cannot approve in status '{req['status']}'"
-            )
+            raise EvidenceConflict(f"Cannot approve in status '{req['status']}'")
         if not req["evidence_photo_path"]:
             raise EvidenceConflict("No photo evidence attached")
 
@@ -92,7 +93,9 @@ async def approve_evidence(
             request_id,
         )
         await append_audit(
-            conn, actor_role="audit", actor_id=staff_id,
+            conn,
+            actor_role="audit",
+            actor_id=staff_id,
             action=f"Approved photo evidence for {request_id}",
             target_hash=req["hashed_object_id"],
             metadata={
@@ -103,7 +106,10 @@ async def approve_evidence(
         )
 
     await notify(
-        conn, req["token_hash"], request_id, "verified",
+        conn,
+        req["token_hash"],
+        request_id,
+        "verified",
         {"ref": req["hashed_object_id"]},
     )
 
@@ -136,16 +142,16 @@ async def reject_evidence(
                 f"Only Tier 2 requests use photo evidence (got tier {req['tier']})"
             )
         if req["status"] != "pending_check":
-            raise EvidenceConflict(
-                f"Cannot reject in status '{req['status']}'"
-            )
+            raise EvidenceConflict(f"Cannot reject in status '{req['status']}'")
 
         await conn.execute(
             "UPDATE requests SET status = 'rejected', updated_at = now() WHERE id = $1",
             request_id,
         )
         await append_audit(
-            conn, actor_role="audit", actor_id=staff_id,
+            conn,
+            actor_role="audit",
+            actor_id=staff_id,
             action=f"Rejected photo evidence for {request_id}: {reason}",
             target_hash=req["hashed_object_id"],
             metadata={
@@ -156,7 +162,10 @@ async def reject_evidence(
         )
 
     await notify(
-        conn, req["token_hash"], request_id, "evidence_rejected",
+        conn,
+        req["token_hash"],
+        request_id,
+        "evidence_rejected",
         {"ref": req["hashed_object_id"], "reason": reason},
     )
 

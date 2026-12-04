@@ -1,4 +1,5 @@
 """Streaming, magic-byte-validated, encrypted-at-rest evidence storage."""
+
 import base64
 import hashlib
 from pathlib import Path
@@ -19,7 +20,11 @@ _MAGIC_SIGNATURES: list[tuple[bytes, str, str]] = [
 
 
 def _fernet() -> Fernet:
-    raw = (settings.messaging_encryption_key or settings.jwt_secret or "dev-evidence-fallback-key").encode("utf-8")
+    raw = (
+        settings.messaging_encryption_key
+        or settings.jwt_secret
+        or "dev-evidence-fallback-key"
+    ).encode("utf-8")
     digest = hashlib.sha256(raw).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
 

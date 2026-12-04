@@ -8,14 +8,15 @@ and all verification uses HMAC-SHA256 hashes.
 The end-to-end STK test that lived here was removed with the Daraja
 integration (Paystack payments store no phone numbers).
 """
+
 import pytest
 
 from mtc.crypto import decrypt_phone, encrypt_phone, hash_phone
 
-
 # ---------------------------------------------------------------------------
 # Crypto roundtrip
 # ---------------------------------------------------------------------------
+
 
 def test_encrypt_decrypt_roundtrip():
     plain = "+254711000001"
@@ -48,6 +49,7 @@ def test_decrypt_with_wrong_key_raises():
 # ---------------------------------------------------------------------------
 # Hash determinism + normalization
 # ---------------------------------------------------------------------------
+
 
 def test_hash_is_deterministic():
     assert hash_phone("+254711000001") == hash_phone("+254711000001")

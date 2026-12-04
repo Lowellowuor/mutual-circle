@@ -18,16 +18,15 @@ Properties enforced by this schema:
   3. Every entry has a self-hash covering its own content
      → tampering with a single row is detectable
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
-import sqlalchemy as sa
 
-
-revision: str = '001_ledger'
-down_revision: Union[str, None] = '000_baseline'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+revision: str = "001_ledger"
+down_revision: str | None = "000_baseline"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -45,7 +44,9 @@ def upgrade() -> None:
             created_at            TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
-    op.execute("CREATE UNIQUE INDEX ledger_object_hash_unique ON ledger_entries (object_hash)")
+    op.execute(
+        "CREATE UNIQUE INDEX ledger_object_hash_unique ON ledger_entries (object_hash)"
+    )
     op.execute("CREATE INDEX ledger_created_idx ON ledger_entries (created_at DESC)")
 
 

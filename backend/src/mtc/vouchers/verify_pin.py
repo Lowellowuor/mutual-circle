@@ -1,4 +1,5 @@
 """Unified PIN verification -- locker-scoped and non-blocking bcrypt."""
+
 import logging
 from typing import Any
 
@@ -40,7 +41,9 @@ async def verify_and_redeem_pin(
         scope,
     )
     if lock_row and lock_row["is_locked"]:
-        raise PinLockedError("Too many invalid PIN attempts; locker verification temporarily locked")
+        raise PinLockedError(
+            "Too many invalid PIN attempts; locker verification temporarily locked"
+        )
 
     # 1. Try partner vouchers (only when not a physical locker-only callback)
     if locker_id is None:
@@ -53,7 +56,9 @@ async def verify_and_redeem_pin(
         for v in voucher_rows:
             if await verify_secret(pin, v["pin_hash"]):
                 async with conn.transaction():
-                    await conn.execute("DELETE FROM pin_lockouts WHERE scope_key = $1", scope)
+                    await conn.execute(
+                        "DELETE FROM pin_lockouts WHERE scope_key = $1", scope
+                    )
                     await conn.execute(
                         "UPDATE vouchers SET status = 'redeemed' WHERE id = $1",
                         v["id"],
@@ -66,7 +71,8 @@ async def verify_and_redeem_pin(
                         """INSERT INTO voucher_redemptions
                            (voucher_id, partner_name, amount_pence, status)
                            VALUES ($1, $2, 0, 'success')""",
-                        v["id"], f"Redemption-{source_hint}",
+                        v["id"],
+                        f"Redemption-{source_hint}",
                     )
                 return {"request_id": str(v["request_id"]), "source": "voucher"}
 
@@ -83,7 +89,9 @@ async def verify_and_redeem_pin(
                      lower(COALESCE(metadata->>'locker_id', '')) = lower($3)
                      OR lower(COALESCE(metadata->>'location', '')) LIKE '%' || lower($3) || '%'
                  )""",
-            request_id, pin_last4, locker_id.strip(),
+            request_id,
+            pin_last4,
+            locker_id.strip(),
         )
     elif locker_id:
         swap_rows = await conn.fetch(
@@ -96,7 +104,8 @@ async def verify_and_redeem_pin(
                      lower(COALESCE(metadata->>'locker_id', '')) = lower($2)
                      OR lower(COALESCE(metadata->>'location', '')) LIKE '%' || lower($2) || '%'
                  )""",
-            pin_last4, locker_id.strip(),
+            pin_last4,
+            locker_id.strip(),
         )
     else:
         swap_rows = await conn.fetch(
@@ -114,7 +123,9 @@ async def verify_and_redeem_pin(
             continue
         if await verify_secret(pin, stored_hash):
             async with conn.transaction():
-                await conn.execute("DELETE FROM pin_lockouts WHERE scope_key = $1", scope)
+                await conn.execute(
+                    "DELETE FROM pin_lockouts WHERE scope_key = $1", scope
+                )
                 await conn.execute(
                     "UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1",
                     r["id"],
@@ -145,9 +156,13 @@ async def verify_and_redeem_pin(
                  END,
                  updated_at = now()
            RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS is_locked""",
-        scope, MAX_PIN_FAILURES, LOCKOUT_MINUTES,
+        scope,
+        MAX_PIN_FAILURES,
+        LOCKOUT_MINUTES,
     )
     if updated and updated["is_locked"]:
-        raise PinLockedError("Too many invalid PIN attempts; locker verification temporarily locked")
+        raise PinLockedError(
+            "Too many invalid PIN attempts; locker verification temporarily locked"
+        )
 
     return None

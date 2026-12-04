@@ -6,6 +6,7 @@ management before production).
 Each partner sees their own reconciliation: which requests they fulfil, what
 they're owed, and can confirm delivery.
 """
+
 import csv
 import io
 import logging
@@ -63,10 +64,16 @@ async def public_partners(conn: asyncpg.Connection = Depends(get_conn)):
     }
     return {
         "partners": [
-            {"id": r["id"], "name": r["name"], "type": r["type"], "region": regions.get(r["id"], "Kenya")}
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "type": r["type"],
+                "region": regions.get(r["id"], "Kenya"),
+            }
             for r in rows
         ]
     }
+
 
 @router.get("/me")
 async def partner_me(partner: dict = Depends(authenticate_partner_request)):
@@ -108,7 +115,9 @@ async def partner_redemptions(
                     "tier": r["tier"],
                     "created_at": r["created_at"].isoformat(),
                     "confirmed": r["confirmation_id"] is not None,
-                    "confirmed_at": r["confirmed_at"].isoformat() if r["confirmed_at"] else None,
+                    "confirmed_at": r["confirmed_at"].isoformat()
+                    if r["confirmed_at"]
+                    else None,
                 }
                 for r in rows
             ],
@@ -135,7 +144,9 @@ async def partner_redemptions(
                     "status": r["status"],
                     "created_at": r["created_at"].isoformat(),
                     "confirmed": r["confirmation_id"] is not None,
-                    "confirmed_at": r["confirmed_at"].isoformat() if r["confirmed_at"] else None,
+                    "confirmed_at": r["confirmed_at"].isoformat()
+                    if r["confirmed_at"]
+                    else None,
                 }
                 for r in rows
             ],
@@ -151,7 +162,8 @@ async def partner_redemptions(
                  ON c.request_id = vr.voucher_id AND c.partner_id = $1
                WHERE v.partner_name = $2
                ORDER BY vr.created_at DESC LIMIT 200""",
-            partner["id"], pname,
+            partner["id"],
+            pname,
         )
         return {
             "kind": "retail",
@@ -171,7 +183,9 @@ async def partner_redemptions(
 
 
 class ConfirmBody(BaseModel):
-    confirmation_type: str = Field(default="settled", pattern="^(delivered|settled|disputed)$")
+    confirmation_type: str = Field(
+        default="settled", pattern="^(delivered|settled|disputed)$"
+    )
     note: str = Field(default="", max_length=500)
 
 
@@ -182,7 +196,9 @@ async def confirm_request(
     partner: dict = Depends(authenticate_partner_request),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    req = await conn.fetchrow("SELECT id, token_hash, status FROM requests WHERE id = $1", request_id)
+    req = await conn.fetchrow(
+        "SELECT id, token_hash, status FROM requests WHERE id = $1", request_id
+    )
     if req is None:
         raise HTTPException(404, "Request not found")
     try:
@@ -193,9 +209,15 @@ async def confirm_request(
                ON CONFLICT (partner_id, request_id) DO UPDATE
                SET confirmation_type = EXCLUDED.confirmation_type,
                    note = EXCLUDED.note""",
-            partner["id"], request_id, body.confirmation_type, body.note,
+            partner["id"],
+            request_id,
+            body.confirmation_type,
+            body.note,
         )
-        if body.confirmation_type in ("delivered", "settled") and req["status"] == "submitted_to_partner":
+        if (
+            body.confirmation_type in ("delivered", "settled")
+            and req["status"] == "submitted_to_partner"
+        ):
             await conn.execute(
                 "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
                 request_id,
@@ -203,22 +225,32 @@ async def confirm_request(
             partner_name = "the institution"
             try:
                 prow = await conn.fetchrow(
-                    "SELECT name FROM partners WHERE id = $1", partner["id"],
+                    "SELECT name FROM partners WHERE id = $1",
+                    partner["id"],
                 )
                 if prow and prow.get("name"):
                     partner_name = prow["name"]
             except Exception as exc:
                 logger.warning(
                     "[partners.confirm_request] partner name lookup failed for partner_id=%s: %s",
-                    partner["id"], exc,
+                    partner["id"],
+                    exc,
                 )
             from mtc.notifications.service import notify
+
             await notify(
-                conn, req["token_hash"], request_id, "pool_fulfilled",
+                conn,
+                req["token_hash"],
+                request_id,
+                "pool_fulfilled",
                 {"partner": partner_name, "ref": "REF-" + request_id[:8].upper()},
             )
 
-        return {"ok": True, "request_id": request_id, "confirmation_type": body.confirmation_type}
+        return {
+            "ok": True,
+            "request_id": request_id,
+            "confirmation_type": body.confirmation_type,
+        }
     except Exception as exc:
         raise HTTPException(500, f"Confirmation failed: {exc}")
 
@@ -241,23 +273,35 @@ async def partner_statement(
     )
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow([
-        "request_id", "category", "amount_pence", "hashed_object_id",
-        "status", "created_at", "partner_confirmation", "confirmed_at",
-    ])
+    writer.writerow(
+        [
+            "request_id",
+            "category",
+            "amount_pence",
+            "hashed_object_id",
+            "status",
+            "created_at",
+            "partner_confirmation",
+            "confirmed_at",
+        ]
+    )
     for r in rows:
-        writer.writerow([
-            str(r["id"]),
-            r["category"],
-            r["amount_pence"],
-            r["hashed_object_id"] or "",
-            r["status"],
-            r["created_at"].isoformat(),
-            r["confirmation_type"] or "pending",
-            r["confirmed_at"].isoformat() if r["confirmed_at"] else "",
-        ])
+        writer.writerow(
+            [
+                str(r["id"]),
+                r["category"],
+                r["amount_pence"],
+                r["hashed_object_id"] or "",
+                r["status"],
+                r["created_at"].isoformat(),
+                r["confirmation_type"] or "pending",
+                r["confirmed_at"].isoformat() if r["confirmed_at"] else "",
+            ]
+        )
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="mutual-circle-statement-{partner["id"]}.csv"'},
+        headers={
+            "Content-Disposition": f'attachment; filename="mutual-circle-statement-{partner["id"]}.csv"'
+        },
     )

@@ -22,13 +22,15 @@ Revision ID: 011_pledges_payment_status
 Revises: 010_requests_pin_last4
 Create Date: 2026-11-13
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
 revision: str = "011_pledges_payment_status"
-down_revision: Union[str, None] = "010_requests_pin_last4"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "010_requests_pin_last4"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -70,5 +72,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE pledges DROP CONSTRAINT IF EXISTS chk_pledges_payment_status")
+    op.execute(
+        "ALTER TABLE pledges DROP CONSTRAINT IF EXISTS chk_pledges_payment_status"
+    )
     op.execute("ALTER TABLE pledges DROP COLUMN IF EXISTS payment_status")

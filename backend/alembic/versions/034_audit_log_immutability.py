@@ -3,13 +3,15 @@
 Revision ID: 034_audit_log_immutability
 Revises: 033_auth_otp_channel_lockdown
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
 revision: str = "034_audit_log_immutability"
-down_revision: Union[str, None] = "033_auth_otp_channel_lockdown"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "033_auth_otp_channel_lockdown"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

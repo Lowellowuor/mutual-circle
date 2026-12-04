@@ -7,6 +7,7 @@ Neon notes:
   - Pooled hostname (-pooler) is PgBouncer; statement_cache_size=0 avoids
     "prepared statement already exists" errors.
 """
+
 import logging
 import os
 from urllib.parse import urlparse

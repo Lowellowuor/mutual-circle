@@ -10,6 +10,7 @@ Anchors use LEDGER_ANCHOR_HMAC_KEY. Compromise of one does not compromise
 the other. To upgrade to public (Ed25519) verification later, add a new
 scheme value and a new sign path; historical hmac-v1 anchors remain valid.
 """
+
 import base64
 import csv
 import hashlib
@@ -27,25 +28,39 @@ def canonical_bytes(value: dict) -> bytes:
 def render_ledger_csv(rows) -> bytes:
     buf = io.StringIO(newline="")
     writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow([
-        "id", "object_hash", "category", "amount_pence",
-        "previous_entry_hash", "entry_hash", "created_at",
-    ])
+    writer.writerow(
+        [
+            "id",
+            "object_hash",
+            "category",
+            "amount_pence",
+            "previous_entry_hash",
+            "entry_hash",
+            "created_at",
+        ]
+    )
     for row in rows:
-        writer.writerow([
-            str(row["id"]),
-            row["object_hash"],
-            row["category"],
-            int(row["amount_pence"]),
-            row["previous_entry_hash"],
-            row["entry_hash"],
-            row["created_at"].astimezone(UTC).isoformat(),
-        ])
+        writer.writerow(
+            [
+                str(row["id"]),
+                row["object_hash"],
+                row["category"],
+                int(row["amount_pence"]),
+                row["previous_entry_hash"],
+                row["entry_hash"],
+                row["created_at"].astimezone(UTC).isoformat(),
+            ]
+        )
     return buf.getvalue().encode("utf-8")
 
 
-def make_anchor(csv_bytes: bytes, *, entry_count: int, head_hash: str,
-                anchored_at: datetime | None = None) -> dict:
+def make_anchor(
+    csv_bytes: bytes,
+    *,
+    entry_count: int,
+    head_hash: str,
+    anchored_at: datetime | None = None,
+) -> dict:
     anchored_at = anchored_at or datetime.now(UTC)
     return {
         "version": 1,

@@ -1,4 +1,5 @@
 """Donor contributions — blind pooled giving, leaderboard, profile."""
+
 import logging
 import uuid
 
@@ -42,7 +43,9 @@ async def create_donation(
     idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    cached = await idempotency.check_or_claim(conn, idempotency_key, "donation", donor_hash)
+    cached = await idempotency.check_or_claim(
+        conn, idempotency_key, "donation", donor_hash
+    )
     if cached is not None:
         return cached
 
@@ -54,7 +57,10 @@ async def create_donation(
             """INSERT INTO donor_contributions
                    (donor_hash, amount_pence, is_anonymous, opt_in_ledger, status)
                VALUES ($1, $2, $3, $4, 'unpaid') RETURNING id, created_at""",
-            donor_hash, body.amount_pence, body.is_anonymous, body.opt_in_ledger,
+            donor_hash,
+            body.amount_pence,
+            body.is_anonymous,
+            body.opt_in_ledger,
         )
         response = {
             "id": str(row["id"]),
@@ -64,7 +70,9 @@ async def create_donation(
             "status": "unpaid",
             "created_at": row["created_at"].isoformat(),
         }
-        await idempotency.complete(conn, idempotency_key, "donation", donor_hash, response)
+        await idempotency.complete(
+            conn, idempotency_key, "donation", donor_hash, response
+        )
         return response
     except Exception:
         await idempotency.release(conn, idempotency_key, "donation", donor_hash)
@@ -173,12 +181,15 @@ async def update_profile(
             updated_at = now()
         RETURNING display_name, opt_in_ledger
         """,
-        donor_hash, body.display_name.strip(), body.opt_in_ledger,
+        donor_hash,
+        body.display_name.strip(),
+        body.opt_in_ledger,
     )
     return {
         "display_name": row["display_name"] or "",
         "opt_in_ledger": row["opt_in_ledger"],
     }
+
 
 @router.post("/{donation_id}/pay")
 async def pay_donation(
@@ -201,18 +212,25 @@ async def pay_donation(
         raise HTTPException(404, "Donation not found")
 
     try:
-        await check_ip_rate_limit(conn, ip_address=(request.client.host if request.client else "127.0.0.1"), endpoint="pay")
+        await check_ip_rate_limit(
+            conn,
+            ip_address=(request.client.host if request.client else "127.0.0.1"),
+            endpoint="pay",
+        )
     except RateLimitExceeded as e:
         raise HTTPException(429, detail=e.reason)
 
-    cached = await idempotency.check_or_claim(conn, idempotency_key, "donation_pay", donor_hash)
+    cached = await idempotency.check_or_claim(
+        conn, idempotency_key, "donation_pay", donor_hash
+    )
     if cached is not None:
         return cached
 
     try:
         row = await conn.fetchrow(
             "SELECT id, amount_pence, status FROM donor_contributions WHERE id = $1 AND donor_hash = $2",
-            donation_uuid, donor_hash,
+            donation_uuid,
+            donor_hash,
         )
         if not row:
             raise HTTPException(404, "Donation not found")
@@ -228,7 +246,9 @@ async def pay_donation(
             email=body.email if body else None,
         )
         response = {"ok": True, **checkout}
-        await idempotency.complete(conn, idempotency_key, "donation_pay", donor_hash, response)
+        await idempotency.complete(
+            conn, idempotency_key, "donation_pay", donor_hash, response
+        )
         return response
     except PaymentConflict as e:
         await idempotency.release(conn, idempotency_key, "donation_pay", donor_hash)

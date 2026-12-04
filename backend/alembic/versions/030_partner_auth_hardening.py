@@ -3,14 +3,15 @@
 Revision ID: 030_partner_auth_hardening
 Revises: 029_ledger_anchors
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
 
 revision: str = "030_partner_auth_hardening"
-down_revision: Union[str, None] = "029_ledger_anchors"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "029_ledger_anchors"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -40,9 +41,7 @@ def upgrade() -> None:
             PRIMARY KEY (partner_id, nonce)
         )
     """)
-    op.execute(
-        "CREATE INDEX partner_nonces_expires_idx ON partner_nonces (expires_at)"
-    )
+    op.execute("CREATE INDEX partner_nonces_expires_idx ON partner_nonces (expires_at)")
 
     op.execute("""
         CREATE TABLE pin_lockouts (

@@ -6,6 +6,7 @@ stays at its previous value.
 
 R.U.T.H Section 4.1: rate limits per token (frequency and value).
 """
+
 from dataclasses import dataclass
 
 import asyncpg
@@ -47,19 +48,22 @@ async def consume_quota(
                 total_value_pence = rate_counters.total_value_pence + EXCLUDED.total_value_pence
             RETURNING request_count, total_value_pence
             """,
-            token_hash, value_pence,
+            token_hash,
+            value_pence,
         )
         count = row["request_count"]
         total = row["total_value_pence"]
         if count > MAX_REQUESTS_PER_DAY:
             raise RateLimitExceeded(
                 f"Daily request limit ({MAX_REQUESTS_PER_DAY}) reached for this token.",
-                count, total,
+                count,
+                total,
             )
         if total > MAX_VALUE_PENCE_PER_DAY:
             raise RateLimitExceeded(
                 f"Daily value limit ({MAX_VALUE_PENCE_PER_DAY // 100:,} KES) reached.",
-                count, total,
+                count,
+                total,
             )
         return RateState(request_count=count, total_value_pence=total)
 
@@ -95,5 +99,6 @@ async def check_ip_rate_limit(
         if count > limit:
             raise RateLimitExceeded(
                 f"Daily rate limit ({limit}) reached for this IP on {endpoint}.",
-                count, 0,
+                count,
+                0,
             )

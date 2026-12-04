@@ -1,4 +1,5 @@
 """Phase 17 verification: balance reconciliation drift & webhook lifecycle events."""
+
 import hashlib
 import hmac
 import json
@@ -16,7 +17,9 @@ from scripts import reconcile_paystack
 
 def _sign_v1(secret: str, raw_body: bytes) -> str:
     ts = str(int(time.time()))
-    digest = hmac.new(secret.encode("utf-8"), f"{ts}.".encode("utf-8") + raw_body, hashlib.sha512).hexdigest()
+    digest = hmac.new(
+        secret.encode("utf-8"), f"{ts}.".encode() + raw_body, hashlib.sha512
+    ).hexdigest()
     return f"t={ts},v1={digest}"
 
 
@@ -92,4 +95,6 @@ async def test_dispute_webhook_flags_and_deduplicates(monkeypatch):
         )
         assert int(count) == 1
         await conn.execute("DELETE FROM risk_flags WHERE target_hash = $1", flag_target)
-        await conn.execute("DELETE FROM paystack_webhook_events WHERE reference = $1", ref)
+        await conn.execute(
+            "DELETE FROM paystack_webhook_events WHERE reference = $1", ref
+        )

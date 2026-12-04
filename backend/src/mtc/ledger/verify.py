@@ -6,6 +6,7 @@ Walks the hash chain from oldest to newest. For each row:
 
 Any mismatch means either tampering or a bug. Both must be treated as failures.
 """
+
 import logging
 
 import asyncpg
@@ -30,8 +31,11 @@ async def verify_chain(conn: asyncpg.Connection) -> dict:
                 "brokenAt": str(r["id"]),
             }
         recomputed = compute_entry_hash(
-            r["previous_entry_hash"], r["object_hash"], r["category"],
-            r["amount_pence"], r["settled_by_hash"],
+            r["previous_entry_hash"],
+            r["object_hash"],
+            r["category"],
+            r["amount_pence"],
+            r["settled_by_hash"],
         )
         if recomputed != r["entry_hash"]:
             return {

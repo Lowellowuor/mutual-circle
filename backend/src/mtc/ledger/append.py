@@ -6,6 +6,7 @@ Enforces R.U.T.H Section 4.7:
   - Deduplicates on object_hash via UNIQUE constraint
   - Builds a hash chain so tampering is detectable
 """
+
 import hashlib
 import hmac
 import logging
@@ -58,7 +59,9 @@ async def append_entry(
             "ORDER BY created_at DESC, id DESC LIMIT 1 FOR UPDATE"
         )
         prev = prev_row["entry_hash"] if prev_row else "GENESIS"
-        entry_hash = compute_entry_hash(prev, object_hash, category, amount_pence, settled_by_hash)
+        entry_hash = compute_entry_hash(
+            prev, object_hash, category, amount_pence, settled_by_hash
+        )
 
         try:
             row = await conn.fetchrow(
@@ -67,9 +70,18 @@ async def append_entry(
                     previous_entry_hash, entry_hash)
                    VALUES ($1, $2, $3, $4, $5, $6)
                    RETURNING id""",
-                object_hash, category, amount_pence, settled_by_hash, prev, entry_hash,
+                object_hash,
+                category,
+                amount_pence,
+                settled_by_hash,
+                prev,
+                entry_hash,
             )
         except asyncpg.UniqueViolationError as exc:
             raise DuplicateObjectError(object_hash) from exc
 
-        return {"entry_id": str(row["id"]), "entry_hash": entry_hash, "previous_hash": prev}
+        return {
+            "entry_id": str(row["id"]),
+            "entry_hash": entry_hash,
+            "previous_hash": prev,
+        }

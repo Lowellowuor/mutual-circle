@@ -1,7 +1,5 @@
 """Intake surveys — state machine, k-anonymity, basket recommendation."""
-from unittest.mock import AsyncMock, patch
 
-import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
@@ -67,6 +65,7 @@ def _intake_body(rid, **kwargs):
 # Basket logic (pure functions — no DB)
 # ═══════════════════════════════════════════════════════════════════════
 
+
 def test_basket_grows_with_family_size():
     b1 = recommend_basket(1)
     b6 = recommend_basket(6)
@@ -104,6 +103,7 @@ def test_evaluate_under_tolerance_flags_confirm():
 # Intake submission
 # ═══════════════════════════════════════════════════════════════════════
 
+
 async def test_submit_intake_happy(client, clean_db):
     tok, rid = await _create_and_approve_request(client)
     r = await client.post(
@@ -120,8 +120,10 @@ async def test_submit_intake_happy(client, clean_db):
 
 
 async def test_submit_intake_wrong_token_404(client, clean_db):
-    tok_a, rid = await _create_and_approve_request(client, phone="+254700111111")
-    tok_b = (await client.post("/tokens", json={"phone": "+254700222222"})).json()["token"]
+    _tok_a, rid = await _create_and_approve_request(client, phone="+254700111111")
+    tok_b = (await client.post("/tokens", json={"phone": "+254700222222"})).json()[
+        "token"
+    ]
     r = await client.post(
         "/surveys/intake",
         headers={"X-Token": tok_b},
@@ -170,6 +172,7 @@ async def test_submit_intake_revision(client, clean_db):
 # Followup
 # ═══════════════════════════════════════════════════════════════════════
 
+
 async def test_followup_requires_collected(client, clean_db):
     tok, rid = await _create_and_approve_request(client)
     r = await client.post(
@@ -197,7 +200,9 @@ async def test_followup_happy(client, clean_db):
     survey_id = r.json()["survey_id"]
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute("UPDATE requests SET status = 'collected' WHERE id = $1", rid)
+        await conn.execute(
+            "UPDATE requests SET status = 'collected' WHERE id = $1", rid
+        )
     rf = await client.post(
         f"/surveys/{survey_id}/followup",
         headers={"X-Token": tok},
@@ -219,6 +224,7 @@ async def test_followup_happy(client, clean_db):
 # ═══════════════════════════════════════════════════════════════════════
 # Aggregate + privacy
 # ═══════════════════════════════════════════════════════════════════════
+
 
 async def test_aggregate_excludes_non_consent(client, clean_db):
     tok, rid = await _create_and_approve_request(client)
@@ -251,6 +257,7 @@ async def test_aggregate_k_anonymity_suppresses_small_buckets(client, clean_db):
 # ═══════════════════════════════════════════════════════════════════════
 # Status endpoint
 # ═══════════════════════════════════════════════════════════════════════
+
 
 async def test_status_reports_intake_available(client, clean_db):
     tok, rid = await _create_and_approve_request(client)

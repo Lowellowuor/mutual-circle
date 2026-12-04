@@ -4,6 +4,7 @@ FakeConn answers asyncpg calls by matching a SQL fragment, so tests do
 not depend on query order, and records every call so tests can assert
 what was (and was not) written.
 """
+
 import hashlib
 import hmac
 import json
@@ -60,7 +61,9 @@ class FakeConn:
 
     async def fetchrow(self, sql: str, *args):
         self.log.append(("fetchrow", sql, args))
-        return self._answer(self.fetchrow_map, sql, args, AssertionError(f"unexpected fetchrow: {sql}"))
+        return self._answer(
+            self.fetchrow_map, sql, args, AssertionError(f"unexpected fetchrow: {sql}")
+        )
 
     async def execute(self, sql: str, *args):
         self.log.append(("execute", sql, args))
@@ -130,12 +133,19 @@ def sign(body: bytes, secret: str = TEST_SECRET) -> str:
     return hmac.new(secret.encode(), body, hashlib.sha512).hexdigest()
 
 
-def webhook_request(event: dict[str, Any], secret: str = TEST_SECRET) -> tuple[bytes, dict[str, str]]:
+def webhook_request(
+    event: dict[str, Any], secret: str = TEST_SECRET
+) -> tuple[bytes, dict[str, str]]:
     raw = json.dumps(event).encode()
-    return raw, {"x-paystack-signature": sign(raw, secret), "Content-Type": "application/json"}
+    return raw, {
+        "x-paystack-signature": sign(raw, secret),
+        "Content-Type": "application/json",
+    }
 
 
-def charge_success(reference: str = "mc-don-abc123", amount: int = 250_000) -> dict[str, Any]:
+def charge_success(
+    reference: str = "mc-don-abc123", amount: int = 250_000
+) -> dict[str, Any]:
     return {
         "event": "charge.success",
         "data": {

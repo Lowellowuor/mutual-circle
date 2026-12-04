@@ -1,4 +1,5 @@
 """P13 verification: /metrics auth guard, /ledger/public pagination + TTL cache, and PyJWT session lifecycle."""
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -11,13 +12,17 @@ from mtc.routes.ledger_public import invalidate_public_ledger_cache
 
 @pytest.mark.asyncio
 async def test_metrics_requires_bearer_token_or_audit_session(monkeypatch):
-    monkeypatch.setattr(settings, "metrics_token", "prom-scrape-secret-token-32-chars!!")
+    monkeypatch.setattr(
+        settings, "metrics_token", "prom-scrape-secret-token-32-chars!!"
+    )
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         unauth = await client.get("/metrics")
         assert unauth.status_code == 401
 
-        bad = await client.get("/metrics", headers={"Authorization": "Bearer wrong-token"})
+        bad = await client.get(
+            "/metrics", headers={"Authorization": "Bearer wrong-token"}
+        )
         assert bad.status_code == 403
 
         ok = await client.get(
@@ -51,7 +56,9 @@ async def test_public_ledger_pagination_and_cache():
 async def test_pyjwt_session_create_verify_and_revoke():
     pool = await get_pool()
     async with pool.acquire() as conn:
-        created = await create_session(conn, staff_id="AUDIT-02", role="audit", mfa_verified=True)
+        created = await create_session(
+            conn, staff_id="AUDIT-02", role="audit", mfa_verified=True
+        )
         tok = created["session_token"]
         verified = await verify_session_token(conn, tok)
         assert verified is not None

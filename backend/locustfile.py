@@ -1,8 +1,9 @@
-﻿import hashlib
+import hashlib
 import hmac
 import json
 import os
 import random
+
 from locust import HttpUser, between, task
 
 
@@ -10,7 +11,9 @@ class MutualCircleFullOpsUser(HttpUser):
     wait_time = between(0.3, 1.2)
 
     def on_start(self):
-        self.secret = os.getenv("PAYSTACK_WEBHOOK_SECRET", "whsec_local_smoke_test_secret_32_chars!")
+        self.secret = os.getenv(
+            "PAYSTACK_WEBHOOK_SECRET", "whsec_local_smoke_test_secret_32_chars!"
+        )
         self.req_id = os.getenv("LOAD_TEST_REQUEST_UUID", "")
         self.inst_id = os.getenv("LOAD_TEST_INSTITUTION_UUID", "")
         self.pay_ref = os.getenv("LOAD_TEST_PAY_REF", "")
@@ -74,7 +77,10 @@ class MutualCircleFullOpsUser(HttpUser):
                 headers=self.donor_headers,
                 name="GET /api/v1/payments/verify/{ref}",
             )
-        if self.token_headers.get("X-Token") and len(self.token_headers["X-Token"]) >= 24:
+        if (
+            self.token_headers.get("X-Token")
+            and len(self.token_headers["X-Token"]) >= 24
+        ):
             with self.client.get(
                 "/api/v1/notifications/mine",
                 headers=self.token_headers,
@@ -88,15 +94,19 @@ class MutualCircleFullOpsUser(HttpUser):
 
     @task(2)
     def paystack_webhook_confirmation(self):
-        raw_body = json.dumps({
-            "event": "transfer.success",
-            "data": {
-                "reference": f"TRF_{random.randint(100000, 999999)}",
-                "amount": 500000,
-                "currency": "KES",
-            },
-        }).encode("utf-8")
-        sig = hmac.new(self.secret.encode("utf-8"), raw_body, hashlib.sha512).hexdigest()
+        raw_body = json.dumps(
+            {
+                "event": "transfer.success",
+                "data": {
+                    "reference": f"TRF_{random.randint(100000, 999999)}",
+                    "amount": 500000,
+                    "currency": "KES",
+                },
+            }
+        ).encode("utf-8")
+        sig = hmac.new(
+            self.secret.encode("utf-8"), raw_body, hashlib.sha512
+        ).hexdigest()
         hdrs = {
             "Content-Type": "application/json",
             "X-Paystack-Signature": sig,

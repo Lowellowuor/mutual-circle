@@ -1,4 +1,5 @@
 """Anchor route + flow tests (real DB)."""
+
 import hashlib
 
 import pytest_asyncio
@@ -40,12 +41,18 @@ async def test_head_after_entries_returns_last(client, clean_anchor_state):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await append_entry(
-            conn, object_hash="obj-1", category="utility",
-            amount_pence=1000, settled_by_hash="s-1",
+            conn,
+            object_hash="obj-1",
+            category="utility",
+            amount_pence=1000,
+            settled_by_hash="s-1",
         )
         last = await append_entry(
-            conn, object_hash="obj-2", category="donation",
-            amount_pence=2000, settled_by_hash="s-2",
+            conn,
+            object_hash="obj-2",
+            category="donation",
+            amount_pence=2000,
+            settled_by_hash="s-2",
         )
     r = await client.get("/ledger/head")
     assert r.status_code == 200
@@ -64,8 +71,11 @@ async def test_anchors_after_publish_returns_it(client, clean_anchor_state):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await append_entry(
-            conn, object_hash="obj-1", category="utility",
-            amount_pence=1000, settled_by_hash="s-1",
+            conn,
+            object_hash="obj-1",
+            category="utility",
+            amount_pence=1000,
+            settled_by_hash="s-1",
         )
         anchor_id = await conn.fetchval(
             "INSERT INTO ledger_anchors "
@@ -88,8 +98,11 @@ async def test_csv_as_of_anchor_matches_snapshot(client, clean_anchor_state):
     async with pool.acquire() as conn:
         for i in range(3):
             await append_entry(
-                conn, object_hash=f"obj-{i}", category="utility",
-                amount_pence=1000 * (i + 1), settled_by_hash=f"s-{i}",
+                conn,
+                object_hash=f"obj-{i}",
+                category="utility",
+                amount_pence=1000 * (i + 1),
+                settled_by_hash=f"s-{i}",
             )
     r1 = await client.get("/ledger/public.csv")
     snapshot_sha = hashlib.sha256(r1.content).hexdigest()
@@ -105,8 +118,11 @@ async def test_csv_as_of_anchor_matches_snapshot(client, clean_anchor_state):
             snapshot_sha,
         )
         await append_entry(
-            conn, object_hash="obj-post-anchor", category="donation",
-            amount_pence=9999, settled_by_hash="s-post",
+            conn,
+            object_hash="obj-post-anchor",
+            category="donation",
+            amount_pence=9999,
+            settled_by_hash="s-post",
         )
 
     r2 = await client.get(f"/ledger/public.csv?anchor_id={anchor_id}")
@@ -127,8 +143,11 @@ async def test_csv_default_returns_current_state(client, clean_anchor_state):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await append_entry(
-            conn, object_hash="obj-x", category="utility",
-            amount_pence=500, settled_by_hash="s-x",
+            conn,
+            object_hash="obj-x",
+            category="utility",
+            amount_pence=500,
+            settled_by_hash="s-x",
         )
     r = await client.get("/ledger/public.csv")
     assert r.status_code == 200

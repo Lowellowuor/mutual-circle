@@ -1,4 +1,5 @@
 """Intake surveys — household context, giving-back intent, aggregate stats."""
+
 from __future__ import annotations
 
 import hashlib
@@ -52,7 +53,9 @@ class IntakeBody(BaseModel):
     ]
     primary_need: Literal["food", "utilities", "school_fees", "hospital", "rent"]
     urgency: Literal["today", "this_week", "this_month"] = "this_week"
-    duration_in_need: Literal["less_than_month", "1_to_6_months", "over_6_months"] = "less_than_month"
+    duration_in_need: Literal["less_than_month", "1_to_6_months", "over_6_months"] = (
+        "less_than_month"
+    )
     willing_to_give_back: bool | None = None
     consent_to_aggregate: bool = False
     consent_to_followup: bool = False
@@ -79,14 +82,18 @@ async def submit_intake(
         async with requester_rls_scope(conn, token):
             req = await conn.fetchrow(
                 "SELECT id, status FROM requests WHERE id = $1 AND token_hash = $2",
-                body.request_id, token,
+                body.request_id,
+                token,
             )
         if not req:
             raise HTTPException(404, "Request not found or token does not own it")
     else:
         # Standalone survey: require at least a valid token
-        valid = await conn.fetchrow("SELECT id FROM staff_sessions LIMIT 1") # dummy check to ensure DB is up
-        if not valid: pass # just let it through, token was checked by dependency
+        valid = await conn.fetchrow(
+            "SELECT id FROM staff_sessions LIMIT 1"
+        )  # dummy check to ensure DB is up
+        if not valid:
+            pass  # just let it through, token was checked by dependency
     if req and req["status"] not in INTAKE_ALLOWED_STATUSES:
         raise HTTPException(
             409,
@@ -97,7 +104,9 @@ async def submit_intake(
     ip_hash = _hash_ip(request)
 
     existing = await conn.fetchrow(
-        "SELECT id FROM intake_surveys WHERE request_id = $1 OR (request_id IS NULL AND token_hash = $2)", body.request_id, token
+        "SELECT id FROM intake_surveys WHERE request_id = $1 OR (request_id IS NULL AND token_hash = $2)",
+        body.request_id,
+        token,
     )
     if existing:
         await conn.execute(
@@ -118,10 +127,18 @@ async def submit_intake(
                    updated_at = now()
                WHERE id = $1""",
             existing["id"],
-            body.family_size, body.work_status, body.industry, body.primary_need,
-            body.urgency, body.duration_in_need, body.willing_to_give_back,
-            body.consent_to_aggregate, body.consent_to_followup,
-            body.submitted_via, ip_hash, body.time_to_complete_ms,
+            body.family_size,
+            body.work_status,
+            body.industry,
+            body.primary_need,
+            body.urgency,
+            body.duration_in_need,
+            body.willing_to_give_back,
+            body.consent_to_aggregate,
+            body.consent_to_followup,
+            body.submitted_via,
+            ip_hash,
+            body.time_to_complete_ms,
         )
         survey_id = existing["id"]
         revision = True
@@ -134,10 +151,20 @@ async def submit_intake(
                     submitted_via, ip_hash, time_to_complete_ms)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
                RETURNING id""",
-            body.request_id, token, body.family_size, body.work_status, body.industry,
-            body.primary_need, body.urgency, body.duration_in_need, body.willing_to_give_back,
-            body.consent_to_aggregate, body.consent_to_followup,
-            body.submitted_via, ip_hash, body.time_to_complete_ms,
+            body.request_id,
+            token,
+            body.family_size,
+            body.work_status,
+            body.industry,
+            body.primary_need,
+            body.urgency,
+            body.duration_in_need,
+            body.willing_to_give_back,
+            body.consent_to_aggregate,
+            body.consent_to_followup,
+            body.submitted_via,
+            ip_hash,
+            body.time_to_complete_ms,
         )
         survey_id = row["id"]
         revision = False
@@ -145,7 +172,11 @@ async def submit_intake(
     basket = recommend_basket(body.family_size)
     logger.info(
         "Intake survey %s request=%s family_size=%d via=%s revision=%s",
-        survey_id, body.request_id, body.family_size, body.submitted_via, revision,
+        survey_id,
+        body.request_id,
+        body.family_size,
+        body.submitted_via,
+        revision,
     )
     return {
         "ok": True,
@@ -164,7 +195,8 @@ async def submit_followup(
 ):
     """Submit the post-collection followup (would you give back?)."""
     survey = await conn.fetchrow(
-        "SELECT id, request_id FROM intake_surveys WHERE id = $1", survey_id,
+        "SELECT id, request_id FROM intake_surveys WHERE id = $1",
+        survey_id,
     )
     if not survey:
         raise HTTPException(404, "Survey not found")
@@ -172,7 +204,8 @@ async def submit_followup(
     async with requester_rls_scope(conn, token):
         req = await conn.fetchrow(
             "SELECT id, status FROM requests WHERE id = $1 AND token_hash = $2",
-            survey["request_id"], token,
+            survey["request_id"],
+            token,
         )
     if not req:
         raise HTTPException(403, "Token does not own this survey")
@@ -189,7 +222,10 @@ async def submit_followup(
                submitted_via = $4,
                updated_at = now()
            WHERE id = $1""",
-        survey_id, body.willing_to_give_back, body.willing_channels, body.submitted_via,
+        survey_id,
+        body.willing_to_give_back,
+        body.willing_channels,
+        body.submitted_via,
     )
     return {"ok": True, "survey_id": survey_id}
 
@@ -206,14 +242,16 @@ async def survey_status(
         async with requester_rls_scope(conn, token):
             req = await conn.fetchrow(
                 "SELECT id, status FROM requests WHERE id = $1 AND token_hash = $2",
-                request_id, token,
+                request_id,
+                token,
             )
         if not req:
             raise HTTPException(404, "Request not found")
 
     survey = await conn.fetchrow(
         "SELECT id, family_size, willing_to_give_back FROM intake_surveys WHERE token_hash = $1 AND (request_id = $2 OR $2 IS NULL) LIMIT 1",
-        token, request_id,
+        token,
+        request_id,
     )
     has_intake = survey is not None
     has_followup = bool(survey and survey["willing_to_give_back"] is not None)
@@ -223,7 +261,9 @@ async def survey_status(
         "request_status": req["status"] if req else "no_request",
         "has_intake": has_intake,
         "has_followup": has_followup,
-        "can_submit_intake": (req["status"] in INTAKE_ALLOWED_STATUSES) if req else True,
+        "can_submit_intake": (req["status"] in INTAKE_ALLOWED_STATUSES)
+        if req
+        else True,
         "can_submit_followup": (
             has_intake
             and not has_followup
@@ -307,12 +347,21 @@ async def aggregate(
             "for k-anonymity. No individual rows are ever returned."
         ),
         "consenting_total": fam["total_consenting"] if fam else 0,
-        "avg_family_size": float(fam["avg_family_size"]) if fam and fam["avg_family_size"] else None,
+        "avg_family_size": float(fam["avg_family_size"])
+        if fam and fam["avg_family_size"]
+        else None,
         "family_size_range": (
             [fam["min_size"], fam["max_size"]]
-            if fam and fam["min_size"] is not None else None
+            if fam and fam["min_size"] is not None
+            else None
         ),
-        "by_industry": [{"industry": r["bucket"], "count": r["n"]} for r in by_industry],
-        "by_work_status": [{"work_status": r["bucket"], "count": r["n"]} for r in by_work],
-        "by_primary_need": [{"primary_need": r["bucket"], "count": r["n"]} for r in by_need],
+        "by_industry": [
+            {"industry": r["bucket"], "count": r["n"]} for r in by_industry
+        ],
+        "by_work_status": [
+            {"work_status": r["bucket"], "count": r["n"]} for r in by_work
+        ],
+        "by_primary_need": [
+            {"primary_need": r["bucket"], "count": r["n"]} for r in by_need
+        ],
     }

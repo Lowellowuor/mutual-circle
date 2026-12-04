@@ -6,6 +6,7 @@ Conversion MUST use Decimal, not float: int(float("2.29") * 100) returns
 
 This module is the single place that conversion happens.
 """
+
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 

@@ -6,6 +6,7 @@ NameError inside the caller's try/except (notifications/service.py:119).
 
 These tests mock httpx.AsyncClient so no network is hit.
 """
+
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -14,10 +15,10 @@ import pytest
 from mtc.config import settings
 from mtc.sms.service import send_sms
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _mock_response(status_code: int = 200, json_body: dict | None = None) -> MagicMock:
     """Build a MagicMock that behaves like httpx.Response."""
@@ -68,6 +69,7 @@ FAILED_BODY = {
 # Config guards
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_send_sms_raises_if_api_key_missing(monkeypatch):
     monkeypatch.setattr(settings, "at_api_key", "", raising=False)
@@ -94,6 +96,7 @@ async def test_send_sms_raises_on_bad_phone(monkeypatch):
 # ---------------------------------------------------------------------------
 # Happy path
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_send_sms_happy_path(monkeypatch):
@@ -144,6 +147,7 @@ async def test_send_sms_production_endpoint(monkeypatch):
 # AT-level rejection (not a transport error)
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_send_sms_at_rejection_returns_ok_false(monkeypatch):
     monkeypatch.setattr(settings, "at_api_key", "k", raising=False)
@@ -165,6 +169,7 @@ async def test_send_sms_at_rejection_returns_ok_false(monkeypatch):
 # Transport errors
 # ---------------------------------------------------------------------------
 
+
 @pytest.mark.asyncio
 async def test_send_sms_raises_on_http_error(monkeypatch):
     monkeypatch.setattr(settings, "at_api_key", "k", raising=False)
@@ -174,9 +179,11 @@ async def test_send_sms_raises_on_http_error(monkeypatch):
     response = _mock_response(500, {})
     client = _mock_client(response)
 
-    with patch("mtc.sms.service.httpx.AsyncClient", return_value=client):
-        with pytest.raises(RuntimeError, match="transport failure"):
-            await send_sms(phone="+254711000001", message="hi")
+    with (
+        patch("mtc.sms.service.httpx.AsyncClient", return_value=client),
+        pytest.raises(RuntimeError, match="transport failure"),
+    ):
+        await send_sms(phone="+254711000001", message="hi")
 
 
 @pytest.mark.asyncio
@@ -190,14 +197,17 @@ async def test_send_sms_raises_on_timeout(monkeypatch):
     client.__aenter__ = AsyncMock(return_value=client)
     client.__aexit__ = AsyncMock(return_value=None)
 
-    with patch("mtc.sms.service.httpx.AsyncClient", return_value=client):
-        with pytest.raises(RuntimeError, match="transport failure"):
-            await send_sms(phone="+254711000001", message="hi")
+    with (
+        patch("mtc.sms.service.httpx.AsyncClient", return_value=client),
+        pytest.raises(RuntimeError, match="transport failure"),
+    ):
+        await send_sms(phone="+254711000001", message="hi")
 
 
 # ---------------------------------------------------------------------------
 # Integration with notifications/service.py
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.asyncio
 async def test_notification_service_swallows_send_sms_raise():
@@ -208,6 +218,7 @@ async def test_notification_service_swallows_send_sms_raise():
     get their notification row (in-app), so nothing else breaks.
     """
     from pathlib import Path
+
     src = Path("src/mtc/notifications/service.py").read_text(encoding="utf-8")
     assert "except Exception as exc:" in src
     assert "SMS send raised" in src

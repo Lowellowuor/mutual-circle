@@ -1,4 +1,5 @@
 """Mutual Circle API — main entrypoint."""
+
 import logging
 from contextlib import asynccontextmanager
 
@@ -80,8 +81,7 @@ def _validate_secrets() -> None:
         "METRICS_TOKEN": settings.metrics_token,
     }
     missing = [
-        name for name in _REQUIRED_SECRETS
-        if not values[name] or len(values[name]) < 32
+        name for name in _REQUIRED_SECRETS if not values[name] or len(values[name]) < 32
     ]
 
     if settings.environment == "production":
@@ -110,17 +110,19 @@ def _log_integration_status() -> None:
     """
     integrations = {
         "Paystack (donations + pledges)": bool(settings.paystack_secret_key),
-        "Africa's Talking (SMS)": all([
-            settings.at_api_key, settings.at_username,
-        ]),
+        "Africa's Talking (SMS)": all(
+            [
+                settings.at_api_key,
+                settings.at_username,
+            ]
+        ),
     }
     for name, configured in integrations.items():
         if configured:
             logger.info("Integration configured: %s", name)
         else:
             logger.warning(
-                "Integration NOT configured: %s. "
-                "Related routes will fail if called.",
+                "Integration NOT configured: %s. Related routes will fail if called.",
                 name,
             )
 
@@ -142,6 +144,7 @@ async def lifespan(app: FastAPI):
 def _check_staff_env_on_startup() -> None:
     import logging
     import os
+
     _logger = logging.getLogger(__name__)
     required = [
         ("STAFF_ENROL_ID", "STAFF_ENROL_PIN_HASH", "enrolment"),
@@ -150,14 +153,17 @@ def _check_staff_env_on_startup() -> None:
     ]
     missing = []
     for id_var, hash_var, role in required:
-        if not os.environ.get(id_var): missing.append(id_var + " (" + role + ")")
-        if not os.environ.get(hash_var): missing.append(hash_var + " (" + role + ")")
+        if not os.environ.get(id_var):
+            missing.append(id_var + " (" + role + ")")
+        if not os.environ.get(hash_var):
+            missing.append(hash_var + " (" + role + ")")
     if missing:
         env = os.environ.get("ENVIRONMENT", "development")
         msg = "Missing staff credentials: " + ", ".join(missing)
         if env in ("production", "staging"):
             raise RuntimeError(msg)
         _logger.warning(msg)
+
 
 _check_staff_env_on_startup()
 
@@ -192,12 +198,16 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         cors_headers["Access-Control-Allow-Credentials"] = "true"
     logger.exception(
         "Unhandled exception on %s %s: %s",
-        request.method, request.url.path, type(exc).__name__,
+        request.method,
+        request.url.path,
+        type(exc).__name__,
     )
     try:
         import os as _os_sentry
+
         if _os_sentry.getenv("SENTRY_DSN"):
             import sentry_sdk as _sentry_sdk
+
             _sentry_sdk.capture_exception(exc)
     except Exception:
         pass
@@ -231,6 +241,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     We surface a human-readable ``reason`` (first error's msg) plus the full
     ``errors`` array for clients that want to render field-specific feedback.
     """
+
     # Pydantic v2 stores raw exception objects in `ctx` for custom
     # validators (e.g. ValueError). Those are not JSON serializable, so
     # stringify every non-primitive before handing the list to JSONResponse.
@@ -261,10 +272,15 @@ class SecurityHeadersMiddleware(_SecBaseMiddleware):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
-        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        response.headers.setdefault(
+            "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+        )
         if settings.environment == "production":
-            response.headers.setdefault("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=63072000; includeSubDomains"
+            )
         return response
+
 
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestObservabilityMiddleware)

@@ -9,19 +9,21 @@ donations (new category: donation). Expand-only migration.
 
 Existing rows are all fulfilment categories and remain valid.
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
 
-
 revision: str = "027_category_donation"
-down_revision: Union[str, None] = "026_ledger_revenue_framing"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "026_ledger_revenue_framing"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_category_check")
+    op.execute(
+        "ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_category_check"
+    )
     op.execute("""
         ALTER TABLE ledger_entries ADD CONSTRAINT ledger_entries_category_check
         CHECK (category IN (
@@ -31,7 +33,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_category_check")
+    op.execute(
+        "ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_category_check"
+    )
     op.execute("""
         ALTER TABLE ledger_entries ADD CONSTRAINT ledger_entries_category_check
         CHECK (category IN (

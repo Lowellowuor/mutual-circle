@@ -1,4 +1,5 @@
 """FastAPI dependencies -- session lookup + role + production MFA enforcement."""
+
 import asyncpg
 from fastapi import Depends, Header, HTTPException
 
@@ -30,4 +31,5 @@ def require_role(role: str):
                 "TOTP MFA enrollment and verification required in production",
             )
         return session
+
     return dep

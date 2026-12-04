@@ -4,6 +4,7 @@ Callers pass the active `asyncpg.Connection` (inside their existing DB
 transaction) so outbox insertion commits or rolls back atomically with
 the primary state change.
 """
+
 import json
 from typing import Any
 

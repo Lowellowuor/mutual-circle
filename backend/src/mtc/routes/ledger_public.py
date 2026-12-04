@@ -1,4 +1,5 @@
 """Public ledger verification -- paginated & TTL-cached against full-table scan DoS."""
+
 import hashlib
 import threading
 import time
@@ -67,7 +68,11 @@ async def public_ledger(
             )
             if recomputed != r["entry_hash"]:
                 chain_ok = False
-                broken_at = {"index": idx, "reason": "tamper detected", "id": str(r["id"])}
+                broken_at = {
+                    "index": idx,
+                    "reason": "tamper detected",
+                    "id": str(r["id"]),
+                }
                 break
         except Exception as exc:
             chain_ok = False
@@ -172,5 +177,7 @@ async def public_ledger_csv(
     return Response(
         content=content,
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="mutual-circle-ledger.csv"'},
+        headers={
+            "Content-Disposition": 'attachment; filename="mutual-circle-ledger.csv"'
+        },
     )

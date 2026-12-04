@@ -15,31 +15,43 @@ MESSAGING_ENCRYPTION_KEY must be set before running this migration.
 Revision ID: 016_encrypt_mpesa_phone
 Revises: 015_partner_institutions
 """
-from typing import Sequence, Union
-from alembic import op
+
+from collections.abc import Sequence
+
 from sqlalchemy import text
 
+from alembic import op
+
 revision: str = "016_encrypt_mpesa_phone"
-down_revision: Union[str, None] = "015_partner_institutions"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "015_partner_institutions"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
     # SAFETY FIX: On fresh CI databases, expected_phone may not exist because
     # it was originally added manually in production and never captured in migrations.
-    op.execute("ALTER TABLE mpesa_transactions ADD COLUMN IF NOT EXISTS expected_phone TEXT")
-    
-    op.execute("ALTER TABLE mpesa_transactions ADD COLUMN IF NOT EXISTS expected_phone_encrypted TEXT")
-    op.execute("ALTER TABLE mpesa_transactions ADD COLUMN IF NOT EXISTS expected_phone_hash TEXT")
+    op.execute(
+        "ALTER TABLE mpesa_transactions ADD COLUMN IF NOT EXISTS expected_phone TEXT"
+    )
+
+    op.execute(
+        "ALTER TABLE mpesa_transactions ADD COLUMN IF NOT EXISTS expected_phone_encrypted TEXT"
+    )
+    op.execute(
+        "ALTER TABLE mpesa_transactions ADD COLUMN IF NOT EXISTS expected_phone_hash TEXT"
+    )
 
     # Backfill: read plaintext, encrypt + hash, write back
     from mtc.crypto import encrypt_phone, hash_phone
+
     bind = op.get_bind()
-    rows = bind.execute(text(
-        "SELECT checkout_request_id, expected_phone FROM mpesa_transactions "
-        "WHERE expected_phone IS NOT NULL AND expected_phone <> ''"
-    )).fetchall()
+    rows = bind.execute(
+        text(
+            "SELECT checkout_request_id, expected_phone FROM mpesa_transactions "
+            "WHERE expected_phone IS NOT NULL AND expected_phone <> ''"
+        )
+    ).fetchall()
 
     for row in rows:
         plain = row.expected_phone
@@ -80,24 +92,37 @@ def upgrade() -> None:
 def downgrade() -> None:
     # Downgrade restores the column shape but cannot restore plaintext from
     # ciphertext without the key. We re-decrypt with the current key.
-    op.execute("ALTER TABLE mpesa_transactions ADD COLUMN IF NOT EXISTS expected_phone TEXT")
+    op.execute(
+        "ALTER TABLE mpesa_transactions ADD COLUMN IF NOT EXISTS expected_phone TEXT"
+    )
 
     from mtc.crypto import decrypt_phone
+
     bind = op.get_bind()
-    rows = bind.execute(text(
-        "SELECT checkout_request_id, expected_phone_encrypted FROM mpesa_transactions "
-        "WHERE expected_phone_encrypted IS NOT NULL AND expected_phone_encrypted <> ''"
-    )).fetchall()
+    rows = bind.execute(
+        text(
+            "SELECT checkout_request_id, expected_phone_encrypted FROM mpesa_transactions "
+            "WHERE expected_phone_encrypted IS NOT NULL AND expected_phone_encrypted <> ''"
+        )
+    ).fetchall()
     for row in rows:
         try:
             plain = decrypt_phone(row.expected_phone_encrypted)
         except Exception:
             plain = ""  # cannot recover
         bind.execute(
-            text("UPDATE mpesa_transactions SET expected_phone = :p WHERE checkout_request_id = :cid"),
+            text(
+                "UPDATE mpesa_transactions SET expected_phone = :p WHERE checkout_request_id = :cid"
+            ),
             {"p": plain, "cid": row.checkout_request_id},
         )
 
-    op.execute("ALTER TABLE mpesa_transactions DROP CONSTRAINT IF EXISTS chk_mpesa_phone_hash_not_null_when_pending")
-    op.execute("ALTER TABLE mpesa_transactions DROP COLUMN IF EXISTS expected_phone_hash")
-    op.execute("ALTER TABLE mpesa_transactions DROP COLUMN IF EXISTS expected_phone_encrypted")
+    op.execute(
+        "ALTER TABLE mpesa_transactions DROP CONSTRAINT IF EXISTS chk_mpesa_phone_hash_not_null_when_pending"
+    )
+    op.execute(
+        "ALTER TABLE mpesa_transactions DROP COLUMN IF EXISTS expected_phone_hash"
+    )
+    op.execute(
+        "ALTER TABLE mpesa_transactions DROP COLUMN IF EXISTS expected_phone_encrypted"
+    )

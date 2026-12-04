@@ -13,11 +13,11 @@ tables existed in the live DB but no migration created them. Fresh
 deploy would have crashed on the first donor OTP request. See migration
 013_donor_auth_tables.
 """
+
 import pytest
 import pytest_asyncio
 
 from mtc.db.main import get_pool
-
 
 # Expected tables and their critical columns. Keep this in sync when
 # migrations add tables or columns. `None` means "assert existence only,
@@ -29,38 +29,77 @@ EXPECTED_TABLES = {
     "dedup_items": None,
     "depot_state": None,
     "donor_contributions": {"donor_hash", "amount_pence", "status"},
-    "donor_otp_challenges": {"phone_hash", "code_hash", "expires_at", "attempts", "send_count"},
+    "donor_otp_challenges": {
+        "phone_hash",
+        "code_hash",
+        "expires_at",
+        "attempts",
+        "send_count",
+    },
     "donor_profiles": {"donor_hash", "display_name", "opt_in_ledger"},
     "donor_sessions": {"id", "donor_hash", "phone_hash", "expires_at"},
     "helplines": None,
     "household_declarations": None,
     "idempotency_keys": None,
     "institutions": {"id", "name", "type", "paybill_number", "account_number"},
-    "institutional_payments": {"id", "request_id", "institution_id", "amount_pence", "status", "kplc_token"},
+    "institutional_payments": {
+        "id",
+        "request_id",
+        "institution_id",
+        "amount_pence",
+        "status",
+        "kplc_token",
+    },
     "intake_surveys": {
-        "id", "request_id", "token_hash", "family_size", "work_status", "industry",
-        "primary_need", "willing_to_give_back", "consent_to_aggregate",
+        "id",
+        "request_id",
+        "token_hash",
+        "family_size",
+        "work_status",
+        "industry",
+        "primary_need",
+        "willing_to_give_back",
+        "consent_to_aggregate",
         "verification_status",
     },
     "ledger_entries": {"object_hash", "entry_hash", "previous_entry_hash"},
     "locker_stock": None,
     "match_interests": None,
-    "mpesa_transactions": {"checkout_request_id", "expected_phone_encrypted", "expected_phone_hash", "target_table", "target_id"},
+    "mpesa_transactions": {
+        "checkout_request_id",
+        "expected_phone_encrypted",
+        "expected_phone_hash",
+        "target_table",
+        "target_id",
+    },
     "notifications": None,
     "opportunities": None,
     "partner_confirmations": None,
     "partners": None,
     "paystack_payments": {
-        "reference", "target_table", "target_id", "donor_hash",
-        "amount_pence", "currency", "status",
+        "reference",
+        "target_table",
+        "target_id",
+        "donor_hash",
+        "amount_pence",
+        "currency",
+        "status",
     },
     "pledges": {"id", "status", "payment_status", "type", "max_value_pence"},
     "requesters": {"token_hash", "phone_encrypted", "phone_hash"},
     "rate_counters": None,
     "requests": {
-        "id", "token_hash", "status", "payment_status",
-        "hashed_object_id", "amount_pence", "tier", "type", "category",
-        "evidence_photo_path", "evidence_submitted_at",
+        "id",
+        "token_hash",
+        "status",
+        "payment_status",
+        "hashed_object_id",
+        "amount_pence",
+        "tier",
+        "type",
+        "category",
+        "evidence_photo_path",
+        "evidence_submitted_at",
     },
     "risk_flags": None,
     "sms_sessions": None,
@@ -107,8 +146,8 @@ async def test_critical_columns_present(conn):
         missing = expected_cols - actual
         if missing:
             failures.append(f"  {table}: missing {sorted(missing)}")
-    assert not failures, (
-        "Missing columns after alembic upgrade head:\n" + "\n".join(failures)
+    assert not failures, "Missing columns after alembic upgrade head:\n" + "\n".join(
+        failures
     )
 
 
@@ -172,6 +211,8 @@ async def test_paystack_one_pending_payment_per_target(conn):
     row = await conn.fetchrow(
         "SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_paystack_payments_one_pending'"
     )
-    assert row is not None, "uq_paystack_payments_one_pending index missing — migration 023 didn't run"
+    assert row is not None, (
+        "uq_paystack_payments_one_pending index missing — migration 023 didn't run"
+    )
     idx = row["indexdef"].lower()
     assert "unique" in idx and "status = 'pending'" in idx, idx

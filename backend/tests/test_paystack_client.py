@@ -3,6 +3,7 @@
 httpx is mocked with httpx.MockTransport via the client's ``_transport``
 seam, so every request the client builds is inspected for real.
 """
+
 import json
 
 import httpx
@@ -12,7 +13,6 @@ from mtc.config import settings
 from mtc.paystack import client as paystack
 from mtc.paystack.client import PaystackError
 from mtc.paystack.payments import checkout_email
-
 from tests.paystack_fakes import TEST_SECRET
 
 
@@ -31,6 +31,7 @@ def mock_paystack(monkeypatch):
         def _record(request: httpx.Request) -> httpx.Response:
             seen.append(request)
             return handler(request)
+
         monkeypatch.setattr(paystack, "_transport", httpx.MockTransport(_record))
         return seen
 
@@ -43,12 +44,17 @@ def _ok(data: dict) -> httpx.Response:
 
 # ─── initialize_transaction ────────────────────────────────────────────────
 
+
 async def test_initialize_sends_expected_request(mock_paystack):
-    seen = mock_paystack(lambda req: _ok({
-        "authorization_url": "https://checkout.paystack.com/abc",
-        "access_code": "abc",
-        "reference": "mc-don-1",
-    }))
+    seen = mock_paystack(
+        lambda req: _ok(
+            {
+                "authorization_url": "https://checkout.paystack.com/abc",
+                "access_code": "abc",
+                "reference": "mc-don-1",
+            }
+        )
+    )
 
     out = await paystack.initialize_transaction(
         email="donor-x@example.com",
@@ -80,46 +86,77 @@ async def test_initialize_sends_expected_request(mock_paystack):
 
 async def test_initialize_uses_currency_setting(mock_paystack, monkeypatch):
     monkeypatch.setattr(settings, "paystack_currency", "ngn")
-    seen = mock_paystack(lambda req: _ok({"authorization_url": "https://checkout.paystack.com/x"}))
+    seen = mock_paystack(
+        lambda req: _ok({"authorization_url": "https://checkout.paystack.com/x"})
+    )
 
     await paystack.initialize_transaction(
-        email="a@b.co", amount_minor=100, reference="r1", callback_url="http://x/cb",
+        email="a@b.co",
+        amount_minor=100,
+        reference="r1",
+        callback_url="http://x/cb",
     )
     assert json.loads(seen[0].content)["currency"] == "NGN"
 
 
 async def test_initialize_passes_metadata(mock_paystack):
-    seen = mock_paystack(lambda req: _ok({"authorization_url": "https://checkout.paystack.com/x"}))
+    seen = mock_paystack(
+        lambda req: _ok({"authorization_url": "https://checkout.paystack.com/x"})
+    )
     await paystack.initialize_transaction(
-        email="a@b.co", amount_minor=100, reference="r1", callback_url="http://x/cb",
+        email="a@b.co",
+        amount_minor=100,
+        reference="r1",
+        callback_url="http://x/cb",
         metadata={"cancel_action": "http://x/cb?reference=r1"},
     )
-    assert json.loads(seen[0].content)["metadata"] == {"cancel_action": "http://x/cb?reference=r1"}
+    assert json.loads(seen[0].content)["metadata"] == {
+        "cancel_action": "http://x/cb?reference=r1"
+    }
 
 
 async def test_initialize_rejected_by_paystack(mock_paystack):
-    mock_paystack(lambda req: httpx.Response(401, json={"status": False, "message": "Invalid key"}))
+    mock_paystack(
+        lambda req: httpx.Response(
+            401, json={"status": False, "message": "Invalid key"}
+        )
+    )
     with pytest.raises(PaystackError) as exc:
         await paystack.initialize_transaction(
-            email="a@b.co", amount_minor=100, reference="r1", callback_url="http://x/cb",
+            email="a@b.co",
+            amount_minor=100,
+            reference="r1",
+            callback_url="http://x/cb",
         )
     assert exc.value.status_code == 401
     assert "Invalid key" in str(exc.value)
 
 
 async def test_initialize_status_false_with_200(mock_paystack):
-    mock_paystack(lambda req: httpx.Response(200, json={"status": False, "message": "Duplicate reference"}))
+    mock_paystack(
+        lambda req: httpx.Response(
+            200, json={"status": False, "message": "Duplicate reference"}
+        )
+    )
     with pytest.raises(PaystackError, match="Duplicate reference"):
         await paystack.initialize_transaction(
-            email="a@b.co", amount_minor=100, reference="r1", callback_url="http://x/cb",
+            email="a@b.co",
+            amount_minor=100,
+            reference="r1",
+            callback_url="http://x/cb",
         )
 
 
 async def test_initialize_requires_https_authorization_url(mock_paystack):
-    mock_paystack(lambda req: _ok({"authorization_url": "http://evil.example/checkout"}))
+    mock_paystack(
+        lambda req: _ok({"authorization_url": "http://evil.example/checkout"})
+    )
     with pytest.raises(PaystackError, match="authorization_url"):
         await paystack.initialize_transaction(
-            email="a@b.co", amount_minor=100, reference="r1", callback_url="http://x/cb",
+            email="a@b.co",
+            amount_minor=100,
+            reference="r1",
+            callback_url="http://x/cb",
         )
 
 
@@ -127,7 +164,10 @@ async def test_initialize_non_json_reply(mock_paystack):
     mock_paystack(lambda req: httpx.Response(502, text="<html>Bad gateway</html>"))
     with pytest.raises(PaystackError) as exc:
         await paystack.initialize_transaction(
-            email="a@b.co", amount_minor=100, reference="r1", callback_url="http://x/cb",
+            email="a@b.co",
+            amount_minor=100,
+            reference="r1",
+            callback_url="http://x/cb",
         )
     assert exc.value.status_code == 502
 
@@ -135,10 +175,14 @@ async def test_initialize_non_json_reply(mock_paystack):
 async def test_initialize_network_error(mock_paystack):
     def boom(req):
         raise httpx.ConnectError("connection refused", request=req)
+
     mock_paystack(boom)
     with pytest.raises(PaystackError, match="network error"):
         await paystack.initialize_transaction(
-            email="a@b.co", amount_minor=100, reference="r1", callback_url="http://x/cb",
+            email="a@b.co",
+            amount_minor=100,
+            reference="r1",
+            callback_url="http://x/cb",
         )
 
 
@@ -147,7 +191,10 @@ async def test_initialize_without_secret_makes_no_request(mock_paystack, monkeyp
     seen = mock_paystack(lambda req: _ok({}))
     with pytest.raises(PaystackError, match="PAYSTACK_SECRET_KEY"):
         await paystack.initialize_transaction(
-            email="a@b.co", amount_minor=100, reference="r1", callback_url="http://x/cb",
+            email="a@b.co",
+            amount_minor=100,
+            reference="r1",
+            callback_url="http://x/cb",
         )
     assert seen == []
 
@@ -157,15 +204,24 @@ async def test_initialize_rejects_non_positive_amount(mock_paystack, amount):
     seen = mock_paystack(lambda req: _ok({}))
     with pytest.raises(ValueError):
         await paystack.initialize_transaction(
-            email="a@b.co", amount_minor=amount, reference="r1", callback_url="http://x/cb",
+            email="a@b.co",
+            amount_minor=amount,
+            reference="r1",
+            callback_url="http://x/cb",
         )
     assert seen == []
 
 
 # ─── verify_transaction ─────────────────────────────────────────────────────
 
+
 async def test_verify_returns_data(mock_paystack):
-    data = {"status": "success", "reference": "mc-don-1", "amount": 250_000, "currency": "KES"}
+    data = {
+        "status": "success",
+        "reference": "mc-don-1",
+        "amount": 250_000,
+        "currency": "KES",
+    }
     seen = mock_paystack(lambda req: _ok(data))
 
     out = await paystack.verify_transaction("mc-don-1")
@@ -183,9 +239,12 @@ async def test_verify_escapes_reference(mock_paystack):
 
 
 async def test_verify_not_found(mock_paystack):
-    mock_paystack(lambda req: httpx.Response(
-        400, json={"status": False, "message": "Transaction reference not found"},
-    ))
+    mock_paystack(
+        lambda req: httpx.Response(
+            400,
+            json={"status": False, "message": "Transaction reference not found"},
+        )
+    )
     with pytest.raises(PaystackError) as exc:
         await paystack.verify_transaction("nope")
     assert exc.value.status_code == 400
@@ -193,16 +252,23 @@ async def test_verify_not_found(mock_paystack):
 
 async def test_verify_error_does_not_leak_body(mock_paystack):
     """Errors carry Paystack's message only, never the data object (PII)."""
-    mock_paystack(lambda req: httpx.Response(500, json={
-        "status": False, "message": "Server error",
-        "data": {"customer": {"email": "real.person@example.com"}},
-    }))
+    mock_paystack(
+        lambda req: httpx.Response(
+            500,
+            json={
+                "status": False,
+                "message": "Server error",
+                "data": {"customer": {"email": "real.person@example.com"}},
+            },
+        )
+    )
     with pytest.raises(PaystackError) as exc:
         await paystack.verify_transaction("mc-don-1")
     assert "real.person@example.com" not in str(exc.value)
 
 
 # ─── email placeholder ──────────────────────────────────────────────────────
+
 
 def test_placeholder_email_format():
     assert paystack.placeholder_email("ABC123") == "donor-abc123@example.com"

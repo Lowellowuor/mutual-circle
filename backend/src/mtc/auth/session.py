@@ -1,4 +1,5 @@
 """Staff session management - PyJWT + DB-backed revocation + MFA state."""
+
 import logging
 from datetime import UTC, datetime, timedelta
 
@@ -25,7 +26,10 @@ async def create_session(
         """INSERT INTO staff_sessions (staff_id, role, expires_at, mfa_verified)
            VALUES ($1, $2, $3, $4)
            RETURNING id""",
-        staff_id, role, expires_at, mfa_verified,
+        staff_id,
+        role,
+        expires_at,
+        mfa_verified,
     )
     session_id = str(row["id"])
     token = jwt.encode(

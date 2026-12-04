@@ -1,4 +1,5 @@
 """Requester token derivation -- HMAC-SHA256 with weekly rotating salt and previous-salt fallback."""
+
 import hashlib
 import hmac
 

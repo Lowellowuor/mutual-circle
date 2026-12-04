@@ -7,6 +7,7 @@ pipeline, but for the pilot is a human-in-the-loop check.
 
 On completion: status → 'verified'. From there, Fulfilment can dispatch.
 """
+
 import asyncpg
 
 from mtc.audit.log import append_audit
@@ -35,21 +36,28 @@ async def complete_ocr(
         if req["type"] != "pool":
             raise OcrConflict("OCR only applies to pool requests")
         if req["status"] != "pending_check":
-            raise OcrConflict(f"Cannot complete OCR on request in status '{req['status']}'")
+            raise OcrConflict(
+                f"Cannot complete OCR on request in status '{req['status']}'"
+            )
 
         await conn.execute(
             "UPDATE requests SET status = 'verified', updated_at = now() WHERE id = $1",
             request_id,
         )
         await append_audit(
-            conn, actor_role="audit", actor_id=staff_id,
+            conn,
+            actor_role="audit",
+            actor_id=staff_id,
             action=f"Completed OCR for {request_id}",
             target_hash=req["hashed_object_id"],
             metadata={"amount_pence": req["amount_pence"], "tier": req["tier"]},
         )
 
     await notify(
-        conn, req["token_hash"], request_id, "verified",
+        conn,
+        req["token_hash"],
+        request_id,
+        "verified",
         {"ref": req["hashed_object_id"]},
     )
 

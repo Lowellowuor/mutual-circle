@@ -20,6 +20,7 @@ Callers do:
         await release(conn, key, "donation", donor_hash)
         raise
 """
+
 import json
 
 import asyncpg
@@ -51,7 +52,9 @@ async def check_or_claim(
            VALUES ($1, $2, $3)
            ON CONFLICT (key) DO NOTHING
            RETURNING TRUE""",
-        key, scope, caller_id,
+        key,
+        scope,
+        caller_id,
     )
 
     if claimed:
@@ -60,7 +63,9 @@ async def check_or_claim(
     row = await conn.fetchrow(
         """SELECT response_body, created_at FROM idempotency_keys
            WHERE key = $1 AND scope = $2 AND caller_id = $3""",
-        key, scope, caller_id,
+        key,
+        scope,
+        caller_id,
     )
 
     if not row:
@@ -90,7 +95,9 @@ async def complete(
            SET response_body = $1::jsonb
            WHERE key = $2 AND scope = $3 AND caller_id = $4""",
         json.dumps(response, default=str),
-        key, scope, caller_id,
+        key,
+        scope,
+        caller_id,
     )
 
 
@@ -111,5 +118,7 @@ async def release(
         """DELETE FROM idempotency_keys
            WHERE key = $1 AND scope = $2 AND caller_id = $3
              AND response_body IS NULL""",
-        key, scope, caller_id,
+        key,
+        scope,
+        caller_id,
     )

@@ -7,6 +7,7 @@ into CSV.
 The export is itself a privileged action and appends to the audit log before
 returning the data.
 """
+
 import csv
 import io
 
@@ -23,7 +24,9 @@ async def export_audit_csv(
 ) -> str:
     rows = await list_audit(conn, limit=limit)
     await append_audit(
-        conn, actor_role="audit", actor_id=staff_id,
+        conn,
+        actor_role="audit",
+        actor_id=staff_id,
         action=f"Exported compliance CSV ({len(rows)} rows)",
         target_hash="system",
         metadata={"exported_rows": len(rows)},
@@ -32,11 +35,13 @@ async def export_audit_csv(
     writer = csv.writer(buf)
     writer.writerow(["created_at", "actor_role", "actor_id", "action", "target_hash"])
     for r in rows:
-        writer.writerow([
-            r["created_at"],
-            r["actor_role"],
-            r["actor_id"] or "",
-            r["action"],
-            r["target_hash"] or "",
-        ])
+        writer.writerow(
+            [
+                r["created_at"],
+                r["actor_role"],
+                r["actor_id"] or "",
+                r["action"],
+                r["target_hash"] or "",
+            ]
+        )
     return buf.getvalue()

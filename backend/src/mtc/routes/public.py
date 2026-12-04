@@ -1,4 +1,5 @@
 """Public routes -- OTP-verified requester token issuance."""
+
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -108,10 +109,17 @@ async def request_token_otp(
     if settings.at_api_key:
         res = await send_sms(phone=phone, message=msg)
         if not res.get("ok"):
-            logger.warning("OTP SMS delivery failed for %s: %s", _mask_phone(phone), res.get("error"))
+            logger.warning(
+                "OTP SMS delivery failed for %s: %s",
+                _mask_phone(phone),
+                res.get("error"),
+            )
             raise HTTPException(502, "Failed to deliver verification SMS")
     else:
-        logger.info("OTP challenge created for %s (SMS provider unconfigured)", _mask_phone(phone))
+        logger.info(
+            "OTP challenge created for %s (SMS provider unconfigured)",
+            _mask_phone(phone),
+        )
 
     return OtpChallengeResponse()
 
@@ -134,11 +142,15 @@ async def verify_token_otp(
             raise HTTPException(401, "Invalid or expired OTP code")
 
         if row["expires_at"] <= datetime.now(UTC):
-            await conn.execute("DELETE FROM token_otp_challenges WHERE phone_hash = $1", p_hash)
+            await conn.execute(
+                "DELETE FROM token_otp_challenges WHERE phone_hash = $1", p_hash
+            )
             raise HTTPException(401, "OTP code expired; request a new code")
 
         if row["attempts"] >= row["max_attempts"]:
-            raise HTTPException(429, "Too many invalid OTP attempts; request a new code")
+            raise HTTPException(
+                429, "Too many invalid OTP attempts; request a new code"
+            )
 
         is_valid = await verify_secret(body.code, row["code_hash"])
         if not is_valid:
@@ -151,7 +163,9 @@ async def verify_token_otp(
             )
             current_attempts = updated["attempts"] if updated else row["max_attempts"]
             if current_attempts >= row["max_attempts"]:
-                raise HTTPException(429, "Too many invalid OTP attempts; request a new code")
+                raise HTTPException(
+                    429, "Too many invalid OTP attempts; request a new code"
+                )
             raise HTTPException(401, "Invalid OTP code")
 
     await conn.execute("DELETE FROM token_otp_challenges WHERE phone_hash = $1", p_hash)
@@ -177,5 +191,7 @@ async def create_token(
         token = await _upsert_requester_and_issue(conn, phone)
     except Exception as exc:
         logger.error("CRITICAL: failed to save requester phone: %s", type(exc).__name__)
-        raise HTTPException(500, f"Failed to register requester: {type(exc).__name__}") from exc
+        raise HTTPException(
+            500, f"Failed to register requester: {type(exc).__name__}"
+        ) from exc
     return TokenResponse(token=token)

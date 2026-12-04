@@ -7,6 +7,7 @@ that caught this: schema introspection against tables the code queries.
 Runs against the live/test DB but asserts only what matters for fresh
 deploy: every table, every critical column, every constraint.
 """
+
 import os
 
 import pytest
@@ -31,16 +32,49 @@ async def test_every_live_table_is_created_by_a_migration(conn):
     """
     # Tables we know are created by migrations
     EXPECTED_FROM_MIGRATIONS = {
-        "audit_log", "campaigns", "dedup_items", "depot_state",
-        "institutions", "institutional_payments",
-        "donor_contributions", "donor_otp_challenges", "donor_profiles",
-        "donor_sessions", "helplines", "household_declarations",
-        "idempotency_keys", "intake_surveys", "ledger_anchors", "ledger_entries",
-        "ledger_accounts", "ledger_postings",
-        "job_runs", "locker_stock", "match_interests", "mpesa_transactions", "staff_mfa", "outbox", "partner_keys", "partner_nonces", "pin_lockouts",
-        "notifications", "opportunities", "partner_confirmations",
-        "partners", "paystack_payments", "paystack_webhook_events", "pledges", "rate_counters", "requests", "requesters", "risk_flags",
-        "sms_sessions", "staff_sessions", "token_otp_challenges", "voucher_redemptions", "vouchers",
+        "audit_log",
+        "campaigns",
+        "dedup_items",
+        "depot_state",
+        "institutions",
+        "institutional_payments",
+        "donor_contributions",
+        "donor_otp_challenges",
+        "donor_profiles",
+        "donor_sessions",
+        "helplines",
+        "household_declarations",
+        "idempotency_keys",
+        "intake_surveys",
+        "ledger_anchors",
+        "ledger_entries",
+        "ledger_accounts",
+        "ledger_postings",
+        "job_runs",
+        "locker_stock",
+        "match_interests",
+        "mpesa_transactions",
+        "staff_mfa",
+        "outbox",
+        "partner_keys",
+        "partner_nonces",
+        "pin_lockouts",
+        "notifications",
+        "opportunities",
+        "partner_confirmations",
+        "partners",
+        "paystack_payments",
+        "paystack_webhook_events",
+        "pledges",
+        "rate_counters",
+        "requests",
+        "requesters",
+        "risk_flags",
+        "sms_sessions",
+        "staff_sessions",
+        "token_otp_challenges",
+        "voucher_redemptions",
+        "vouchers",
     }
 
     rows = await conn.fetch(
@@ -60,16 +94,48 @@ async def test_every_live_table_is_created_by_a_migration(conn):
 async def test_every_expected_table_exists(conn):
     """Inverse of the above: every table migrations promise must exist."""
     REQUIRED = {
-        "audit_log", "campaigns", "dedup_items", "depot_state",
-        "institutions", "institutional_payments",
-        "donor_contributions", "donor_otp_challenges", "donor_profiles",
-        "donor_sessions", "helplines", "household_declarations",
-        "idempotency_keys", "intake_surveys", "ledger_anchors", "ledger_entries",
-        "ledger_accounts", "ledger_postings",
-        "job_runs", "locker_stock", "match_interests", "mpesa_transactions", "staff_mfa", "outbox", "partner_keys", "partner_nonces", "pin_lockouts",
-        "notifications", "opportunities", "partner_confirmations",
-        "partners", "paystack_payments", "pledges", "rate_counters", "requests", "requesters", "risk_flags",
-        "sms_sessions", "staff_sessions", "token_otp_challenges", "voucher_redemptions", "vouchers",
+        "audit_log",
+        "campaigns",
+        "dedup_items",
+        "depot_state",
+        "institutions",
+        "institutional_payments",
+        "donor_contributions",
+        "donor_otp_challenges",
+        "donor_profiles",
+        "donor_sessions",
+        "helplines",
+        "household_declarations",
+        "idempotency_keys",
+        "intake_surveys",
+        "ledger_anchors",
+        "ledger_entries",
+        "ledger_accounts",
+        "ledger_postings",
+        "job_runs",
+        "locker_stock",
+        "match_interests",
+        "mpesa_transactions",
+        "staff_mfa",
+        "outbox",
+        "partner_keys",
+        "partner_nonces",
+        "pin_lockouts",
+        "notifications",
+        "opportunities",
+        "partner_confirmations",
+        "partners",
+        "paystack_payments",
+        "pledges",
+        "rate_counters",
+        "requests",
+        "requesters",
+        "risk_flags",
+        "sms_sessions",
+        "staff_sessions",
+        "token_otp_challenges",
+        "voucher_redemptions",
+        "vouchers",
     }
     rows = await conn.fetch(
         "SELECT table_name FROM information_schema.tables "
@@ -78,8 +144,7 @@ async def test_every_expected_table_exists(conn):
     live = {r["table_name"] for r in rows}
     missing = REQUIRED - live
     assert not missing, (
-        f"Required tables missing from DB: {sorted(missing)}. "
-        f"A migration is missing."
+        f"Required tables missing from DB: {sorted(missing)}. A migration is missing."
     )
 
 
@@ -97,14 +162,13 @@ def test_staff_credentials_available():
     ]
     # In the test environment, conftest.py sets these. In prod, .env sets them.
     # This test's real job is to assert at least one path is configured.
-    import os
-    import pytest
     env = os.environ.get("ENVIRONMENT", "development")
     if env not in ("production", "staging"):
-        pytest.skip("staff credentials are asserted at startup only in production/staging")
+        pytest.skip(
+            "staff credentials are asserted at startup only in production/staging"
+        )
     configured = sum(
-        1 for id_v, hash_v in pairs
-        if os.environ.get(id_v) and os.environ.get(hash_v)
+        1 for id_v, hash_v in pairs if os.environ.get(id_v) and os.environ.get(hash_v)
     )
     assert configured > 0, (
         "No staff credentials configured. Either set STAFF_*_ID and "
@@ -121,10 +185,14 @@ async def test_verify_pin_module_uses_bcrypt():
     Reading the source is the cheapest way to prove it's using bcrypt.
     """
     from pathlib import Path
-    src = Path("src/mtc/vouchers/verify_pin.py").read_text(encoding="utf-8") + "\n" + Path("src/mtc/passwords.py").read_text(encoding="utf-8")
+
+    src = (
+        Path("src/mtc/vouchers/verify_pin.py").read_text(encoding="utf-8")
+        + "\n"
+        + Path("src/mtc/passwords.py").read_text(encoding="utf-8")
+    )
     assert "bcrypt" in src, (
-        "verify_pin.py does not import bcrypt — "
-        "PINs are being verified in plaintext"
+        "verify_pin.py does not import bcrypt — PINs are being verified in plaintext"
     )
     assert "bcrypt.checkpw" in src or "bcrypt.hashpw" in src, (
         "verify_pin.py imports bcrypt but does not call checkpw/hashpw"

@@ -3,6 +3,7 @@
 Guards payments review #2 (no requester-pays) and the new admin-only
 KPLC payment confirmation flow.
 """
+
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -58,20 +59,23 @@ async def _create_request(client, phone="+254799000111", amount=50_000):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "UPDATE requests SET status = 'verified' WHERE id = $1", rid,
+            "UPDATE requests SET status = 'verified' WHERE id = $1",
+            rid,
         )
     return rid
-
 
 
 @pytest.fixture(autouse=True)
 def _disable_live_paystack_recipient(monkeypatch):
     from mtc.config import settings as _s
+
     monkeypatch.setattr(_s, "paystack_secret_key", "")
+
 
 async def _create_institution(client, token, monkeypatch=None):
     if monkeypatch is not None:
         from mtc.config import settings as _s
+
         monkeypatch.setattr(_s, "paystack_secret_key", "")
     r = await client.post(
         "/admin/institutions",
@@ -87,6 +91,7 @@ async def _create_institution(client, token, monkeypatch=None):
 
 
 # ───────────────────────────────────────────────────────────────────────────
+
 
 async def test_create_institution(client, clean_db):
     tok = await _staff_token(client)
@@ -124,9 +129,7 @@ async def test_confirm_payment_sends_sms_and_fulfils(client, clean_db):
     await _create_institution(client, tok)
     rid = await _create_request(client)
 
-    with patch(
-        "mtc.routes.institutional.send_sms", new_callable=AsyncMock
-    ) as sms_mock:
+    with patch("mtc.routes.institutional.send_sms", new_callable=AsyncMock) as sms_mock:
         sms_mock.return_value = {"ok": True, "message_id": "ATXid_test_1"}
 
         r = await client.post(
@@ -192,7 +195,8 @@ async def test_confirm_payment_blocks_unverified(client, clean_db):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "UPDATE requests SET status = 'pending_evidence' WHERE id = $1", rid,
+            "UPDATE requests SET status = 'pending_evidence' WHERE id = $1",
+            rid,
         )
 
     r = await client.post(
@@ -243,9 +247,7 @@ async def test_confirm_payment_sms_failure_does_not_rollback(client, clean_db):
     await _create_institution(client, tok)
     rid = await _create_request(client)
 
-    with patch(
-        "mtc.routes.institutional.send_sms", new_callable=AsyncMock
-    ) as sms_mock:
+    with patch("mtc.routes.institutional.send_sms", new_callable=AsyncMock) as sms_mock:
         sms_mock.side_effect = RuntimeError("AT is down")
 
         r = await client.post(
@@ -262,6 +264,7 @@ async def test_confirm_payment_sms_failure_does_not_rollback(client, clean_db):
         req = await conn.fetchrow("SELECT status FROM requests WHERE id = $1", rid)
         assert req["status"] == "fulfilled"
         payment = await conn.fetchrow(
-            "SELECT status FROM institutional_payments WHERE request_id = $1", rid,
+            "SELECT status FROM institutional_payments WHERE request_id = $1",
+            rid,
         )
         assert payment["status"] == "paid"

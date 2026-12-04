@@ -1,4 +1,5 @@
 """RFC 6238 TOTP Multi-Factor Authentication (stdlib-only, replay-guarded)."""
+
 import base64
 import hashlib
 import hmac
@@ -17,7 +18,9 @@ def generate_totp_secret() -> str:
     return base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
 
 
-def build_provisioning_uri(*, secret: str, staff_id: str, issuer: str = "Mutual Circle") -> str:
+def build_provisioning_uri(
+    *, secret: str, staff_id: str, issuer: str = "Mutual Circle"
+) -> str:
     label = quote(f"{issuer}:{staff_id}")
     iss = quote(issuer)
     return f"otpauth://totp/{label}?secret={secret}&issuer={iss}&digits={TOTP_DIGITS}&period={TOTP_PERIOD}"
@@ -33,7 +36,7 @@ def _totp_at_step(secret: str, step: int) -> str:
     digest = hmac.new(key, msg, hashlib.sha1).digest()
     offset = digest[-1] & 0x0F
     binary = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
-    otp = binary % (10 ** TOTP_DIGITS)
+    otp = binary % (10**TOTP_DIGITS)
     return f"{otp:0{TOTP_DIGITS}d}"
 
 

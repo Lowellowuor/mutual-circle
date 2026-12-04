@@ -1,4 +1,5 @@
 """P12 verification: locker-scoped PINs (no cross-locker collision), magic-byte + streaming cap + encrypted evidence, and non-blocking bcrypt."""
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 
@@ -6,19 +7,23 @@ from mtc.auth.partner_signing import sign_partner_key
 from mtc.config import settings
 from mtc.db.main import get_pool
 from mtc.main import app
-from mtc.tokens.hmac import issue_token
 from mtc.passwords import hash_secret, verify_secret
 from mtc.storage.evidence import _EVIDENCE_DIR
+from mtc.tokens.hmac import issue_token
 
 
 @pytest.mark.asyncio
 async def test_locker_callback_is_scoped_by_locker_and_uses_6_digit_pin(monkeypatch):
-    monkeypatch.setattr(settings, "partner_hmac_key", "test-partner-hmac-key-32-chars-minimum!!")
-    tok = issue_token("+254799887766")
+    monkeypatch.setattr(
+        settings, "partner_hmac_key", "test-partner-hmac-key-32-chars-minimum!!"
+    )
+    issue_token("+254799887766")
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute("DELETE FROM pin_lockouts")
-        await conn.execute("DELETE FROM partners WHERE id = '11111111-1111-1111-1111-111111111111'")
+        await conn.execute(
+            "DELETE FROM partners WHERE id = '11111111-1111-1111-1111-111111111111'"
+        )
         await conn.execute(
             """INSERT INTO partners (id, name, type, api_key, active)
                VALUES ('11111111-1111-1111-1111-111111111111', 'Chui Lockers', 'retail', 'chui-test-key', TRUE)"""
@@ -55,7 +60,9 @@ async def test_locker_callback_is_scoped_by_locker_and_uses_6_digit_pin(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_evidence_upload_enforces_magic_bytes_streaming_cap_and_encryption(monkeypatch):
+async def test_evidence_upload_enforces_magic_bytes_streaming_cap_and_encryption(
+    monkeypatch,
+):
     monkeypatch.setattr(settings, "evidence_max_size_mb", 1)
     tok = issue_token("+254799887766")
     pool = await get_pool()

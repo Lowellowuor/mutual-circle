@@ -1,4 +1,5 @@
-﻿"""Public endpoints for current ledger head and signed anchors."""
+"""Public endpoints for current ledger head and signed anchors."""
+
 import asyncpg
 from fastapi import APIRouter, Depends, Query
 
@@ -33,13 +34,17 @@ async def ledger_head(conn: asyncpg.Connection = Depends(get_conn)):
         "entry_count": int(count),
         "head_hash": row["entry_hash"] if row else "GENESIS",
         "head_created_at": row["created_at"].isoformat() if row else None,
-        "latest_anchor": ({
-            "anchored_at": anchor["anchored_at"].isoformat(),
-            "entry_count": int(anchor["entry_count"]),
-            "head_hash": anchor["head_hash"],
-            "snapshot_sha256": anchor["snapshot_sha256"],
-            "key_id": anchor["key_id"],
-        } if anchor else None),
+        "latest_anchor": (
+            {
+                "anchored_at": anchor["anchored_at"].isoformat(),
+                "entry_count": int(anchor["entry_count"]),
+                "head_hash": anchor["head_hash"],
+                "snapshot_sha256": anchor["snapshot_sha256"],
+                "key_id": anchor["key_id"],
+            }
+            if anchor
+            else None
+        ),
     }
 
 

@@ -4,13 +4,16 @@ Revision ID: 009_sms_sessions
 Revises: 008_mpesa_transactions
 Create Date: 2026-11-08
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
 revision: str = "009_sms_sessions"
-down_revision: Union[str, None] = "008_mpesa_transactions"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "008_mpesa_transactions"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
+
 
 def upgrade() -> None:
     op.execute("""
@@ -21,6 +24,7 @@ def upgrade() -> None:
             updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
+
 
 def downgrade() -> None:
     op.execute("DROP TABLE IF EXISTS sms_sessions")

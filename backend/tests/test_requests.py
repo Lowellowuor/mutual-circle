@@ -1,10 +1,14 @@
 """Day 3 tests — prove tier assignment, request persistence, rate limits, withdrawal."""
-import asyncpg
+
 import pytest
 import pytest_asyncio
 
 from mtc.db.main import get_pool
-from mtc.rate_limit.counter import MAX_REQUESTS_PER_DAY, RateLimitExceeded, consume_quota
+from mtc.rate_limit.counter import (
+    MAX_REQUESTS_PER_DAY,
+    RateLimitExceeded,
+    consume_quota,
+)
 from mtc.requests_.lifecycle import WithdrawNotAllowed, list_requests, withdraw_request
 from mtc.requests_.pool import create_pool
 from mtc.requests_.swap import create_swap
@@ -21,10 +25,11 @@ async def clean_conn():
             yield conn
         finally:
             try:
-                await conn.execute("TRUNCATE requests, rate_counters RESTART IDENTITY CASCADE")
+                await conn.execute(
+                    "TRUNCATE requests, rate_counters RESTART IDENTITY CASCADE"
+                )
             except Exception:
                 pass
-
 
 
 def test_tier_assignment_swap():
@@ -59,13 +64,15 @@ def test_token_deterministic():
     assert a != c
 
 
-
 @pytest.mark.asyncio
 async def test_create_swap_persists(clean_conn):
     conn = clean_conn
     token = issue_token("+254700111222")
     result = await create_swap(
-        conn, token_hash=token, bundle_category="Standard Pantry", locker_location="Kibera Hub"
+        conn,
+        token_hash=token,
+        bundle_category="Standard Pantry",
+        locker_location="Kibera Hub",
     )
     assert result["type"] == "swap"
     assert result["tier"] == 1
@@ -81,8 +88,11 @@ async def test_create_pool_tier_2(clean_conn):
     conn = clean_conn
     token = issue_token("+254700222333")
     result = await create_pool(
-        conn, token_hash=token, category="utility",
-        hashed_object_id="objhash-aaaa", amount_pence=350_000,
+        conn,
+        token_hash=token,
+        category="utility",
+        hashed_object_id="objhash-aaaa",
+        amount_pence=350_000,
     )
     assert result["tier"] == 2
     assert result["status"] == "pending_evidence"
@@ -93,8 +103,11 @@ async def test_create_pool_tier_3(clean_conn):
     conn = clean_conn
     token = issue_token("+254700333444")
     result = await create_pool(
-        conn, token_hash=token, category="hospital_invoice",
-        hashed_object_id="objhash-bbbb", amount_pence=1_200_000,
+        conn,
+        token_hash=token,
+        category="hospital_invoice",
+        hashed_object_id="objhash-bbbb",
+        amount_pence=1_200_000,
     )
     assert result["tier"] == 3
     assert result["status"] == "pending_check"
@@ -127,8 +140,11 @@ async def test_withdraw(clean_conn):
     conn = clean_conn
     token = issue_token("+254700666777")
     created = await create_pool(
-        conn, token_hash=token, category="utility",
-        hashed_object_id="objhash-cccc", amount_pence=350_000,
+        conn,
+        token_hash=token,
+        category="utility",
+        hashed_object_id="objhash-cccc",
+        amount_pence=350_000,
     )
     result = await withdraw_request(conn, request_id=created["id"], token_hash=token)
     assert result["status"] == "withdrawn"
@@ -143,8 +159,11 @@ async def test_withdraw_wrong_owner(clean_conn):
     token_a = issue_token("+254700777888")
     token_b = issue_token("+254700888999")
     created = await create_pool(
-        conn, token_hash=token_a, category="utility",
-        hashed_object_id="objhash-dddd", amount_pence=350_000,
+        conn,
+        token_hash=token_a,
+        category="utility",
+        hashed_object_id="objhash-dddd",
+        amount_pence=350_000,
     )
     with pytest.raises(PermissionError):
         await withdraw_request(conn, request_id=created["id"], token_hash=token_b)
@@ -155,8 +174,11 @@ async def test_withdraw_after_dispatch_blocked(clean_conn):
     conn = clean_conn
     token = issue_token("+254700999000")
     created = await create_pool(
-        conn, token_hash=token, category="utility",
-        hashed_object_id="objhash-eeee", amount_pence=350_000,
+        conn,
+        token_hash=token,
+        category="utility",
+        hashed_object_id="objhash-eeee",
+        amount_pence=350_000,
     )
     await conn.execute(
         "UPDATE requests SET status = 'submitted_to_partner' WHERE id = $1",

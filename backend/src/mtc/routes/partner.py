@@ -12,6 +12,7 @@ Console Till no longer uses this endpoint — staff redemptions go
 through POST /fulfilment/redeem (Bearer JWT). This file is for actual
 external partner POS terminals only.
 """
+
 import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -71,7 +72,11 @@ async def redeem(
     by changing a JSON field.
     """
     try:
-        await check_ip_rate_limit(conn, ip_address=(request.client.host if request.client else "127.0.0.1"), endpoint="redeem")
+        await check_ip_rate_limit(
+            conn,
+            ip_address=(request.client.host if request.client else "127.0.0.1"),
+            endpoint="redeem",
+        )
     except RateLimitExceeded as e:
         raise HTTPException(429, detail=e.reason)
 
@@ -100,9 +105,16 @@ async def list_redemptions(
            ORDER BY created_at DESC LIMIT 100""",
         partner["name"],
     )
-    return {"redemptions": [
-        {"id": str(r["id"]), "voucherId": str(r["voucher_id"]),
-         "partnerName": r["partner_name"], "amount_pence": r["amount_pence"],
-         "status": r["status"], "timestamp": r["created_at"].isoformat()}
-        for r in rows
-    ]}
+    return {
+        "redemptions": [
+            {
+                "id": str(r["id"]),
+                "voucherId": str(r["voucher_id"]),
+                "partnerName": r["partner_name"],
+                "amount_pence": r["amount_pence"],
+                "status": r["status"],
+                "timestamp": r["created_at"].isoformat(),
+            }
+            for r in rows
+        ]
+    }

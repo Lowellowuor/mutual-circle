@@ -1,4 +1,5 @@
 """Enrolment role — intake health only, zero request details."""
+
 import asyncpg
 from fastapi import APIRouter, Depends
 

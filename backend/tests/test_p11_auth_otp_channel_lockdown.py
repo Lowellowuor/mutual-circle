@@ -1,5 +1,7 @@
 """P11 security verification: staff brute-force lockout, production MFA, OTP-gated /tokens, webhook guard, and PII log redaction."""
+
 import logging
+
 import bcrypt
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -40,7 +42,8 @@ async def test_staff_login_brute_force_lockout_and_prod_mfa(monkeypatch):
             json={"role": "audit", "staff_id": "AUDIT-02", "pin": "9142"},
         )
         assert login.status_code == 200
-        data = login.json(); tok = next(v for k, v in data.items() if isinstance(v, str) and len(v) > 20)
+        data = login.json()
+        tok = next(v for k, v in data.items() if isinstance(v, str) and len(v) > 20)
 
         blocked = await client.get(
             "/api/v1/audit/log",
@@ -73,27 +76,40 @@ async def test_otp_required_for_requester_tokens_with_attempt_limit(monkeypatch)
                 hash_phone(phone),
             )
 
-        wrong = await client.post("/api/v1/tokens/otp/verify", json={"phone": phone, "code": "111111"})
+        wrong = await client.post(
+            "/api/v1/tokens/otp/verify", json={"phone": phone, "code": "111111"}
+        )
         assert wrong.status_code == 401
 
-        ok = await client.post("/api/v1/tokens/otp/verify", json={"phone": phone, "code": "654321"})
+        ok = await client.post(
+            "/api/v1/tokens/otp/verify", json={"phone": phone, "code": "654321"}
+        )
         assert ok.status_code == 200
         assert len(ok.json()["token"]) == 16
 
 
 @pytest.mark.asyncio
 async def test_sms_and_ussd_require_webhook_secret_and_mask_logs(monkeypatch, caplog):
-    monkeypatch.setattr(settings, "at_webhook_secret", "super-secret-webhook-token-32-chars!!")
+    monkeypatch.setattr(
+        settings, "at_webhook_secret", "super-secret-webhook-token-32-chars!!"
+    )
     monkeypatch.setattr(settings, "at_allowed_ips", "127.0.0.1")
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        unauth_sms = await client.post("/api/v1/sms", data={"from": "+254722000111", "text": "MENU"})
+        unauth_sms = await client.post(
+            "/api/v1/sms", data={"from": "+254722000111", "text": "MENU"}
+        )
         assert unauth_sms.status_code == 401
 
         unauth_ussd = await client.post(
             "/api/v1/ussd",
-            data={"sessionId": "s1", "serviceCode": "*384#", "phoneNumber": "+254722000111", "text": ""},
+            data={
+                "sessionId": "s1",
+                "serviceCode": "*384#",
+                "phoneNumber": "+254722000111",
+                "text": "",
+            },
         )
         assert unauth_ussd.status_code == 401
 

@@ -8,6 +8,7 @@ The HMAC key must be distributed by the operator to named auditors under
 written agreement. Third parties without the key cannot verify - see
 docs/ledger-anchoring.md.
 """
+
 import base64
 import csv
 import hashlib
@@ -70,9 +71,7 @@ def main():
     expected_previous = "GENESIS"
     for index, row in enumerate(rows):
         if row["previous_entry_hash"] != expected_previous:
-            raise SystemExit(
-                f"FAIL: previous hash link is broken at CSV entry {index}"
-            )
+            raise SystemExit(f"FAIL: previous hash link is broken at CSV entry {index}")
         expected_previous = row["entry_hash"]
 
     actual_head = expected_previous if rows else "GENESIS"

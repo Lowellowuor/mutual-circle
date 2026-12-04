@@ -1,8 +1,9 @@
 """Anchor crypto tests - HMAC signing, canonicalization, CSV determinism."""
+
 import base64
 import hashlib
 import hmac
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -66,10 +67,16 @@ def test_canonical_bytes_stable():
 
 
 def test_render_ledger_csv_deterministic():
-    dt = datetime(2026, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
-    rows = [{
-        "id": "u-1", "object_hash": "obj-x", "category": "utility",
-        "amount_pence": 1000, "previous_entry_hash": "GENESIS",
-        "entry_hash": "h-1", "created_at": dt,
-    }]
+    dt = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
+    rows = [
+        {
+            "id": "u-1",
+            "object_hash": "obj-x",
+            "category": "utility",
+            "amount_pence": 1000,
+            "previous_entry_hash": "GENESIS",
+            "entry_hash": "h-1",
+            "created_at": dt,
+        }
+    ]
     assert render_ledger_csv(rows) == render_ledger_csv(rows)

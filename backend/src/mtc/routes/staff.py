@@ -1,4 +1,5 @@
 """Staff authentication & TOTP MFA endpoints."""
+
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -45,7 +46,9 @@ async def _check_lockout(conn: asyncpg.Connection, scope_key: str) -> None:
         scope_key,
     )
     if row and row["is_locked"]:
-        raise HTTPException(429, "Too many failed login attempts; account or IP temporarily locked")
+        raise HTTPException(
+            429, "Too many failed login attempts; account or IP temporarily locked"
+        )
 
 
 async def _record_failure(conn: asyncpg.Connection, scope_key: str) -> None:
@@ -128,7 +131,9 @@ async def login(
         conn, staff_id=cred.staff_id, role=cred.role, mfa_verified=mfa_verified
     )
     await append_audit(
-        conn, actor_role=cred.role, actor_id=cred.staff_id,
+        conn,
+        actor_role=cred.role,
+        actor_id=cred.staff_id,
         action="Logged in" + (" (MFA)" if mfa_verified else ""),
         target_hash="system",
     )
@@ -200,8 +205,11 @@ async def mfa_verify(
         session["session_id"],
     )
     await append_audit(
-        conn, actor_role=session["role"], actor_id=staff_id,
-        action="Enabled TOTP MFA", target_hash="system",
+        conn,
+        actor_role=session["role"],
+        actor_id=staff_id,
+        action="Enabled TOTP MFA",
+        target_hash="system",
     )
     return {"ok": True, "mfa_enabled": True}
 
@@ -213,8 +221,11 @@ async def logout(
 ):
     await revoke_session(conn, session["session_id"])
     await append_audit(
-        conn, actor_role=session["role"], actor_id=session["staff_id"],
-        action="Logged out", target_hash="system",
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action="Logged out",
+        target_hash="system",
     )
     return {"ok": True}
 

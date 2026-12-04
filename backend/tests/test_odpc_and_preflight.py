@@ -1,8 +1,7 @@
-﻿import ast
 import os
-from pathlib import Path
 import sys
 import time
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -12,11 +11,12 @@ from httpx import ASGITransport, AsyncClient
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND / "scripts"))
 
-from mtc.db.main import get_pool  # noqa: E402
-from mtc.main import app  # noqa: E402
-from mtc.tokens.hmac import issue_token  # noqa: E402
-from mtc.workers.outbox_worker import run_maintenance_jobs  # noqa: E402
-from preflight_check import run_preflight_checks  # noqa: E402
+from preflight_check import run_preflight_checks
+
+from mtc.db.main import get_pool
+from mtc.main import app
+from mtc.tokens.hmac import issue_token
+from mtc.workers.outbox_worker import run_maintenance_jobs
 
 
 @pytest_asyncio.fixture
@@ -56,7 +56,8 @@ async def test_odpc_subject_export_and_erasure_lifecycle(client, clean_p9):
         await conn.execute(
             """INSERT INTO notifications (token_hash, request_id, template, content)
                VALUES ($1, $2, 'pool_collected', 'Paid')""",
-            tok, req_id,
+            tok,
+            req_id,
         )
 
     # 1. ODPC Right of Access (/privacy/export)
@@ -107,8 +108,10 @@ async def test_maintenance_job_purges_expired_evidence_files(tmp_path):
     os.utime(old_file, (stale_ts, stale_ts))
 
     pool = await get_pool()
-    with patch("mtc.workers.outbox_worker.settings.evidence_storage_dir", str(tmp_path)), \
-         patch("mtc.workers.outbox_worker.settings.evidence_retention_days", 30):
+    with (
+        patch("mtc.workers.outbox_worker.settings.evidence_storage_dir", str(tmp_path)),
+        patch("mtc.workers.outbox_worker.settings.evidence_retention_days", 30),
+    ):
         async with pool.acquire() as conn:
             summary = await run_maintenance_jobs(conn)
             assert summary["purged_evidence_files"] == 1

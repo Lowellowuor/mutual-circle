@@ -1,5 +1,5 @@
 """Auth tests — bcrypt verify, JWT lifecycle, role enforcement."""
-import pytest
+
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
@@ -45,9 +45,10 @@ async def test_authenticate_wrong_pin():
 
 
 async def test_login_success(client, clean_db):
-    resp = await client.post("/staff/login", json={
-        "role": "fulfilment", "staff_id": "FULF-08", "pin": "7355"
-    })
+    resp = await client.post(
+        "/staff/login",
+        json={"role": "fulfilment", "staff_id": "FULF-08", "pin": "7355"},
+    )
     assert resp.status_code == 200
     body = resp.json()
     assert "session_token" in body
@@ -56,26 +57,30 @@ async def test_login_success(client, clean_db):
 
 
 async def test_login_wrong_pin(client, clean_db):
-    resp = await client.post("/staff/login", json={
-        "role": "fulfilment", "staff_id": "FULF-08", "pin": "0000"
-    })
+    resp = await client.post(
+        "/staff/login",
+        json={"role": "fulfilment", "staff_id": "FULF-08", "pin": "0000"},
+    )
     assert resp.status_code == 401
 
 
 async def test_session_endpoint(client, clean_db):
-    login = await client.post("/staff/login", json={
-        "role": "audit", "staff_id": "AUDIT-02", "pin": "9142"
-    })
+    login = await client.post(
+        "/staff/login", json={"role": "audit", "staff_id": "AUDIT-02", "pin": "9142"}
+    )
     token = login.json()["session_token"]
-    resp = await client.get("/staff/session", headers={"Authorization": f"Bearer {token}"})
+    resp = await client.get(
+        "/staff/session", headers={"Authorization": f"Bearer {token}"}
+    )
     assert resp.status_code == 200
     assert resp.json()["role"] == "audit"
 
 
 async def test_logout_revokes_session(client, clean_db):
-    login = await client.post("/staff/login", json={
-        "role": "fulfilment", "staff_id": "FULF-08", "pin": "7355"
-    })
+    login = await client.post(
+        "/staff/login",
+        json={"role": "fulfilment", "staff_id": "FULF-08", "pin": "7355"},
+    )
     token = login.json()["session_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
@@ -85,14 +90,15 @@ async def test_logout_revokes_session(client, clean_db):
 
 
 async def test_role_enforcement(client, clean_db):
-    login = await client.post("/staff/login", json={
-        "role": "audit", "staff_id": "AUDIT-02", "pin": "9142"
-    })
+    login = await client.post(
+        "/staff/login", json={"role": "audit", "staff_id": "AUDIT-02", "pin": "9142"}
+    )
     token = login.json()["session_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
     assert (await client.get("/fulfilment/queue", headers=headers)).status_code == 403
     assert (await client.get("/audit/ocr-queue", headers=headers)).status_code == 200
+
 
 # --- Partner auth regression tests (Phase 0.2) ---
 
@@ -104,7 +110,8 @@ async def _seed_test_partner(conn, api_key):
     await conn.execute(
         "INSERT INTO partners (id, name, type, api_key, active) "
         "VALUES ($1, 'Test Partner', 'retail', $2, TRUE)",
-        pid, api_key,
+        pid,
+        api_key,
     )
     return pid
 
@@ -113,8 +120,9 @@ async def _delete_test_partner(conn, pid):
     await conn.execute("DELETE FROM partners WHERE id = $1", pid)
 
 
-async def test_partners_route_rejects_unsigned_key(client, clean_db):
+async def test_partners_route_rejects_unsigned_key(client, clean_db, monkeypatch):
     """Regression: /partners/* used to accept raw keys with no HMAC."""
+    monkeypatch.setattr(settings, "partner_hmac_key", "test-partner-hmac-secret-key")
     pool = await get_pool()
     async with pool.acquire() as conn:
         pid = await _seed_test_partner(conn, "raw-key-unsigned")
@@ -124,10 +132,9 @@ async def test_partners_route_rejects_unsigned_key(client, clean_db):
         )
         assert r.status_code == 401, r.text
         from mtc.auth.partner_signing import sign_partner_key
+
         signed = sign_partner_key("raw-key-unsigned")
-        r = await client.get(
-            "/partners/me", headers={"X-Partner-Key": signed}
-        )
+        r = await client.get("/partners/me", headers={"X-Partner-Key": signed})
         assert r.status_code == 200, r.text
         assert r.json()["id"] == pid
     finally:
@@ -135,13 +142,15 @@ async def test_partners_route_rejects_unsigned_key(client, clean_db):
             await _delete_test_partner(conn, pid)
 
 
-async def test_partner_statement_csv_returns_200(client, clean_db):
+async def test_partner_statement_csv_returns_200(client, clean_db, monkeypatch):
     """Regression: partner_statement used Response without importing it."""
+    monkeypatch.setattr(settings, "partner_hmac_key", "test-partner-hmac-secret-key")
     pool = await get_pool()
     async with pool.acquire() as conn:
         pid = await _seed_test_partner(conn, "csv-test-key")
     try:
         from mtc.auth.partner_signing import sign_partner_key
+
         signed = sign_partner_key("csv-test-key")
         r = await client.get(
             "/partners/me/statement.csv",

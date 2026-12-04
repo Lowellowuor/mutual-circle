@@ -1,4 +1,5 @@
 """Admin — depot state, locker stock, dedup (staff roles only)."""
+
 import asyncpg
 from fastapi import APIRouter, Depends
 
@@ -15,7 +16,12 @@ async def depot(
 ):
     r = await conn.fetchrow("SELECT * FROM depot_state LIMIT 1")
     if r is None:
-        return {"receivedUnits": 0, "qualityCheckedUnits": 0, "packedBundles": 0, "loadedLockerUnits": 0}
+        return {
+            "receivedUnits": 0,
+            "qualityCheckedUnits": 0,
+            "packedBundles": 0,
+            "loadedLockerUnits": 0,
+        }
     return {
         "receivedUnits": r["received_units"],
         "qualityCheckedUnits": r["quality_checked_units"],

@@ -11,27 +11,31 @@ applied out-of-band; this migration records it for reproducibility.
 Idempotent — safe on a DB where the constraint already includes
 'collected' (out-of-band ALTER already applied).
 """
-from typing import Sequence, Union
-from alembic import op
+
+from collections.abc import Sequence
+
 import sqlalchemy as sa
 
+from alembic import op
 
-revision: str = '002_collected_status'
-down_revision: Union[str, None] = '001_ledger'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+revision: str = "002_collected_status"
+down_revision: str | None = "001_ledger"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
     conn = op.get_bind()
-    row = conn.execute(sa.text("""
+    row = conn.execute(
+        sa.text("""
         SELECT pg_get_constraintdef(c.oid) AS def
         FROM pg_constraint c
         JOIN pg_class t ON t.oid = c.conrelid
         WHERE t.relname = 'requests' AND c.conname = 'requests_status_check'
-    """)).fetchone()
+    """)
+    ).fetchone()
 
-    if row and 'collected' in row[0]:
+    if row and "collected" in row[0]:
         return
 
     op.execute("ALTER TABLE requests DROP CONSTRAINT IF EXISTS requests_status_check")

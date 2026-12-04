@@ -1,4 +1,5 @@
 """Double-entry postings tests (Phase 1a + 1b-1 revenue framing)."""
+
 import asyncpg
 import pytest
 import pytest_asyncio
@@ -150,22 +151,29 @@ async def test_duplicate_object_rejected(clean_ledger):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await post_transaction(
-            conn, object_hash="dup-1", category="utility",
-            amount_pence=500, settled_by_hash="s1",
+            conn,
+            object_hash="dup-1",
+            category="utility",
+            amount_pence=500,
+            settled_by_hash="s1",
             postings=[("CASH", 500), ("DONATIONS_IN", -500)],
         )
         with pytest.raises(DuplicateObjectError):
             await post_transaction(
-                conn, object_hash="dup-1", category="utility",
-                amount_pence=500, settled_by_hash="s1",
+                conn,
+                object_hash="dup-1",
+                category="utility",
+                amount_pence=500,
+                settled_by_hash="s1",
                 postings=[("CASH", 500), ("DONATIONS_IN", -500)],
             )
 
+
 # --- Dispatch integration tests (Phase 1b-2a) ---
+
 
 async def test_dispatch_posts_to_ledger(clean_ledger):
     """Dispatch a pool request - assert reconcile shows the fulfilment."""
-    import json
     import uuid
 
     from mtc.admin.dispatch import dispatch_pool_request
@@ -190,9 +198,7 @@ async def test_dispatch_posts_to_ledger(clean_ledger):
             assert result["cash_pence"] == -80000
             assert result["cash_delta_pence"] == 0
         finally:
-            await conn.execute(
-                "DELETE FROM requests WHERE id = $1", rid
-            )
+            await conn.execute("DELETE FROM requests WHERE id = $1", rid)
 
 
 async def test_dispatch_duplicate_object_still_rejected(clean_ledger):
@@ -230,7 +236,9 @@ async def test_dispatch_duplicate_object_still_rejected(clean_ledger):
         finally:
             await conn.execute("DELETE FROM requests WHERE id = ANY($1)", [rid1, rid2])
 
+
 # --- mark_paid integration (Phase 2.4) ---
+
 
 async def test_mark_paid_donation_posts_to_ledger(clean_ledger):
     """A successful donation payment must create a balanced journal entry."""
@@ -255,7 +263,8 @@ async def test_mark_paid_donation_posts_to_ledger(clean_ledger):
                 amount_pence, currency, status)
                VALUES ($1, 'donor_contributions', $2, 'donor-test-p24',
                        50000, 'KES', 'pending')""",
-            reference, contrib_id,
+            reference,
+            contrib_id,
         )
         try:
             payment = await conn.fetchrow(
@@ -283,13 +292,17 @@ async def test_mark_paid_donation_posts_to_ledger(clean_ledger):
             assert result["cash_delta_pence"] == 0
         finally:
             await conn.execute(
-                "DELETE FROM paystack_payments WHERE reference = $1", reference,
+                "DELETE FROM paystack_payments WHERE reference = $1",
+                reference,
             )
             await conn.execute(
-                "DELETE FROM donor_contributions WHERE id = $1", contrib_id,
+                "DELETE FROM donor_contributions WHERE id = $1",
+                contrib_id,
             )
 
+
 # --- Pledge accounting (Phase 2.5) ---
+
 
 async def test_pledge_payment_posts_to_ledger(clean_ledger):
     """A paid pledge must post a balanced journal entry AND show up in reconcile."""
@@ -316,7 +329,8 @@ async def test_pledge_payment_posts_to_ledger(clean_ledger):
                 amount_pence, currency, status)
                VALUES ($1, 'pledges', $2, 'donor-pledge-p25',
                        30000, 'KES', 'pending')""",
-            reference, pledge_id,
+            reference,
+            pledge_id,
         )
         try:
             payment = await conn.fetchrow(
@@ -338,7 +352,8 @@ async def test_pledge_payment_posts_to_ledger(clean_ledger):
 
             # Pledge payment_status should be 'paid' now (updated by mark_paid)
             pledge_status = await conn.fetchval(
-                "SELECT payment_status FROM pledges WHERE id = $1", pledge_id,
+                "SELECT payment_status FROM pledges WHERE id = $1",
+                pledge_id,
             )
             assert pledge_status == "paid"
 
@@ -352,7 +367,8 @@ async def test_pledge_payment_posts_to_ledger(clean_ledger):
             assert result["cash_delta_pence"] == 0
         finally:
             await conn.execute(
-                "DELETE FROM paystack_payments WHERE reference = $1", reference,
+                "DELETE FROM paystack_payments WHERE reference = $1",
+                reference,
             )
             await conn.execute("DELETE FROM pledges WHERE id = $1", pledge_id)
 
@@ -406,7 +422,8 @@ async def test_pledge_donation_fulfilment_compose(clean_ledger):
                 amount_pence, currency, status)
                VALUES ($1, 'donor_contributions', $2, 'donor-compose-d',
                        50000, 'KES', 'pending')""",
-            ref_d, contrib_id,
+            ref_d,
+            contrib_id,
         )
 
         # --- Seed pledge (paid) ---
@@ -427,7 +444,8 @@ async def test_pledge_donation_fulfilment_compose(clean_ledger):
                 amount_pence, currency, status)
                VALUES ($1, 'pledges', $2, 'donor-compose-p',
                        30000, 'KES', 'pending')""",
-            ref_p, pledge_id,
+            ref_p,
+            pledge_id,
         )
 
         # --- Seed a verified pool request ready to dispatch ---
@@ -438,7 +456,8 @@ async def test_pledge_donation_fulfilment_compose(clean_ledger):
                 hashed_object_id, status)
                VALUES ($1, 'tok-compose', 'pool', 'utility', 20000, 2,
                        $2, 'verified')""",
-            request_id, f"obj-compose-{uuid.uuid4().hex[:8]}",
+            request_id,
+            f"obj-compose-{uuid.uuid4().hex[:8]}",
         )
 
         try:
@@ -449,8 +468,14 @@ async def test_pledge_donation_fulfilment_compose(clean_ledger):
                 "FROM paystack_payments WHERE reference = $1",
                 ref_d,
             )
-            tx_d = {"id": 2001, "status": "success", "reference": ref_d,
-                    "amount": 50000, "currency": "KES", "channel": "card"}
+            tx_d = {
+                "id": 2001,
+                "status": "success",
+                "reference": ref_d,
+                "amount": 50000,
+                "currency": "KES",
+                "channel": "card",
+            }
             await mark_paid(conn, payment_d, tx_d)
 
             # 2. Mark pledge paid
@@ -460,8 +485,14 @@ async def test_pledge_donation_fulfilment_compose(clean_ledger):
                 "FROM paystack_payments WHERE reference = $1",
                 ref_p,
             )
-            tx_p = {"id": 2002, "status": "success", "reference": ref_p,
-                    "amount": 30000, "currency": "KES", "channel": "card"}
+            tx_p = {
+                "id": 2002,
+                "status": "success",
+                "reference": ref_p,
+                "amount": 30000,
+                "currency": "KES",
+                "channel": "card",
+            }
             await mark_paid(conn, payment_p, tx_p)
 
             # 3. Dispatch the request
@@ -469,10 +500,10 @@ async def test_pledge_donation_fulfilment_compose(clean_ledger):
 
             result = await reconcile(conn)
             assert result["reconciled"] is True
-            assert result["donations_in_pence"] == 80000       # 500 + 300
-            assert result["fulfilments_out_pence"] == 20000    # 200
-            assert result["cash_pence"] == 60000               # 800 - 200
-            assert result["pledges_reserved_pence"] == 30000   # pledge still unmatched
+            assert result["donations_in_pence"] == 80000  # 500 + 300
+            assert result["fulfilments_out_pence"] == 20000  # 200
+            assert result["cash_pence"] == 60000  # 800 - 200
+            assert result["pledges_reserved_pence"] == 30000  # pledge still unmatched
             assert result["pledges_matched_pence"] == 0
             assert result["cash_delta_pence"] == 0
         finally:
@@ -481,5 +512,7 @@ async def test_pledge_donation_fulfilment_compose(clean_ledger):
                 [ref_d, ref_p],
             )
             await conn.execute("DELETE FROM requests WHERE id = $1", request_id)
-            await conn.execute("DELETE FROM donor_contributions WHERE id = $1", contrib_id)
+            await conn.execute(
+                "DELETE FROM donor_contributions WHERE id = $1", contrib_id
+            )
             await conn.execute("DELETE FROM pledges WHERE id = $1", pledge_id)

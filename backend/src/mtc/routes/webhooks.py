@@ -1,4 +1,5 @@
 """Third-party webhooks — Chui lockers, etc."""
+
 import hmac
 import logging
 
@@ -74,7 +75,9 @@ async def chui_collection_webhook(
                 body.pin_last4,
                 body.location,
             )
-            raise HTTPException(404, "No active swap request found for this PIN and location")
+            raise HTTPException(
+                404, "No active swap request found for this PIN and location"
+            )
 
         await conn.execute(
             "UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1 AND status = 'verified'",
@@ -83,7 +86,9 @@ async def chui_collection_webhook(
 
     logger.info(
         "Chui webhook: request %s collected from locker %s at %s",
-        req["id"], body.locker_id, body.location,
+        req["id"],
+        body.locker_id,
+        body.location,
     )
 
     return {

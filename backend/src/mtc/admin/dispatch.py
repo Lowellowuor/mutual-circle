@@ -10,6 +10,7 @@ On dispatch of a pool request:
 All of this happens inside one transaction. If the ledger append fails
 because the object is already settled, the whole dispatch rolls back.
 """
+
 import json
 import secrets
 
@@ -24,6 +25,7 @@ from mtc.outbox.store import enqueue_outbox
 
 class DispatchConflict(Exception):
     """Raised when the request is not dispatchable (wrong status, wrong type)."""
+
     def __init__(self, reason: str):
         super().__init__(reason)
         self.reason = reason
@@ -43,9 +45,13 @@ async def dispatch_pool_request(
         if req is None:
             raise LookupError(f"Request not found: {request_id}")
         if req["type"] != "pool":
-            raise DispatchConflict("Only pool requests can be dispatched to a payment partner")
+            raise DispatchConflict(
+                "Only pool requests can be dispatched to a payment partner"
+            )
         if req["status"] != "verified":
-            raise DispatchConflict(f"Cannot dispatch a request in status '{req['status']}'")
+            raise DispatchConflict(
+                f"Cannot dispatch a request in status '{req['status']}'"
+            )
 
         receipt = "MPESA-" + secrets.token_hex(4).upper()
 
@@ -77,7 +83,9 @@ async def dispatch_pool_request(
         )
 
         await append_audit(
-            conn, actor_role="fulfilment", actor_id=staff_id,
+            conn,
+            actor_role="fulfilment",
+            actor_id=staff_id,
             action=f"Dispatched {request_id} (receipt {receipt})",
             target_hash=req["hashed_object_id"],
             metadata={"receipt": receipt, "amount_pence": req["amount_pence"]},
@@ -97,7 +105,10 @@ async def dispatch_pool_request(
         )
 
     await notify(
-        conn, req["token_hash"], request_id, "dispatched",
+        conn,
+        req["token_hash"],
+        request_id,
+        "dispatched",
         {"ref": req["hashed_object_id"]},
     )
 

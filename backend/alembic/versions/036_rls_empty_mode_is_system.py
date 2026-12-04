@@ -11,13 +11,15 @@ Requester isolation policies are unchanged.
 Revision ID: 036_rls_empty_mode_is_system
 Revises: 035_paystack_expert_ops
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
 revision: str = "036_rls_empty_mode_is_system"
-down_revision: Union[str, None] = "035_paystack_expert_ops"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "035_paystack_expert_ops"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 _TABLES = ("requests", "notifications", "vouchers", "staff_sessions", "partner_keys")
 
@@ -37,4 +39,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    _set_system_policy("COALESCE(current_setting('app.rls_mode', true), 'system') = 'system'")
+    _set_system_policy(
+        "COALESCE(current_setting('app.rls_mode', true), 'system') = 'system'"
+    )

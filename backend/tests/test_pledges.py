@@ -11,6 +11,7 @@ After the fix:
 These are independent. Payment events only touch payment_status.
 Payments go through Paystack (initialize_transaction is patched here).
 """
+
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -46,8 +47,15 @@ CHECKOUT_URL = "https://checkout.paystack.com/test-access-code"
 @pytest.fixture
 def paystack_init():
     async def fake(**kw):
-        return {"authorization_url": CHECKOUT_URL, "access_code": "ac", "reference": kw["reference"]}
-    with patch("mtc.paystack.payments.initialize_transaction", new_callable=AsyncMock) as m:
+        return {
+            "authorization_url": CHECKOUT_URL,
+            "access_code": "ac",
+            "reference": kw["reference"],
+        }
+
+    with patch(
+        "mtc.paystack.payments.initialize_transaction", new_callable=AsyncMock
+    ) as m:
         m.side_effect = fake
         yield m
 
@@ -103,7 +111,8 @@ async def test_pay_pledge_preserves_match_status(client, clean_db, paystack_init
     pool = await get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
-            "SELECT status, payment_status FROM pledges WHERE id = $1", pledge_id,
+            "SELECT status, payment_status FROM pledges WHERE id = $1",
+            pledge_id,
         )
     assert row["status"] == "awaiting_match", f"match status destroyed: {row['status']}"
     assert row["payment_status"] == "pending_payment"
@@ -122,7 +131,8 @@ async def test_pay_pledge_already_paid_returns_409(client, clean_db, paystack_in
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "UPDATE pledges SET payment_status = 'paid' WHERE id = $1", pledge_id,
+            "UPDATE pledges SET payment_status = 'paid' WHERE id = $1",
+            pledge_id,
         )
     r = await client.post(f"/pledges/{pledge_id}/pay", headers=_donor(), json={})
     assert r.status_code == 409
@@ -159,7 +169,8 @@ async def test_match_allows_paid_service_credit(client, clean_db):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "UPDATE pledges SET payment_status = 'paid' WHERE id = $1", pledge_id,
+            "UPDATE pledges SET payment_status = 'paid' WHERE id = $1",
+            pledge_id,
         )
     tok = await _fulf_token(client)
     r = await client.post(

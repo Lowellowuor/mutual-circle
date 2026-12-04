@@ -1,4 +1,5 @@
 """Swap request creation — includes PIN, QR, and household-aware bundle sizing."""
+
 import json
 import logging
 import secrets
@@ -23,14 +24,17 @@ class SwapCooldownError(Exception):
         self.retry_after_days = retry_after_days
 
 
-async def check_swap_cooldown(conn: asyncpg.Connection, token_hash: str, cooldown_days: int = 7) -> None:
+async def check_swap_cooldown(
+    conn: asyncpg.Connection, token_hash: str, cooldown_days: int = 7
+) -> None:
     async with requester_rls_scope(conn, token_hash):
         recent = await conn.fetchval(
             """SELECT COUNT(*) FROM requests
                WHERE token_hash = $1 AND type = 'swap'
                  AND status NOT IN ('withdrawn', 'rejected')
                  AND created_at >= now() - make_interval(days => $2)""",
-            token_hash, cooldown_days,
+            token_hash,
+            cooldown_days,
         )
     if int(recent or 0) > 0:
         raise SwapCooldownError(cooldown_days)
@@ -67,7 +71,9 @@ async def create_swap(
     if settings.environment == "development":
         logger.info("🔑 [DEV] Generated Swap PIN for %s: %s", locker_location, pin)
     pin_hash = await hash_secret(pin)
-    qr_payload = f"MTC-LK-{locker_location[:3].upper()}-{int(datetime.now(UTC).timestamp())}"
+    qr_payload = (
+        f"MTC-LK-{locker_location[:3].upper()}-{int(datetime.now(UTC).timestamp())}"
+    )
     bundle_variant = _bundle_size_for_household(household_size)
 
     metadata = {
@@ -86,10 +92,17 @@ async def create_swap(
             VALUES ($1, 'swap', 'swap_bundle', $2::jsonb, $3, $4, $5)
             RETURNING id, created_at, tier, status
             """,
-            token_hash, json.dumps(metadata), tier, status, pin[-4:],
+            token_hash,
+            json.dumps(metadata),
+            tier,
+            status,
+            pin[-4:],
         )
     await notify(
-        conn, token_hash, str(row["id"]), "swap_submitted",
+        conn,
+        token_hash,
+        str(row["id"]),
+        "swap_submitted",
         {"location": locker_location, "pin": pin},
         phone=phone,
         as_requester=True,

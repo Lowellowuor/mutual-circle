@@ -6,6 +6,7 @@ R.U.T.H Section 4.8:
   - Tier 3: repeat or ≥ KES 5,000 → automated OCR of bill photo
   - Tier 4: assigned later by anomaly detection (not here)
 """
+
 from typing import Literal
 
 Category = Literal["utility", "school_fee", "hospital_invoice", "swap_bundle"]

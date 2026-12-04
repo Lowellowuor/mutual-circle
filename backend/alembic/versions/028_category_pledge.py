@@ -11,19 +11,21 @@ table on every read.
 
 Expand-only. Existing rows are unaffected.
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
 
-
 revision: str = "028_category_pledge"
-down_revision: Union[str, None] = "027_category_donation"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "027_category_donation"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_category_check")
+    op.execute(
+        "ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_category_check"
+    )
     op.execute("""
         ALTER TABLE ledger_entries ADD CONSTRAINT ledger_entries_category_check
         CHECK (category IN (
@@ -34,7 +36,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_category_check")
+    op.execute(
+        "ALTER TABLE ledger_entries DROP CONSTRAINT IF EXISTS ledger_entries_category_check"
+    )
     op.execute("""
         ALTER TABLE ledger_entries ADD CONSTRAINT ledger_entries_category_check
         CHECK (category IN (

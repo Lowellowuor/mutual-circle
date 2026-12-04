@@ -8,6 +8,7 @@ The Paystack section runs the whole flow against real SQL (Paystack's
 HTTP API is patched): pay -> signed webhook -> verify -> paid, including
 duplicate deliveries and mismatched amounts.
 """
+
 import hashlib
 import hmac
 import json
@@ -38,8 +39,8 @@ async def clean_db():
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "TRUNCATE donor_contributions, paystack_payments, idempotency_keys, "
-            "rate_counters RESTART IDENTITY CASCADE"
+            "TRUNCATE donor_contributions, paystack_payments, ledger_entries, "
+            "idempotency_keys, rate_counters RESTART IDENTITY CASCADE"
         )
     yield
 
@@ -47,14 +48,22 @@ async def clean_db():
 @pytest.fixture(autouse=True)
 def _paystack_settings(monkeypatch):
     monkeypatch.setattr(settings, "paystack_secret_key", TEST_SECRET)
+    monkeypatch.setattr(settings, "paystack_webhook_secret", "")
     monkeypatch.setattr(settings, "paystack_currency", "KES")
 
 
 @pytest.fixture
 def paystack_init():
     async def fake(**kw):
-        return {"authorization_url": CHECKOUT_URL, "access_code": "ac", "reference": kw["reference"]}
-    with patch("mtc.paystack.payments.initialize_transaction", new_callable=AsyncMock) as m:
+        return {
+            "authorization_url": CHECKOUT_URL,
+            "access_code": "ac",
+            "reference": kw["reference"],
+        }
+
+    with patch(
+        "mtc.paystack.payments.initialize_transaction", new_callable=AsyncMock
+    ) as m:
         m.side_effect = fake
         yield m
 
@@ -85,15 +94,24 @@ async def _db_row(sql, *args):
 
 
 def _tx(reference, *, amount=1000, status="success", currency="KES"):
-    return {"id": 123, "status": status, "reference": reference, "amount": amount,
-            "currency": currency, "channel": "card"}
+    return {
+        "id": 123,
+        "status": status,
+        "reference": reference,
+        "amount": amount,
+        "currency": currency,
+        "channel": "card",
+    }
 
 
 async def _webhook(client, reference, amount=1000):
-    raw = json.dumps({"event": "charge.success", "data": {"reference": reference, "amount": amount}}).encode()
+    raw = json.dumps(
+        {"event": "charge.success", "data": {"reference": reference, "amount": amount}}
+    ).encode()
     sig = hmac.new(TEST_SECRET.encode(), raw, hashlib.sha512).hexdigest()
     return await client.post(
-        "/paystack/webhook", content=raw,
+        "/paystack/webhook",
+        content=raw,
         headers={"x-paystack-signature": sig, "Content-Type": "application/json"},
     )
 
@@ -111,7 +129,8 @@ async def test_create_donation_defaults_unpaid(client, clean_db):
 async def test_create_donation_persists_unpaid(client, clean_db):
     body = await _create(client)
     row = await _db_row(
-        "SELECT status, mpesa_receipt FROM donor_contributions WHERE id = $1", body["id"],
+        "SELECT status, mpesa_receipt FROM donor_contributions WHERE id = $1",
+        body["id"],
     )
     assert row["status"] == "unpaid"
     assert row["mpesa_receipt"] is None
@@ -132,12 +151,15 @@ async def test_pay_after_create_is_not_409(client, clean_db, paystack_init):
     assert out["authorization_url"] == CHECKOUT_URL
     reference = out["reference"]
 
-    donation = await _db_row("SELECT status FROM donor_contributions WHERE id = $1", donation_id)
+    donation = await _db_row(
+        "SELECT status FROM donor_contributions WHERE id = $1", donation_id
+    )
     assert donation["status"] == "pending_payment"
 
     payment = await _db_row(
         "SELECT target_table, target_id::text AS target_id, amount_pence, currency, status, donor_hash "
-        "FROM paystack_payments WHERE reference = $1", reference,
+        "FROM paystack_payments WHERE reference = $1",
+        reference,
     )
     assert payment is not None, "pending payment must be saved"
     assert payment["target_table"] == "donor_contributions"
@@ -153,14 +175,17 @@ async def test_pay_rejects_paid(client, clean_db, paystack_init):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "UPDATE donor_contributions SET status = 'paid' WHERE id = $1", body["id"],
+            "UPDATE donor_contributions SET status = 'paid' WHERE id = $1",
+            body["id"],
         )
     r = await _pay(client, body["id"])
     assert r.status_code == 409
     paystack_init.assert_not_awaited()
 
 
-async def test_second_payment_blocked_while_first_in_progress(client, clean_db, paystack_init):
+async def test_second_payment_blocked_while_first_in_progress(
+    client, clean_db, paystack_init
+):
     body = await _create(client)
     first = await _pay(client, body["id"])
     assert first.status_code == 200, first.text
@@ -170,7 +195,9 @@ async def test_second_payment_blocked_while_first_in_progress(client, clean_db, 
     assert paystack_init.await_count == 1
 
 
-async def test_one_pending_row_per_target_enforced_by_db(client, clean_db, paystack_init):
+async def test_one_pending_row_per_target_enforced_by_db(
+    client, clean_db, paystack_init
+):
     """Even bypassing the route's check, the partial unique index refuses."""
     import asyncpg
 
@@ -189,23 +216,32 @@ async def test_one_pending_row_per_target_enforced_by_db(client, clean_db, payst
 
 async def test_paystack_failure_lets_donor_retry(client, clean_db, paystack_init):
     body = await _create(client)
-    paystack_init.side_effect = PaystackError("Paystack initialize failed (HTTP 503): down", 503)
+    paystack_init.side_effect = PaystackError(
+        "Paystack initialize failed (HTTP 503): down", 503
+    )
     r = await _pay(client, body["id"])
     assert r.status_code == 503
 
-    donation = await _db_row("SELECT status FROM donor_contributions WHERE id = $1", body["id"])
+    donation = await _db_row(
+        "SELECT status FROM donor_contributions WHERE id = $1", body["id"]
+    )
     assert donation["status"] == "payment_failed"
-    payment = await _db_row("SELECT status FROM paystack_payments WHERE target_id = $1", body["id"])
+    payment = await _db_row(
+        "SELECT status FROM paystack_payments WHERE target_id = $1", body["id"]
+    )
     assert payment["status"] == "failed"
 
     async def ok(**kw):
         return {"authorization_url": CHECKOUT_URL, "reference": kw["reference"]}
+
     paystack_init.side_effect = ok
     retry = await _pay(client, body["id"])
     assert retry.status_code == 200, retry.text
 
 
-async def test_webhook_marks_donation_paid_once(client, clean_db, paystack_init, paystack_verify):
+async def test_webhook_marks_donation_paid_once(
+    client, clean_db, paystack_init, paystack_verify
+):
     body = await _create(client)
     reference = (await _pay(client, body["id"])).json()["reference"]
     paystack_verify.return_value = _tx(reference)
@@ -214,7 +250,9 @@ async def test_webhook_marks_donation_paid_once(client, clean_db, paystack_init,
     assert r.status_code == 200, r.text
     assert r.json() == {"status": "paid"}
 
-    donation = await _db_row("SELECT status FROM donor_contributions WHERE id = $1", body["id"])
+    donation = await _db_row(
+        "SELECT status FROM donor_contributions WHERE id = $1", body["id"]
+    )
     assert donation["status"] == "paid"
     payment = await _db_row(
         "SELECT status, paystack_transaction_id, channel, paid_at FROM paystack_payments WHERE reference = $1",
@@ -229,42 +267,60 @@ async def test_webhook_marks_donation_paid_once(client, clean_db, paystack_init,
     dup = await _webhook(client, reference)
     assert dup.json() == {"status": "duplicate"}
     assert paystack_verify.await_count == 1
-    again = await _db_row("SELECT paid_at FROM paystack_payments WHERE reference = $1", reference)
+    again = await _db_row(
+        "SELECT paid_at FROM paystack_payments WHERE reference = $1", reference
+    )
     assert again["paid_at"] == paid_at
 
     # and the donation can't be paid again
     assert (await _pay(client, body["id"])).status_code == 409
 
 
-async def test_webhook_amount_mismatch_then_real_payment(client, clean_db, paystack_init, paystack_verify):
+async def test_webhook_amount_mismatch_then_real_payment(
+    client, clean_db, paystack_init, paystack_verify
+):
     body = await _create(client)
     reference = (await _pay(client, body["id"])).json()["reference"]
 
     paystack_verify.return_value = _tx(reference, amount=1)
     r = await _webhook(client, reference)
     assert r.json() == {"status": "rejected"}
-    donation = await _db_row("SELECT status FROM donor_contributions WHERE id = $1", body["id"])
+    donation = await _db_row(
+        "SELECT status FROM donor_contributions WHERE id = $1", body["id"]
+    )
     assert donation["status"] == "pending_payment"
 
     paystack_verify.return_value = _tx(reference)
     r = await _webhook(client, reference)
     assert r.json() == {"status": "paid"}
-    donation = await _db_row("SELECT status FROM donor_contributions WHERE id = $1", body["id"])
+    donation = await _db_row(
+        "SELECT status FROM donor_contributions WHERE id = $1", body["id"]
+    )
     assert donation["status"] == "paid"
 
 
-async def test_webhook_bad_signature_changes_nothing(client, clean_db, paystack_init, paystack_verify):
+async def test_webhook_bad_signature_changes_nothing(
+    client, clean_db, paystack_init, paystack_verify
+):
     body = await _create(client)
     reference = (await _pay(client, body["id"])).json()["reference"]
-    raw = json.dumps({"event": "charge.success", "data": {"reference": reference}}).encode()
-    r = await client.post("/paystack/webhook", content=raw, headers={"x-paystack-signature": "0" * 128})
+    raw = json.dumps(
+        {"event": "charge.success", "data": {"reference": reference}}
+    ).encode()
+    r = await client.post(
+        "/paystack/webhook", content=raw, headers={"x-paystack-signature": "0" * 128}
+    )
     assert r.status_code == 401
     paystack_verify.assert_not_awaited()
-    payment = await _db_row("SELECT status FROM paystack_payments WHERE reference = $1", reference)
+    payment = await _db_row(
+        "SELECT status FROM paystack_payments WHERE reference = $1", reference
+    )
     assert payment["status"] == "pending"
 
 
-async def test_verify_endpoint_marks_paid(client, clean_db, paystack_init, paystack_verify):
+async def test_verify_endpoint_marks_paid(
+    client, clean_db, paystack_init, paystack_verify
+):
     body = await _create(client)
     reference = (await _pay(client, body["id"])).json()["reference"]
     paystack_verify.return_value = _tx(reference)
@@ -273,20 +329,29 @@ async def test_verify_endpoint_marks_paid(client, clean_db, paystack_init, payst
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "paid"
     assert r.json()["kind"] == "donation"
-    donation = await _db_row("SELECT status FROM donor_contributions WHERE id = $1", body["id"])
+    donation = await _db_row(
+        "SELECT status FROM donor_contributions WHERE id = $1", body["id"]
+    )
     assert donation["status"] == "paid"
 
 
-async def test_verify_endpoint_other_donor_404(client, clean_db, paystack_init, paystack_verify):
+async def test_verify_endpoint_other_donor_404(
+    client, clean_db, paystack_init, paystack_verify
+):
     body = await _create(client)
     reference = (await _pay(client, body["id"])).json()["reference"]
-    r = await client.get(f"/payments/verify/{reference}", headers={"X-Donor-Hash": "someone-else"})
+    r = await client.get(
+        f"/payments/verify/{reference}", headers={"X-Donor-Hash": "someone-else"}
+    )
     assert r.status_code == 404
     paystack_verify.assert_not_awaited()
 
 
 async def test_cancelled_checkout_allows_retry_and_late_success_still_wins(
-    client, clean_db, paystack_init, paystack_verify,
+    client,
+    clean_db,
+    paystack_init,
+    paystack_verify,
 ):
     body = await _create(client)
     first_ref = (await _pay(client, body["id"])).json()["reference"]
@@ -302,12 +367,14 @@ async def test_cancelled_checkout_allows_retry_and_late_success_still_wins(
     paystack_verify.return_value = _tx(first_ref)
     r = await _webhook(client, first_ref)
     assert r.json() == {"status": "paid"}
-    donation = await _db_row("SELECT status FROM donor_contributions WHERE id = $1", body["id"])
+    donation = await _db_row(
+        "SELECT status FROM donor_contributions WHERE id = $1", body["id"]
+    )
     assert donation["status"] == "paid"
 
 
 async def test_my_donations_returns_status(client, clean_db):
-    body = await _create(client)
+    await _create(client)
     r = await client.get("/donations/mine", headers=DONOR)
     assert r.status_code == 200
     donations = r.json()["donations"]

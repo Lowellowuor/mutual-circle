@@ -9,18 +9,22 @@ Revision ID: 012_donations_status_fix
 Revises: 011_pledges_payment_status
 Create Date: 2026-11-13
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
 revision: str = "012_donations_status_fix"
-down_revision: Union[str, None] = "011_pledges_payment_status"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "011_pledges_payment_status"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
     # 1. Default is the root cause — fix it
-    op.execute("ALTER TABLE donor_contributions ALTER COLUMN status SET DEFAULT \'unpaid\'")
+    op.execute(
+        "ALTER TABLE donor_contributions ALTER COLUMN status SET DEFAULT 'unpaid'"
+    )
 
     # 2. Backfill: any 'paid' row without a receipt is fake (created via default)
     op.execute("""
@@ -45,5 +49,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE donor_contributions DROP CONSTRAINT IF EXISTS chk_donor_contributions_status")
-    op.execute("ALTER TABLE donor_contributions ALTER COLUMN status SET DEFAULT \'paid\'")
+    op.execute(
+        "ALTER TABLE donor_contributions DROP CONSTRAINT IF EXISTS chk_donor_contributions_status"
+    )
+    op.execute("ALTER TABLE donor_contributions ALTER COLUMN status SET DEFAULT 'paid'")

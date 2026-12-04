@@ -3,14 +3,15 @@
 Revision ID: 029_ledger_anchors
 Revises: 028_category_pledge
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
 
 from alembic import op
 
 revision: str = "029_ledger_anchors"
-down_revision: Union[str, None] = "028_category_pledge"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "028_category_pledge"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

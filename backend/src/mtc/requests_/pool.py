@@ -10,6 +10,7 @@ requests table.
 Tier assignment depends on the amount and category — see
 mtc.requests_.tiers.
 """
+
 import hashlib
 import hmac
 import json
@@ -32,7 +33,9 @@ class BillCooldownError(Exception):
         self.cooldown_days = cooldown_days
 
 
-def validate_bill_plausibility(category: str, raw_object_id: str, amount_pence: int) -> None:
+def validate_bill_plausibility(
+    category: str, raw_object_id: str, amount_pence: int
+) -> None:
     cleaned = raw_object_id.strip()
     if not cleaned:
         raise ValueError("Object identifier cannot be blank")
@@ -56,7 +59,8 @@ async def enforce_bill_fairness(
                WHERE type = 'pool' AND hashed_object_id = $1
                  AND status NOT IN ('withdrawn', 'rejected')
                  AND created_at >= now() - make_interval(days => $2)""",
-            object_id_hash, cooldown_days,
+            object_id_hash,
+            cooldown_days,
         )
     if int(existing or 0) > 0:
         raise BillCooldownError(cooldown_days)
@@ -66,7 +70,8 @@ async def enforce_bill_fairness(
             """SELECT COUNT(DISTINCT hashed_object_id) FROM requests
                WHERE token_hash = $1 AND type = 'pool'
                  AND created_at >= now() - make_interval(days => $2)""",
-            token_hash, cooldown_days,
+            token_hash,
+            cooldown_days,
         )
     if int(distinct_objects or 0) >= 3:
         # Flag for the audit team, but let the request through. One pending flag
@@ -117,7 +122,9 @@ async def create_pool(
     # value under this field for wire compatibility.
     validate_bill_plausibility(category, hashed_object_id, amount_pence)
     object_id_hash = _hash_object_id(hashed_object_id)
-    await enforce_bill_fairness(conn, token_hash=token_hash, object_id_hash=object_id_hash)
+    await enforce_bill_fairness(
+        conn, token_hash=token_hash, object_id_hash=object_id_hash
+    )
 
     tier = assign_tier(category, amount_pence)  # type: ignore[arg-type]
     status = initial_status(tier)
@@ -134,13 +141,20 @@ async def create_pool(
             VALUES ($1, 'pool', $2, $3, $4, $5::jsonb, $6, $7)
             RETURNING id, created_at, tier, status
             """,
-            token_hash, category, amount_pence, object_id_hash,
+            token_hash,
+            category,
+            amount_pence,
+            object_id_hash,
             json.dumps({"raw_object_id": hashed_object_id}),
-            tier, status,
+            tier,
+            status,
         )
     pool_template = "pool_pending" if status == "pending_check" else "pool_submitted"
     await notify(
-        conn, token_hash, str(row["id"]), pool_template,
+        conn,
+        token_hash,
+        str(row["id"]),
+        pool_template,
         {"ref": hashed_object_id},
         phone=phone,
         as_requester=True,
@@ -150,8 +164,8 @@ async def create_pool(
         "id": str(row["id"]),
         "type": "pool",
         "category": category,
-        "hashed_object_id": object_id_hash,   # the actual hash (DB value)
-        "object_id_display": hashed_object_id, # the raw value (requester display)
+        "hashed_object_id": object_id_hash,  # the actual hash (DB value)
+        "object_id_display": hashed_object_id,  # the raw value (requester display)
         "amount_pence": amount_pence,
         "tier": row["tier"],
         "status": row["status"],

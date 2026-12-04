@@ -8,11 +8,12 @@ Covers:
 5. Domain-separated CHUI_WEBHOOK_SECRET (PARTNER_HMAC_KEY cannot spoof Chui webhooks)
 6. Authenticated /locker/collection-callback + 3-strike PIN brute-force lockout
 """
-from datetime import datetime, timezone
+
 import json
 import secrets
-from unittest.mock import patch
 import uuid
+from datetime import UTC, datetime
+from unittest.mock import patch
 
 import pytest
 import pytest_asyncio
@@ -65,7 +66,7 @@ def _signed_headers(
     timestamp: str | None = None,
     nonce: str | None = None,
 ) -> dict[str, str]:
-    ts = timestamp if timestamp is not None else str(int(datetime.now(timezone.utc).timestamp()))
+    ts = timestamp if timestamp is not None else str(int(datetime.now(UTC).timestamp()))
     nc = nonce if nonce is not None else secrets.token_hex(16)
     sig = compute_request_signature(
         secret_material=secret_material,
@@ -89,13 +90,20 @@ async def test_per_partner_key_rotation_and_revocation(client, clean_p4):
     """Overlapping rotated keys both authenticate; revoking old key immediately blocks it."""
     pool = await get_pool()
     async with pool.acquire() as conn:
-        key1_id, key1_secret = await issue_partner_key(conn, partner_id=clean_p4, expires_in_days=7)
-        key2_id, key2_secret = await issue_partner_key(conn, partner_id=clean_p4, expires_in_days=30)
+        key1_id, key1_secret = await issue_partner_key(
+            conn, partner_id=clean_p4, expires_in_days=7
+        )
+        key2_id, key2_secret = await issue_partner_key(
+            conn, partner_id=clean_p4, expires_in_days=30
+        )
 
     # Both keys work during rotation window
     h1 = _signed_headers(
-        partner_id=clean_p4, key_id=key1_id, secret_material=key1_secret,
-        method="GET", path="/partners/me",
+        partner_id=clean_p4,
+        key_id=key1_id,
+        secret_material=key1_secret,
+        method="GET",
+        path="/partners/me",
     )
     r1 = await client.get("/partners/me", headers=h1)
     assert r1.status_code == 200, r1.text
@@ -103,8 +111,11 @@ async def test_per_partner_key_rotation_and_revocation(client, clean_p4):
     assert r1.json()["key_id"] == key1_id
 
     h2 = _signed_headers(
-        partner_id=clean_p4, key_id=key2_id, secret_material=key2_secret,
-        method="GET", path="/partners/me",
+        partner_id=clean_p4,
+        key_id=key2_id,
+        secret_material=key2_secret,
+        method="GET",
+        path="/partners/me",
     )
     r2 = await client.get("/partners/me", headers=h2)
     assert r2.status_code == 200, r2.text
@@ -118,14 +129,20 @@ async def test_per_partner_key_rotation_and_revocation(client, clean_p4):
         )
 
     h1_after = _signed_headers(
-        partner_id=clean_p4, key_id=key1_id, secret_material=key1_secret,
-        method="GET", path="/partners/me",
+        partner_id=clean_p4,
+        key_id=key1_id,
+        secret_material=key1_secret,
+        method="GET",
+        path="/partners/me",
     )
     assert (await client.get("/partners/me", headers=h1_after)).status_code == 401
 
     h2_after = _signed_headers(
-        partner_id=clean_p4, key_id=key2_id, secret_material=key2_secret,
-        method="GET", path="/partners/me",
+        partner_id=clean_p4,
+        key_id=key2_id,
+        secret_material=key2_secret,
+        method="GET",
+        path="/partners/me",
     )
     assert (await client.get("/partners/me", headers=h2_after)).status_code == 200
 
@@ -138,8 +155,11 @@ async def test_replay_nonce_and_timestamp_skew_rejected(client, clean_p4):
         key_id, secret_material = await issue_partner_key(conn, partner_id=clean_p4)
 
     headers = _signed_headers(
-        partner_id=clean_p4, key_id=key_id, secret_material=secret_material,
-        method="GET", path="/partners/me",
+        partner_id=clean_p4,
+        key_id=key_id,
+        secret_material=secret_material,
+        method="GET",
+        path="/partners/me",
     )
     first = await client.get("/partners/me", headers=headers)
     assert first.status_code == 200
@@ -150,10 +170,14 @@ async def test_replay_nonce_and_timestamp_skew_rejected(client, clean_p4):
     assert "replay" in replay.json()["reason"].lower()
 
     # Stale timestamp (> 300s old) -> 401
-    stale_ts = str(int(datetime.now(timezone.utc).timestamp()) - 400)
+    stale_ts = str(int(datetime.now(UTC).timestamp()) - 400)
     stale_headers = _signed_headers(
-        partner_id=clean_p4, key_id=key_id, secret_material=secret_material,
-        method="GET", path="/partners/me", timestamp=stale_ts,
+        partner_id=clean_p4,
+        key_id=key_id,
+        secret_material=secret_material,
+        method="GET",
+        path="/partners/me",
+        timestamp=stale_ts,
     )
     stale = await client.get("/partners/me", headers=stale_headers)
     assert stale.status_code == 401
@@ -186,16 +210,23 @@ async def test_chui_webhook_secret_domain_separated_from_partner_hmac(client, cl
 
 
 @pytest.mark.asyncio
-async def test_locker_callback_requires_auth_and_locks_out_pin_enumeration(client, clean_p4):
+async def test_locker_callback_requires_auth_and_locks_out_pin_enumeration(
+    client, clean_p4
+):
     """/locker/collection-callback rejects unauthenticated callers and locks out after 3 bad PINs."""
     pool = await get_pool()
     async with pool.acquire() as conn:
         key_id, secret_material = await issue_partner_key(conn, partner_id=clean_p4)
         token = issue_token("+254711000999")
         created = await create_swap(
-            conn, token_hash=token, bundle_category="Standard Pantry", locker_location="Kibera Hub"
+            conn,
+            token_hash=token,
+            bundle_category="Standard Pantry",
+            locker_location="Kibera Hub",
         )
-        await conn.execute("UPDATE requests SET status = 'verified' WHERE id = $1", created["id"])
+        await conn.execute(
+            "UPDATE requests SET status = 'verified' WHERE id = $1", created["id"]
+        )
         real_pin = created["pin"]
 
     # 1. Unauthenticated call -> 401
@@ -222,14 +253,18 @@ async def test_locker_callback_requires_auth_and_locks_out_pin_enumeration(clien
                 body=payload,
             ),
         }
-        resp = await client.post("/locker/collection-callback", content=payload, headers=headers)
+        resp = await client.post(
+            "/locker/collection-callback", content=payload, headers=headers
+        )
         if attempt < 2:
             assert resp.status_code == 404
         else:
             assert resp.status_code == 429
 
     # 3. Even the real PIN is blocked while locked out (429)
-    valid_payload = json.dumps({"locker_id": "CHUI-01", "pin": real_pin}).encode("utf-8")
+    valid_payload = json.dumps({"locker_id": "CHUI-01", "pin": real_pin}).encode(
+        "utf-8"
+    )
     valid_headers = {
         "Content-Type": "application/json",
         **_signed_headers(
@@ -241,5 +276,7 @@ async def test_locker_callback_requires_auth_and_locks_out_pin_enumeration(clien
             body=valid_payload,
         ),
     }
-    blocked = await client.post("/locker/collection-callback", content=valid_payload, headers=valid_headers)
+    blocked = await client.post(
+        "/locker/collection-callback", content=valid_payload, headers=valid_headers
+    )
     assert blocked.status_code == 429

@@ -1,4 +1,5 @@
 """End-to-end tests for publish_ledger_anchor.py against real DB + bare git repo."""
+
 import base64
 import json
 import os
@@ -34,16 +35,33 @@ async def clean_ledger():
 def _init_bare_and_clone(tmp_path: Path) -> tuple[Path, Path]:
     bare = tmp_path / "anchors-origin.git"
     bare.mkdir()
-    subprocess.run(["git", "init", "--bare", "--initial-branch=main", str(bare)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "init", "--bare", "--initial-branch=main", str(bare)],
+        check=True,
+        capture_output=True,
+    )
 
     clone = tmp_path / "anchors-checkout"
-    subprocess.run(["git", "clone", str(bare), str(clone)], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "clone", str(bare), str(clone)], check=True, capture_output=True
+    )
     subprocess.run(["git", "-C", str(clone), "config", "user.name", "Test"], check=True)
-    subprocess.run(["git", "-C", str(clone), "config", "user.email", "test@example.com"], check=True)
+    subprocess.run(
+        ["git", "-C", str(clone), "config", "user.email", "test@example.com"],
+        check=True,
+    )
     (clone / "README.md").write_text("# Anchors\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(clone), "add", "README.md"], check=True)
-    subprocess.run(["git", "-C", str(clone), "commit", "-m", "init"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(clone), "push", "-u", "origin", "main"], check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-C", str(clone), "commit", "-m", "init"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(clone), "push", "-u", "origin", "main"],
+        check=True,
+        capture_output=True,
+    )
     return bare, clone
 
 
@@ -51,12 +69,18 @@ async def test_publish_and_verify_end_to_end(tmp_path, clean_ledger):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await append_entry(
-            conn, object_hash="obj-pub-1", category="utility",
-            amount_pence=2500, settled_by_hash="s-pub-1",
+            conn,
+            object_hash="obj-pub-1",
+            category="utility",
+            amount_pence=2500,
+            settled_by_hash="s-pub-1",
         )
         await append_entry(
-            conn, object_hash="obj-pub-2", category="school_fee",
-            amount_pence=7500, settled_by_hash="s-pub-2",
+            conn,
+            object_hash="obj-pub-2",
+            category="school_fee",
+            amount_pence=7500,
+            settled_by_hash="s-pub-2",
         )
 
     bare, clone = _init_bare_and_clone(tmp_path)
@@ -67,9 +91,13 @@ async def test_publish_and_verify_end_to_end(tmp_path, clean_ledger):
     env["LEDGER_ANCHOR_REPO_DIR"] = str(clone)
     env["LEDGER_ANCHOR_REPO_URL"] = str(bare)
 
-    pub_res = subprocess.run(
+    pub_res = subprocess.run(  # noqa: ASYNC221
         [sys.executable, str(PUBLISH_SCRIPT)],
-        env=env, capture_output=True, text=True, timeout=30,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     assert pub_res.returncode == 0, f"stdout={pub_res.stdout}\nstderr={pub_res.stderr}"
     assert "Published anchor" in pub_res.stdout
@@ -97,9 +125,18 @@ async def test_publish_and_verify_end_to_end(tmp_path, clean_ledger):
     csv_path = tmp_path / "verified.csv"
     csv_path.write_bytes(csv_resp.content)
 
-    ver_res = subprocess.run(
-        [sys.executable, str(clone / "verify_ledger_anchor.py"), str(anchor_files[0]), str(csv_path), KEY_B64],
-        capture_output=True, text=True, timeout=30,
+    ver_res = subprocess.run(  # noqa: ASYNC221
+        [
+            sys.executable,
+            str(clone / "verify_ledger_anchor.py"),
+            str(anchor_files[0]),
+            str(csv_path),
+            KEY_B64,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     assert ver_res.returncode == 0, f"stdout={ver_res.stdout}\nstderr={ver_res.stderr}"
     assert "OK: signature valid; 2 entries;" in ver_res.stdout
@@ -113,9 +150,13 @@ async def test_publish_refuses_mismatched_remote(tmp_path, clean_ledger):
     env["LEDGER_ANCHOR_REPO_DIR"] = str(clone)
     env["LEDGER_ANCHOR_REPO_URL"] = "https://github.com/wrong/repo.git"
 
-    pub_res = subprocess.run(
+    pub_res = subprocess.run(  # noqa: ASYNC221
         [sys.executable, str(PUBLISH_SCRIPT)],
-        env=env, capture_output=True, text=True, timeout=30,
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
     )
     assert pub_res.returncode != 0
     assert "LEDGER_ANCHOR_REPO_URL" in pub_res.stderr

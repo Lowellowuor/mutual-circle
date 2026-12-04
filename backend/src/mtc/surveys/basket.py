@@ -15,22 +15,63 @@ The k-anonymity and outlier-detection anti-fraud work lives at the
 aggregate/review layer, not here. This module only produces the tier
 and flag that shape the request workflow.
 """
+
 from __future__ import annotations
 
 # Amounts in KES pence. Category → {family_size → baseline total}.
 # Keys must match PoolBody.category (plus 'food'/'hygiene' when those
 # become selectable in the UI).
 CATEGORY_BASELINES: dict[str, dict[int, int]] = {
-    "food":              {1: 100_000, 2: 160_000, 3: 220_000, 4: 280_000,
-                          5: 340_000, 6: 400_000, 7: 460_000, 8: 520_000},
-    "hygiene":           {1:  20_000, 2:  30_000, 3:  40_000, 4:  50_000,
-                          5:  60_000, 6:  70_000, 7:  80_000, 8:  90_000},
-    "utility":           {1:  50_000, 2:  80_000, 3: 110_000, 4: 140_000,
-                          5: 170_000, 6: 200_000, 7: 230_000, 8: 260_000},
-    "school_fee":        {1: 200_000, 2: 350_000, 3: 500_000, 4: 650_000,
-                          5: 800_000, 6: 950_000, 7: 1_100_000, 8: 1_250_000},
-    "hospital_invoice":  {1: 150_000, 2: 250_000, 3: 350_000, 4: 450_000,
-                          5: 550_000, 6: 650_000, 7: 750_000, 8: 850_000},
+    "food": {
+        1: 100_000,
+        2: 160_000,
+        3: 220_000,
+        4: 280_000,
+        5: 340_000,
+        6: 400_000,
+        7: 460_000,
+        8: 520_000,
+    },
+    "hygiene": {
+        1: 20_000,
+        2: 30_000,
+        3: 40_000,
+        4: 50_000,
+        5: 60_000,
+        6: 70_000,
+        7: 80_000,
+        8: 90_000,
+    },
+    "utility": {
+        1: 50_000,
+        2: 80_000,
+        3: 110_000,
+        4: 140_000,
+        5: 170_000,
+        6: 200_000,
+        7: 230_000,
+        8: 260_000,
+    },
+    "school_fee": {
+        1: 200_000,
+        2: 350_000,
+        3: 500_000,
+        4: 650_000,
+        5: 800_000,
+        6: 950_000,
+        7: 1_100_000,
+        8: 1_250_000,
+    },
+    "hospital_invoice": {
+        1: 150_000,
+        2: 250_000,
+        3: 350_000,
+        4: 450_000,
+        5: 550_000,
+        6: 650_000,
+        7: 750_000,
+        8: 850_000,
+    },
 }
 
 # Tier by family size (applies to every category)
@@ -107,7 +148,7 @@ def evaluate_amount(family_size: int, category: str, requested_pence: int) -> di
             "baseline_pence": baseline,
             "ratio": round(ratio, 2),
             "message": (
-                f"{requested_pence // 100} KES is {ratio*100:.0f}% of baseline for a "
+                f"{requested_pence // 100} KES is {ratio * 100:.0f}% of baseline for a "
                 f"family of {size}. Confirm the amount is correct."
             ),
         }
@@ -127,7 +168,7 @@ def evaluate_amount(family_size: int, category: str, requested_pence: int) -> di
         "baseline_pence": baseline,
         "ratio": round(ratio, 2),
         "message": (
-            f"{requested_pence // 100} KES is {ratio*100:.0f}% of baseline for a "
+            f"{requested_pence // 100} KES is {ratio * 100:.0f}% of baseline for a "
             f"family of {size}. Photo evidence required."
         ),
     }

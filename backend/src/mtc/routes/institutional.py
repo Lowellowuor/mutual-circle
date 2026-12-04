@@ -1,4 +1,5 @@
 from uuid import UUID
+
 """Institutional payments — direct KPLC / school / hospital disbursement.
 
 R.U.T.H 4.3: The Pool pays institutions directly. The requester never
@@ -50,6 +51,7 @@ require_fulfilment = require_role("fulfilment")
 
 # ─── Schemas ────────────────────────────────────────────────────────────────
 
+
 class InstitutionBody(BaseModel):
     name: str = Field(..., min_length=2, max_length=100)
     type: Literal["utility", "school", "hospital"]
@@ -66,6 +68,7 @@ class ConfirmPaymentBody(BaseModel):
 
 
 # ─── Institutions (needed before any payments can run) ──────────────────────
+
 
 @router.post("/institutions")
 async def create_institution(
@@ -86,13 +89,19 @@ async def create_institution(
             )
             recipient_code = rcp["recipient_code"]
         except PaystackError as exc:
-            raise HTTPException(502, f"Paystack transfer recipient registration failed: {exc}") from exc
+            raise HTTPException(
+                502, f"Paystack transfer recipient registration failed: {exc}"
+            ) from exc
 
     row = await conn.fetchrow(
         """INSERT INTO institutions (name, type, paybill_number, account_number, paystack_recipient_code)
            VALUES ($1, $2, $3, $4, $5)
            RETURNING id, name, type, paystack_recipient_code, created_at""",
-        body.name, body.type, body.paybill_number, body.account_number, recipient_code,
+        body.name,
+        body.type,
+        body.paybill_number,
+        body.account_number,
+        recipient_code,
     )
     return {
         "id": str(row["id"]),
@@ -129,6 +138,7 @@ async def list_institutions(
 
 
 # ─── Institutional payment queue ────────────────────────────────────────────
+
 
 @router.get("/institutional-payments/queue")
 async def institutional_queue(
@@ -210,6 +220,7 @@ async def institutional_queue(
 
 # ─── Confirm a payment (the core flow) ──────────────────────────────────────
 
+
 @router.post("/institutional-payments/{request_id}/confirm")
 async def confirm_payment(
     request_id: str,
@@ -219,7 +230,9 @@ async def confirm_payment(
 ):
     """Admin enters bank ref + KPLC token. System records payment, sends SMS, fulfils request."""
     payment: Any = None
-    institution_id = str(body.institution_id) if body.institution_id is not None else None
+    institution_id = (
+        str(body.institution_id) if body.institution_id is not None else None
+    )
     if institution_id is None:
         inst = await conn.fetchrow(
             "SELECT id FROM institutions WHERE type = 'utility' AND active = true "
@@ -278,7 +291,9 @@ async def confirm_payment(
             try:
                 phone = decrypt_phone(requester["phone_encrypted"])
             except Exception as exc:
-                logger.error("Cannot decrypt requester phone for request %s: %r", request_id, exc)
+                logger.error(
+                    "Cannot decrypt requester phone for request %s: %r", request_id, exc
+                )
                 raise HTTPException(500, "Phone decryption failed") from exc
 
             payment = await conn.fetchrow(
@@ -293,8 +308,11 @@ async def confirm_payment(
                        paid_at = now()
                    WHERE institutional_payments.status NOT IN ('processing', 'paid')
                    RETURNING id, paid_at""",
-                request_id, institution_id, request["amount_pence"],
-                body.bank_transaction_ref, body.kplc_token,
+                request_id,
+                institution_id,
+                request["amount_pence"],
+                body.bank_transaction_ref,
+                body.kplc_token,
             )
             if not payment:
                 raise HTTPException(409, "Payment already in progress or completed")
@@ -302,8 +320,12 @@ async def confirm_payment(
                 "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
                 request_id,
             )
-            obj_hash = hashlib.sha256(f"institutional:{request_id}".encode()).hexdigest()[:16]
-            settled_hash = hashlib.sha256(body.bank_transaction_ref.encode("utf-8")).hexdigest()[:16]
+            obj_hash = hashlib.sha256(
+                f"institutional:{request_id}".encode()
+            ).hexdigest()[:16]
+            settled_hash = hashlib.sha256(
+                body.bank_transaction_ref.encode("utf-8")
+            ).hexdigest()[:16]
             try:
                 await post_transaction(
                     conn,
@@ -311,7 +333,10 @@ async def confirm_payment(
                     category="utility",
                     amount_pence=request["amount_pence"],
                     settled_by_hash=settled_hash,
-                    postings=[("FULFILMENTS_OUT", request["amount_pence"]), ("CASH", -request["amount_pence"])],
+                    postings=[
+                        ("FULFILMENTS_OUT", request["amount_pence"]),
+                        ("CASH", -request["amount_pence"]),
+                    ],
                 )
             except DuplicateObjectError as exc:
                 raise HTTPException(409, "Payment already settled in ledger") from exc
@@ -333,7 +358,8 @@ async def confirm_payment(
             sms_error = result.get("error") or "AT rejected"
             logger.warning(
                 "KPLC token SMS rejected by AT for request %s: %s",
-                request_id, sms_error,
+                request_id,
+                sms_error,
             )
     except Exception as exc:
         sms_error = f"{type(exc).__name__}: {exc}"
@@ -341,7 +367,9 @@ async def confirm_payment(
 
     return {
         "ok": True,
-        "payment_id": str(payment.get("id", "")) if isinstance(payment, dict) else (str(payment["id"]) if payment is not None else ""),
+        "payment_id": str(payment.get("id", ""))
+        if isinstance(payment, dict)
+        else (str(payment["id"]) if payment is not None else ""),
         "request_id": request_id,
         "amount_pence": request["amount_pence"],
         "bank_transaction_ref": body.bank_transaction_ref,
@@ -393,9 +421,13 @@ async def disburse_institutional_via_paystack(
         if not req:
             raise HTTPException(404, "Request not found")
         if req["category"] not in ("utility", "school_fee", "hospital_invoice"):
-            raise HTTPException(400, f"Unsupported institutional category: {req['category']}")
+            raise HTTPException(
+                400, f"Unsupported institutional category: {req['category']}"
+            )
         if req["status"] not in ("verified", "pending_check"):
-            raise HTTPException(409, f"Request in status '{req['status']}' is not payable")
+            raise HTTPException(
+                409, f"Request in status '{req['status']}' is not payable"
+            )
 
         existing_pay = await conn.fetchrow(
             "SELECT id, status, paystack_transfer_ref FROM institutional_payments WHERE request_id = $1 FOR UPDATE",
@@ -413,17 +445,27 @@ async def disburse_institutional_via_paystack(
                 institution_id,
             )
         else:
-            inst_type = "utility" if req["category"] == "utility" else ("school" if req["category"] == "school_fee" else "hospital")
+            inst_type = (
+                "utility"
+                if req["category"] == "utility"
+                else ("school" if req["category"] == "school_fee" else "hospital")
+            )
             inst = await conn.fetchrow(
                 "SELECT id, name, paystack_recipient_code FROM institutions WHERE type = $1 AND active = true ORDER BY created_at ASC LIMIT 1",
                 inst_type,
             )
         if not inst or not inst["paystack_recipient_code"]:
-            raise HTTPException(409, "No active institution with a registered Paystack recipient_code")
+            raise HTTPException(
+                409, "No active institution with a registered Paystack recipient_code"
+            )
 
         fee_pence = estimate_paystack_transfer_fee_pence(req["amount_pence"])
         total_outflow = req["amount_pence"] + fee_pence
-        retry_suffix = f"-r{uuid.uuid4().hex[:8]}" if existing_pay and existing_pay["status"] in ("failed", "reversed") else ""
+        retry_suffix = (
+            f"-r{uuid.uuid4().hex[:8]}"
+            if existing_pay and existing_pay["status"] in ("failed", "reversed")
+            else ""
+        )
         transfer_ref = f"mtc-inst-{request_id}{retry_suffix}"
 
         liq = await get_available_liquidity_pence(conn)
@@ -446,7 +488,11 @@ async def disburse_institutional_via_paystack(
                    transfer_fee_pence = EXCLUDED.transfer_fee_pence,
                    status = 'processing',
                    paystack_transfer_ref = EXCLUDED.paystack_transfer_ref""",
-            request_id, str(inst["id"]), req["amount_pence"], fee_pence, transfer_ref,
+            request_id,
+            str(inst["id"]),
+            req["amount_pence"],
+            fee_pence,
+            transfer_ref,
         )
         await append_audit(
             conn,
@@ -477,13 +523,15 @@ async def disburse_institutional_via_paystack(
             )
             await conn.execute(
                 "UPDATE requests SET status = $2, updated_at = now() WHERE id = $1 AND status = 'disbursing'",
-                request_id, req["status"],
+                request_id,
+                req["status"],
             )
         raise HTTPException(502, f"Paystack transfer initiation failed: {exc}") from exc
 
     await conn.execute(
         "UPDATE institutional_payments SET paystack_transfer_code = $2 WHERE request_id = $1",
-        request_id, tx.get("transfer_code"),
+        request_id,
+        tx.get("transfer_code"),
     )
     return {
         "ok": True,

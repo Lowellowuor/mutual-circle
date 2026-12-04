@@ -17,6 +17,7 @@ Supports two schemes:
 2. Legacy signed X-Partner-Key (<raw-key>.<hex-sig>):
    Maintained for backward compatibility during partner key migration.
 """
+
 import hashlib
 import hmac
 import secrets
@@ -75,7 +76,9 @@ def compute_request_signature(
     """Compute canonical per-request HMAC-SHA256 hex digest."""
     body_hash = hashlib.sha256(body).hexdigest()
     canonical = f"{method.upper()}\n{path}\n{timestamp}\n{nonce}\n{body_hash}".encode()
-    return hmac.new(secret_material.encode("utf-8"), canonical, hashlib.sha256).hexdigest()
+    return hmac.new(
+        secret_material.encode("utf-8"), canonical, hashlib.sha256
+    ).hexdigest()
 
 
 async def issue_partner_key(
@@ -95,7 +98,10 @@ async def issue_partner_key(
     await conn.execute(
         """INSERT INTO partner_keys (partner_id, key_id, secret_material, active, expires_at)
            VALUES ($1, $2, $3, TRUE, $4)""",
-        partner_id, key_id, secret_material, expires_at,
+        partner_id,
+        key_id,
+        secret_material,
+        expires_at,
     )
     return key_id, secret_material
 
@@ -112,10 +118,19 @@ async def authenticate_partner_request(
 ) -> dict:
     """Authenticate a partner request via v2 per-request HMAC or legacy signed X-Partner-Key."""
     # Path A: Per-request HMAC with per-partner rotating key + nonce + timestamp skew guard
-    if any(h is not None for h in (x_partner_id, x_key_id, x_timestamp, x_nonce, x_signature)):
+    if any(
+        h is not None
+        for h in (x_partner_id, x_key_id, x_timestamp, x_nonce, x_signature)
+    ):
         if not all((x_partner_id, x_key_id, x_timestamp, x_nonce, x_signature)):
             raise HTTPException(401, "Incomplete partner signature headers")
-        assert x_partner_id is not None and x_key_id is not None and x_timestamp is not None and x_nonce is not None and x_signature is not None
+        assert (
+            x_partner_id is not None
+            and x_key_id is not None
+            and x_timestamp is not None
+            and x_nonce is not None
+            and x_signature is not None
+        )
         if len(x_nonce) < 12 or len(x_nonce) > 128:
             raise HTTPException(401, "Invalid partner nonce")
         try:
@@ -126,7 +141,9 @@ async def authenticate_partner_request(
         now = datetime.now(UTC)
         now_ts = int(now.timestamp())
         if abs(now_ts - ts_int) > MAX_SKEW_SECONDS:
-            raise HTTPException(401, "Partner request timestamp outside allowed skew window")
+            raise HTTPException(
+                401, "Partner request timestamp outside allowed skew window"
+            )
 
         key_row = await conn.fetchrow(
             """SELECT pk.secret_material, pk.active AS key_active, pk.expires_at, pk.revoked_at,
@@ -134,9 +151,14 @@ async def authenticate_partner_request(
                FROM partner_keys pk
                JOIN partners p ON p.id = pk.partner_id
                WHERE pk.partner_id = $1 AND pk.key_id = $2""",
-            x_partner_id, x_key_id,
+            x_partner_id,
+            x_key_id,
         )
-        if key_row is None or not key_row["partner_active"] or not key_row["key_active"]:
+        if (
+            key_row is None
+            or not key_row["partner_active"]
+            or not key_row["key_active"]
+        ):
             raise HTTPException(401, "Invalid or inactive partner key")
         if key_row["revoked_at"] is not None:
             raise HTTPException(401, "Partner key revoked")
@@ -158,14 +180,18 @@ async def authenticate_partner_request(
         # Opportunistic cleanup of expired nonces for this partner + atomic replay claim
         await conn.execute(
             "DELETE FROM partner_nonces WHERE partner_id = $1 AND expires_at <= $2",
-            x_partner_id, now,
+            x_partner_id,
+            now,
         )
         inserted = await conn.fetchval(
             """INSERT INTO partner_nonces (partner_id, nonce, seen_at, expires_at)
                VALUES ($1, $2, $3, $4)
                ON CONFLICT (partner_id, nonce) DO NOTHING
                RETURNING nonce""",
-            x_partner_id, x_nonce, now, now + timedelta(seconds=NONCE_TTL_SECONDS),
+            x_partner_id,
+            x_nonce,
+            now,
+            now + timedelta(seconds=NONCE_TTL_SECONDS),
         )
         if inserted is None:
             raise HTTPException(401, "Replayed partner request nonce")

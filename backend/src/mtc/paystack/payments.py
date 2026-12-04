@@ -27,6 +27,7 @@ Target status columns (unchanged state machines):
     donor_contributions.status  unpaid -> pending_payment -> paid | payment_failed
     pledges.payment_status      unpaid -> pending_payment -> paid | payment_failed
 """
+
 import hashlib
 import logging
 import secrets
@@ -82,7 +83,9 @@ def checkout_email(donor_hash: str, email: str | None) -> str:
     return placeholder_email(donor_id)
 
 
-async def get_payment(conn: asyncpg.Connection, reference: str) -> asyncpg.Record | None:
+async def get_payment(
+    conn: asyncpg.Connection, reference: str
+) -> asyncpg.Record | None:
     return await conn.fetchrow(
         f"SELECT {_PAYMENT_COLUMNS} FROM paystack_payments WHERE reference = $1",
         reference,
@@ -115,14 +118,18 @@ async def mark_paid(conn: asyncpg.Connection, payment: Any, tx: dict[str, Any]) 
                    paid_at = now(), updated_at = now()
                WHERE reference = $1 AND status <> 'paid'
                RETURNING target_table, target_id""",
-            payment["reference"], tx_id, channel,
+            payment["reference"],
+            tx_id,
+            channel,
         )
         if row is None:
             return False
 
         table = row["target_table"]
         if table not in TARGETS:
-            raise RuntimeError(f"Unknown target_table {table!r} on {payment['reference']}")
+            raise RuntimeError(
+                f"Unknown target_table {table!r} on {payment['reference']}"
+            )
         col = TARGETS[table][0]
         result = await conn.execute(
             f"UPDATE {table} SET {col} = 'paid' WHERE id = $1 AND {col} <> 'paid'",
@@ -152,14 +159,23 @@ async def mark_paid(conn: asyncpg.Connection, payment: Any, tx: dict[str, Any]) 
         logger.critical(
             "PAYSTACK_DOUBLE_PAYMENT: reference=%s paid but %s %s was already paid. "
             "Refund required.",
-            payment["reference"], table, row["target_id"],
+            payment["reference"],
+            table,
+            row["target_id"],
         )
     else:
-        logger.info("Paystack: %s %s paid (reference=%s)", table, row["target_id"], payment["reference"])
+        logger.info(
+            "Paystack: %s %s paid (reference=%s)",
+            table,
+            row["target_id"],
+            payment["reference"],
+        )
     return True
 
 
-async def mark_unsuccessful(conn: asyncpg.Connection, reference: str, new_status: str) -> None:
+async def mark_unsuccessful(
+    conn: asyncpg.Connection, reference: str, new_status: str
+) -> None:
     """Close a pending payment as failed/abandoned. Never touches a paid row."""
     if new_status not in ("failed", "abandoned"):
         raise ValueError(new_status)
@@ -168,7 +184,8 @@ async def mark_unsuccessful(conn: asyncpg.Connection, reference: str, new_status
             """UPDATE paystack_payments SET status = $2, updated_at = now()
                WHERE reference = $1 AND status = 'pending'
                RETURNING target_table, target_id""",
-            reference, new_status,
+            reference,
+            new_status,
         )
         if row is None:
             return
@@ -182,7 +199,8 @@ async def mark_unsuccessful(conn: asyncpg.Connection, reference: str, new_status
                       SELECT 1 FROM paystack_payments
                       WHERE target_table = $2 AND target_id = $1 AND status = 'pending'
                   )""",
-            row["target_id"], table,
+            row["target_id"],
+            table,
         )
 
 
@@ -207,7 +225,9 @@ async def apply_transaction(
     if status == "success":
         reason = mismatch_reason(payment, tx)
         if reason is not None:
-            logger.error("Paystack: NOT marking paid, %s (reference=%s)", reason, reference)
+            logger.error(
+                "Paystack: NOT marking paid, %s (reference=%s)", reason, reference
+            )
             return "rejected"
         return "paid" if await mark_paid(conn, payment, tx) else "duplicate"
 
@@ -241,7 +261,9 @@ async def start_payment(
                    created_at < now() - make_interval(mins => $3) AS stale
             FROM paystack_payments
             WHERE target_table = $1 AND target_id = $2 AND status = 'pending'""",
-        target_table, target_id, STALE_AFTER_MINUTES,
+        target_table,
+        target_id,
+        STALE_AFTER_MINUTES,
     )
     if existing is not None:
         if not existing["stale"]:
@@ -259,7 +281,12 @@ async def start_payment(
                 """INSERT INTO paystack_payments
                        (reference, target_table, target_id, donor_hash, amount_pence, currency)
                    VALUES ($1, $2, $3, $4, $5, $6)""",
-                reference, target_table, target_id, donor_hash, amount_pence, currency,
+                reference,
+                target_table,
+                target_id,
+                donor_hash,
+                amount_pence,
+                currency,
             )
             await conn.execute(
                 f"UPDATE {target_table} SET {col} = 'pending_payment' WHERE id = $1 AND {col} <> 'paid'",
@@ -280,10 +307,14 @@ async def start_payment(
             currency=currency,
             # Paystack sends a cancelled checkout here; the return page
             # then verifies it, sees 'abandoned', and lets the donor retry.
-            metadata={"cancel_action": f"{callback_url}{sep}{urlencode({'reference': reference})}"},
+            metadata={
+                "cancel_action": f"{callback_url}{sep}{urlencode({'reference': reference})}"
+            },
         )
     except (PaystackError, ValueError):
-        logger.warning("Paystack initialize failed; closing reference=%s as failed", reference)
+        logger.warning(
+            "Paystack initialize failed; closing reference=%s as failed", reference
+        )
         await mark_unsuccessful(conn, reference, "failed")
         raise
 
@@ -306,5 +337,7 @@ async def _settle_stale(conn: asyncpg.Connection, payment: Any) -> None:
         raise PaymentConflict("Already paid")
     if outcome == "pending":
         # Still processing at Paystack, or a mismatch that needs review.
-        raise PaymentConflict("A previous payment is still being processed. Try again later.")
+        raise PaymentConflict(
+            "A previous payment is still being processed. Try again later."
+        )
     # failed / abandoned: free to start a new checkout

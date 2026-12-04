@@ -1,4 +1,5 @@
 """Requester notifications — the Messages feed."""
+
 import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException
 
@@ -95,7 +96,8 @@ async def mark_read(
                 "UPDATE notifications SET read_at = COALESCE(read_at, now()) "
                 "WHERE id = $1::uuid AND token_hash = $2 "
                 "RETURNING id",
-                notification_id, token,
+                notification_id,
+                token,
             )
     except Exception:
         raise HTTPException(404, "Notification not found")

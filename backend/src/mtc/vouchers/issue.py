@@ -4,6 +4,7 @@ Section 4.5: retailer or hospital vouchers, redeemed at the till with the
 same anonymous PIN mechanism. PINs are bcrypt-hashed so even a leaked DB
 doesn't expose redeemable codes.
 """
+
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -38,13 +39,17 @@ async def issue_voucher(
         raise VoucherConflict("partner_type must be 'retailer' or 'hospital'")
 
     async with conn.transaction():
-        req = await conn.fetchrow("SELECT * FROM requests WHERE id = $1 FOR UPDATE", request_id)
+        req = await conn.fetchrow(
+            "SELECT * FROM requests WHERE id = $1 FOR UPDATE", request_id
+        )
         if req is None:
             raise LookupError(f"Request not found: {request_id}")
         if req["type"] != "pool":
             raise VoucherConflict("Vouchers only apply to pool requests")
         if req["status"] != "verified":
-            raise VoucherConflict(f"Voucher requires status 'verified', got '{req['status']}'")
+            raise VoucherConflict(
+                f"Voucher requires status 'verified', got '{req['status']}'"
+            )
 
         pin = f"{secrets.randbelow(1000000):06d}"
         if settings.environment == "development":
@@ -59,9 +64,16 @@ async def issue_voucher(
                 max_value_pence, pin_hash, pin_last4, expires_at, issued_by)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
                RETURNING id, created_at""",
-            request_id, req["token_hash"], partner_name, partner_type,
+            request_id,
+            req["token_hash"],
+            partner_name,
+            partner_type,
             req["category"].replace("_", " "),
-            req["amount_pence"], pin_hash, pin_last4, expires_at, staff_id,
+            req["amount_pence"],
+            pin_hash,
+            pin_last4,
+            expires_at,
+            staff_id,
         )
 
         await conn.execute(
@@ -70,10 +82,15 @@ async def issue_voucher(
         )
 
         await append_audit(
-            conn, actor_role="fulfilment", actor_id=staff_id,
+            conn,
+            actor_role="fulfilment",
+            actor_id=staff_id,
             action=f"Issued voucher for {request_id} at {partner_name}",
             target_hash=req["hashed_object_id"],
-            metadata={"voucher_id": str(row["id"]), "amount_pence": req["amount_pence"]},
+            metadata={
+                "voucher_id": str(row["id"]),
+                "amount_pence": req["amount_pence"],
+            },
         )
 
     return {
@@ -87,7 +104,9 @@ async def issue_voucher(
     }
 
 
-async def list_vouchers_for_token(conn: asyncpg.Connection, *, token_hash: str) -> list[dict]:
+async def list_vouchers_for_token(
+    conn: asyncpg.Connection, *, token_hash: str
+) -> list[dict]:
     async with requester_rls_scope(conn, token_hash):
         rows = await conn.fetch(
             """SELECT id, partner_name, partner_type, description, max_value_pence,

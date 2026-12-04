@@ -3,13 +3,15 @@
 Revision ID: 035_paystack_expert_ops
 Revises: 034_audit_log_immutability
 """
-from typing import Sequence, Union
+
+from collections.abc import Sequence
+
 from alembic import op
 
 revision: str = "035_paystack_expert_ops"
-down_revision: Union[str, None] = "034_audit_log_immutability"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | None = "034_audit_log_immutability"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
