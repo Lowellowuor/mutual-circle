@@ -66,5 +66,15 @@ class Settings(BaseSettings):
     staff_audit_id: str = ""
     staff_audit_pin_hash: str = ""
 
+    # --- Twilio WhatsApp ---
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_whatsapp_from: str = ""
+    twilio_webhook_url: str = ""
+    twilio_template_otp: str = ""
+    twilio_template_request_submitted: str = ""
+    twilio_template_request_fulfilled: str = ""
+    twilio_template_donation_receipt: str = ""
+
 
 settings = Settings()

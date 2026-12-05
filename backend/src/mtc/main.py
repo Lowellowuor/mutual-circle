@@ -39,6 +39,7 @@ from mtc.routes.staff import router as staff_router
 from mtc.routes.stats import router as stats_router
 from mtc.routes.surveys import router as surveys_router
 from mtc.routes.ussd import router as ussd_router
+from mtc.routes.whatsapp_webhook import router as whatsapp_router
 from mtc.routes.webhooks import router as webhooks_router
 
 logging.basicConfig(level=settings.log_level.upper())
@@ -324,6 +325,7 @@ app.include_router(partners_router)
 app.include_router(payments_router)
 app.include_router(sms_router)
 app.include_router(ussd_router)
+app.include_router(whatsapp_router)
 app.include_router(locker_router)
 app.include_router(privacy_router)
 app.include_router(observability_router)
