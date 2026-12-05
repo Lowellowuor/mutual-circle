@@ -19,7 +19,6 @@ import asyncpg
 
 from mtc.db.rls import requester_rls_scope
 from mtc.outbox.store import enqueue_outbox
-from mtc.sms.service import send_sms
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +45,7 @@ async def notify(
     *,
     phone: str | None = None,
     as_requester: bool = False,
+    channels: list[str] | None = None,
 ) -> None:
     """Create a notification and, if a phone is provided, deliver via SMS.
 
@@ -117,51 +117,51 @@ async def notify(
         logger.error("Notification insert failed (%s): %s", template_key, exc)
         return
 
-    # Step 2: attempt SMS delivery if we have a phone
-    if not phone:
+    # Step 2: enqueue one outbox row per requested channel.
+    # No inline send — the worker delivers asynchronously so this
+    # function stays fast and cannot lose a notification on partial
+    # failure. See Phase E design: either/or per notification.
+    if not phone or notification_id is None:
         return
 
-    try:
-        result = await send_sms(phone=phone, message=content)
-        if result.get("ok"):
-            async with _scope():
-                await conn.execute(
-                    "UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = $1",
+    requested = channels or ["sms"]
+    for channel in requested:
+        try:
+            if channel == "sms":
+                await enqueue_outbox(
+                    conn,
+                    idempotency_key=f"sms:{notification_id}",
+                    topic="sms_delivery",
+                    payload={
+                        "notification_id": str(notification_id),
+                        "phone": phone,
+                        "message": content,
+                        "token_hash": token_hash,
+                    },
+                )
+            elif channel == "whatsapp":
+                await enqueue_outbox(
+                    conn,
+                    idempotency_key=f"whatsapp:{notification_id}",
+                    topic="whatsapp_send",
+                    payload={
+                        "notification_id": str(notification_id),
+                        "phone": phone,
+                        "template": template_key,
+                        "params": context or {},
+                        "token_hash": token_hash,
+                    },
+                )
+            else:
+                logger.warning(
+                    "notify() ignoring unknown channel %r for notification %s",
+                    channel,
                     notification_id,
                 )
-            logger.info(
-                "Notification %s sent via SMS (msg_id=%s)",
-                notification_id,
-                result.get("message_id"),
-            )
-            return
-        logger.warning(
-            "SMS failed for notification %s: %s -- queueing outbox retry",
-            notification_id,
-            result.get("error") or result.get("status"),
-        )
-    except Exception as exc:
-        logger.warning(
-            "SMS send raised for notification %s: %s -- queueing outbox retry",
-            notification_id,
-            exc,
-        )
-
-    if notification_id is not None:
-        try:
-            await enqueue_outbox(
-                conn,
-                idempotency_key=f"sms:{notification_id}",
-                topic="sms_delivery",
-                payload={
-                    "notification_id": str(notification_id),
-                    "phone": phone,
-                    "message": content,
-                },
-            )
         except Exception as outbox_exc:
             logger.error(
-                "Failed to enqueue SMS outbox retry for %s: %s",
+                "Failed to enqueue %s outbox row for notification %s: %s",
+                channel,
                 notification_id,
                 outbox_exc,
             )
