@@ -3,11 +3,15 @@
 Every request state change generates a notification row. The row is always
 stored (in-app Messages tab). If a phone number is supplied by the caller
 (SMS / USSD / WhatsApp initiators know it; web initiators do not — see
-R.U.T.H §8 item 6), the notification is also delivered via SMS through
-mtc.sms.service.send_sms.
+R.U.T.H §8 item 6), one outbox row is enqueued per requested channel
+(SMS via Africa's Talking, WhatsApp via Twilio).
 
-If delivery fails, the notification row still exists in-app — SMS is
-best-effort, never breaks the caller.
+Delivery is asynchronous: the outbox worker (mtc.workers.outbox_worker)
+dispatches each row through the appropriate ChannelAdapter
+(mtc.outbox.dispatcher -> mtc.channel.sms | whatsapp). Failed deliveries
+retry with exponential backoff up to max_attempts; the notification row
+still exists in-app regardless, so the requester always knows what
+happened to their request even if the channel is down.
 
 R.U.T.H Gap 1 fix: the requester always knows what happened to their request.
 """
