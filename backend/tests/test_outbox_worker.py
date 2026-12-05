@@ -66,24 +66,23 @@ async def test_dispatch_enqueues_outbox_atomically_and_idempotently(clean_p5):
 
 
 @pytest.mark.asyncio
-async def test_sms_failure_queues_outbox_and_worker_recovers(clean_p5):
+async def test_worker_recovers_from_transient_sms_failure(clean_p5):
+    """Phase E: notify() enqueues, worker dispatches via SmsAdapter -> send_sms.
+
+    The failure path moved: notify() can no longer fail on SMS delivery, because
+    it doesn't attempt delivery. All retries live in the worker. This test proves
+    the worker retries a transient provider failure and eventually delivers.
+    """
     pool = await get_pool()
     async with pool.acquire() as conn:
-        tok = issue_token("+254700555222")
+        tok = issue_token("+254700555333")
 
-        # 1. Simulate transient AT outage during inline notify()
-        with patch(
-            "mtc.notifications.service.send_sms",
-            new=AsyncMock(side_effect=RuntimeError("AT timeout")),
-        ):
-            await notify(
-                conn,
-                tok,
-                None,
-                "swap_submitted",
-                {"location": "Kibera Hub", "pin": "4321"},
-                phone="+254700555222",
-            )
+        # notify() enqueues an sms_delivery row without attempting delivery
+        await notify(
+            conn, tok, None, "swap_submitted",
+            {"location": "Kibera Hub", "pin": "4321"},
+            phone="+254700555333", channels=["sms"],
+        )
 
         notif = await conn.fetchrow(
             "SELECT id, status FROM notifications WHERE token_hash = $1", tok
@@ -92,20 +91,34 @@ async def test_sms_failure_queues_outbox_and_worker_recovers(clean_p5):
         assert notif["status"] != "sent"
 
         pending = await conn.fetchval(
-            "SELECT count(*) FROM outbox WHERE status = 'pending'"
+            "SELECT count(*) FROM outbox WHERE status = 'pending' AND topic = 'sms_delivery'"
         )
         assert pending == 1
 
-        # 2. Worker runs when AT recovers -> delivers once & marks notification sent
+        # Worker pass 1: AT is down -> retried
+        with patch(
+            "mtc.channel.sms.send_sms",
+            new=AsyncMock(side_effect=RuntimeError("AT timeout")),
+        ):
+            s1 = await process_outbox_batch(conn)
+            assert s1["retried"] == 1
+            assert s1["delivered"] == 0
+
+        # Make due immediately for the retry
+        await conn.execute(
+            "UPDATE outbox SET next_attempt_at = now() - interval '1 second'"
+        )
+
+        # Worker pass 2: AT is up -> delivered
         mock_send = AsyncMock(return_value={"ok": True, "message_id": "ATX-999"})
-        with patch("mtc.workers.outbox_worker.send_sms", new=mock_send):
-            summary = await process_outbox_batch(conn)
-            assert summary["delivered"] == 1
+        with patch("mtc.channel.sms.send_sms", new=mock_send):
+            s2 = await process_outbox_batch(conn)
+            assert s2["delivered"] == 1
             assert mock_send.await_count == 1
 
             # Re-running worker does not re-send
-            summary_repeat = await process_outbox_batch(conn)
-            assert summary_repeat["claimed"] == 0
+            s3 = await process_outbox_batch(conn)
+            assert s3["claimed"] == 0
             assert mock_send.await_count == 1
 
         updated_status = await conn.fetchval(

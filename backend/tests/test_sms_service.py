@@ -209,16 +209,20 @@ async def test_send_sms_raises_on_timeout(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_notification_service_swallows_send_sms_raise():
-    """Confirms the notification layer catches send_sms failures.
+def test_notification_service_has_no_inline_send_sms():
+    """Phase E architectural invariant: notify() must never send SMS inline.
 
-    The whole reason the SMS bug was invisible: notifications/service.py
-    wraps the call in try/except and only logs a warning. Callers still
-    get their notification row (in-app), so nothing else breaks.
+    Previously service.py imported send_sms and attempted delivery inline,
+    falling back to outbox on failure. Phase E moved ALL delivery to the
+    outbox worker. The structural guarantee is: no import of send_sms in
+    notifications/service.py, and enqueue_outbox is present.
     """
     from pathlib import Path
 
     src = Path("src/mtc/notifications/service.py").read_text(encoding="utf-8")
-    assert "except Exception as exc:" in src
-    assert "SMS send raised" in src
+    assert "from mtc.sms.service import send_sms" not in src, (
+        "service.py must not import send_sms - delivery goes through outbox"
+    )
+    assert "enqueue_outbox" in src, (
+        "service.py must use enqueue_outbox for channel delivery"
+    )

@@ -57,3 +57,8 @@ backend/uploads/
 
 .vercel
 .env*
+
+# Phase patcher scripts (transient)
+apply_*.py
+fix_*.py
+
