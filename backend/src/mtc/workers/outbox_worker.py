@@ -9,42 +9,63 @@ from typing import Any
 
 import asyncpg
 
+from mtc.channel.registry_default import get_default_registry
 from mtc.config import settings
-from mtc.sms.service import send_sms
+from mtc.outbox.dispatcher import dispatch_outbox_row
 
 logger = logging.getLogger(__name__)
 
 HandlerFn = Callable[[asyncpg.Connection, dict[str, Any]], Awaitable[None]]
 
 
-async def _handle_sms_delivery(
+async def _already_delivered(
+    conn: asyncpg.Connection, payload: dict[str, Any]
+) -> bool:
+    notification_id = payload.get("notification_id")
+    if notification_id is None:
+        return False
+    already = await conn.fetchval(
+        "SELECT status = 'sent' FROM notifications WHERE id = $1",
+        str(notification_id),
+    )
+    return bool(already)
+
+
+async def _mark_notification_sent(
     conn: asyncpg.Connection, payload: dict[str, Any]
 ) -> None:
     notification_id = payload.get("notification_id")
-    if notification_id is not None:
-        already_sent = await conn.fetchval(
-            "SELECT status = 'sent' FROM notifications WHERE id = $1",
-            str(notification_id),
-        )
-        if already_sent:
-            return
+    if notification_id is None:
+        return
+    await conn.execute(
+        "UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = $1",
+        str(notification_id),
+    )
 
-    phone = payload.get("phone")
-    message = payload.get("message")
-    if not phone or not message:
-        raise ValueError("sms_delivery payload requires phone and message")
 
-    result = await send_sms(phone=phone, message=message)
-    if not result.get("ok"):
-        raise RuntimeError(
-            f"SMS provider rejected: {result.get('error') or result.get('status')}"
-        )
+async def _dispatch_and_mark(
+    conn: asyncpg.Connection, topic: str, payload: dict[str, Any]
+) -> None:
+    if await _already_delivered(conn, payload):
+        return
+    result = await dispatch_outbox_row(
+        payload, topic=topic, registry=get_default_registry()
+    )
+    if not result.ok:
+        raise RuntimeError(f"Channel rejected ({topic}): {result.error}")
+    await _mark_notification_sent(conn, payload)
 
-    if notification_id is not None:
-        await conn.execute(
-            "UPDATE notifications SET status = 'sent', sent_at = now() WHERE id = $1",
-            str(notification_id),
-        )
+
+async def _handle_sms_delivery(
+    conn: asyncpg.Connection, payload: dict[str, Any]
+) -> None:
+    await _dispatch_and_mark(conn, "sms_delivery", payload)
+
+
+async def _handle_whatsapp_send(
+    conn: asyncpg.Connection, payload: dict[str, Any]
+) -> None:
+    await _dispatch_and_mark(conn, "whatsapp_send", payload)
 
 
 async def _handle_pool_dispatched(
@@ -61,6 +82,7 @@ async def _handle_pool_dispatched(
 
 DEFAULT_HANDLERS: dict[str, HandlerFn] = {
     "sms_delivery": _handle_sms_delivery,
+    "whatsapp_send": _handle_whatsapp_send,
     "pool_dispatched": _handle_pool_dispatched,
 }
 
