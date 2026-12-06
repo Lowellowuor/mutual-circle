@@ -5,7 +5,6 @@ from dataclasses import FrozenInstanceError
 import pytest
 
 from mtc.channel.base import (
-    ChannelAdapter,
     ChannelError,
     ChannelKind,
     ChannelMessage,
