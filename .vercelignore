@@ -1,0 +1,55 @@
+﻿# --- Vercel bundle ignore ---
+# Exclude everything not needed by the Python serverless function.
+
+# Python virtual environments (massive)
+.venv/
+backend/.venv/
+venv/
+env/
+ENV/
+
+# Python caches
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / frontend (deployed separately)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+
+# Mobile Flutter app (deployed separately via Play Store / App Store)
+mobile/
+mobile/**/*
+mobile/android/
+mobile/ios/
+mobile/build/
+mobile/.dart_tool/
+
+# Tests & docs (not needed at runtime)
+tests/
+backend/tests/
+docs/
+**/*.test.py
+**/test_*.py
+
+# Git & VCS
+.git/
+.gitignore
+.github/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Local database dumps / logs
+*.log
+*.sqlite3
+*.db
+pgdata/
