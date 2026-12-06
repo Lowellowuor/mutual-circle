@@ -39,8 +39,8 @@ from mtc.routes.staff import router as staff_router
 from mtc.routes.stats import router as stats_router
 from mtc.routes.surveys import router as surveys_router
 from mtc.routes.ussd import router as ussd_router
-from mtc.routes.whatsapp_webhook import router as whatsapp_router
 from mtc.routes.webhooks import router as webhooks_router
+from mtc.routes.whatsapp_webhook import router as whatsapp_router
 
 logging.basicConfig(level=settings.log_level.upper())
 logger = logging.getLogger(__name__)

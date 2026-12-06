@@ -10,7 +10,7 @@ stays a thin wiring layer with no test-specific hooks.
 """
 from __future__ import annotations
 
-from mtc.channel.base import ChannelKind, ChannelRegistry
+from mtc.channel.base import ChannelRegistry
 from mtc.channel.sms import SmsAdapter
 from mtc.channel.whatsapp import WhatsAppAdapter
 
