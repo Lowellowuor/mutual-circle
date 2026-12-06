@@ -1,9 +1,8 @@
 """Dispatcher routes outbox topic -> adapter."""
 import pytest
 
-from mtc.channel.base import ChannelKind, ChannelResult
+from mtc.channel.base import ChannelKind, ChannelRegistry, ChannelResult
 from mtc.channel.registry_default import build_default_registry
-from mtc.channel.base import ChannelRegistry
 from mtc.outbox.dispatcher import dispatch_outbox_row
 
 
@@ -48,7 +47,7 @@ async def test_dispatches_whatsapp_with_template():
         topic="whatsapp_send", registry=reg,
     )
     assert result.ok is True
-    msg, phone = stub.calls[0]
+    msg, _phone = stub.calls[0]
     assert msg.template == "otp"
     assert msg.params == {"code": "123456"}
     assert msg.channel is ChannelKind.WHATSAPP

@@ -59,6 +59,7 @@ class WhatsAppAdapter:
         if self._client is not None:
             return self._client
         from twilio.rest import Client  # lazy import
+
         from mtc.config import settings
 
         if not settings.twilio_account_sid or not settings.twilio_auth_token:
