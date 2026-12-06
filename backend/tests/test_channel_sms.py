@@ -1,8 +1,6 @@
 """SMS adapter tests. AT send_sms is mocked - no network."""
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
 from mtc.channel.base import ChannelKind, ChannelMessage
 from mtc.channel.sms import SmsAdapter
 

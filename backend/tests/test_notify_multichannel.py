@@ -1,5 +1,4 @@
 """notify() writes one outbox row per requested channel."""
-import uuid
 
 import pytest_asyncio
 

@@ -3,7 +3,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from mtc.config import settings
-from mtc.db.main import get_conn, get_pool
+from mtc.db.main import get_pool
 from mtc.main import app
 
 
