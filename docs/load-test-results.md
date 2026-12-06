@@ -64,3 +64,60 @@ is proven by unit tests, not by locust. A future enhancement would seed a
 valid staff session and payment reference so the auth endpoints are measured
 under load too. Until then, this document is a **partial** load test, not a
 full-system load test.
+
+---
+
+## 500-user stress test (2026-12-06, fixtures working)
+
+**Critical: this is the first 500-user run with working fixtures.** Earlier
+500-user runs showed 87% failure rates because test fixtures were missing
+(401/404). Those numbers were test-data failures, not system failures.
+
+### Result: 4,942 requests, 0 failures, extreme latency
+
+| Persona | Reqs | Failures | p50 | p95 |
+|---|---|---|---|---|
+| WebhookReceiver | 1,586 | **0** | 900ms | 12s |
+| PublicBrowser (campaigns/opportunities/helplines) | ~1,262 | 0 | 3.0-3.1s | 13s |
+| LedgerBrowser | 582 | 0 | 2.9-3.3s | 13s |
+| HealthChecker | ~441 | 0 | 3.3s | 13s |
+| StaffBrowse | 217 | 0 | 3.2s | 13s |
+| PartnerTill | 252 | 0 | 2.9-3.2s | 14s |
+| VerifyPayment | ~200 | 0 | 2.1-7.0s | 8-28s |
+
+**Aggregate: p50 2.8s, p95 13s, p99 20s, max 31s, 0% failures.**
+
+### What this proves
+
+- **The system does not crash under 500 concurrent users.** Every one of 4,942 requests completed. No timeouts, no 5xx, no connection pool exhaustion. Graceful degradation, not failure.
+- **The webhook path is the fastest at 500 users** (p50 900ms) because each webhook is a single endpoint hit - not competing with the query layer for pool connections.
+- **The bottleneck is the connection pool, not just the ledger lock.** Every endpoint slowed 15×, not just write-heavy ones. `asyncpg.Pool(max_size=20)` in `db/main.py` is the primary limiter at 500 users.
+
+### Corrected architecture assessment
+
+The earlier assessment (100-user run) attributed 500-user latency primarily
+to the ledger tail `FOR UPDATE` lock. That was incomplete:
+
+1. **Primary limiter at 500u: connection pool (max_size=20).** Every request
+   queues for one of 20 connections. At 500 users this becomes the dominant
+   latency source across ALL endpoints, not just write-heavy ones.
+2. **Secondary limiter: ledger tail `FOR UPDATE`.** It compounds the pool
+   contention because write requests hold a connection longer while waiting
+   for the row lock.
+3. **Fix priority:** increase `max_size` to 100+ AND add read replicas for
+   read-heavy endpoints. Ledger refactor (batching/Merkle) is still needed
+   for true scale but is not the immediate blocker.
+
+### Honest scope recommendation
+
+- **Pilot (≤100 users): within capacity.** 100-user run was 0% failures, p50 220ms.
+- **Public launch (>100 users): requires infrastructure changes first.**
+  500-user run shows the system is technically alive but unusably slow
+  (p95 13s). No amount of code refactoring fixes this without:
+  - Increasing `DB_POOL_MAX_SIZE` env var to 100+
+  - Moving to a container host that can handle 100+ DB connections
+  - Adding read replicas for `/campaigns`, `/opportunities`, `/helplines`,
+    `/ledger/*`
+  - Adding Redis caching for hot read paths
+- **Ledger refactor (2-4 weeks)** is still required for public scale but is
+  not the immediate blocker. Pool config and read replicas are.
