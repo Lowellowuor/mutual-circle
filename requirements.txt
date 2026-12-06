@@ -14,4 +14,3 @@ python-multipart==0.0.32
 SQLAlchemy==2.1.6
 uvicorn==0.54.0
 twilio>=9.0.0
-twilio>=9.0.0
