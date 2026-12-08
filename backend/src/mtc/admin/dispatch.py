@@ -53,6 +53,17 @@ async def dispatch_pool_request(
                 f"Cannot dispatch a request in status '{req['status']}'"
             )
 
+        # Dual-control gate: money can only move if a second staff member
+        # approved the payout AND the dispatcher is the designated approver.
+        from mtc.payouts.approval import has_valid_approval
+        if not await has_valid_approval(conn, request_id, staff_id):
+            raise DispatchConflict(
+                "Payout requires dual approval. Request approval via "
+                "/admin/payouts/{request_id}/request, then have a different "
+                "staff member approve it via /admin/payouts/{request_id}/approve."
+            )
+
+
         receipt = "MPESA-" + secrets.token_hex(4).upper()
 
         try:

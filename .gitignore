@@ -62,3 +62,5 @@ backend/uploads/
 apply_*.py
 fix_*.py
 
+
+load-test-state.json

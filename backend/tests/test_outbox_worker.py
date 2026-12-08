@@ -40,6 +40,14 @@ async def test_dispatch_enqueues_outbox_atomically_and_idempotently(clean_p5):
             obj_hash,
         )
 
+        # Seed dual approval so dispatch_pool_request accepts it
+        await conn.execute(
+            """INSERT INTO payout_approvals
+               (request_id, requested_by, approved_by, approved_at, status)
+               VALUES ($1, 'LOADTEST-REQ', 'FULF-08', now(), 'approved')""",
+            req_id,
+        )
+
         res = await dispatch_pool_request(
             conn, request_id=str(req_id), staff_id="FULF-08"
         )
