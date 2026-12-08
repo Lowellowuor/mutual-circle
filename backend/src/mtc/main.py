@@ -17,6 +17,7 @@ from mtc.observability.metrics import router as observability_router
 from mtc.routes.admin import router as admin_router
 from mtc.routes.admin_payouts import router as admin_payouts_router
 from mtc.routes.admin_partners import router as admin_partners_router
+from mtc.routes.evidence_access import router as evidence_access_router
 from mtc.routes.admin_staff import router as admin_staff_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
@@ -321,6 +322,7 @@ app.include_router(admin_router)
 app.include_router(admin_staff_router)
 app.include_router(admin_payouts_router)
 app.include_router(admin_partners_router)
+app.include_router(evidence_access_router)
 app.include_router(opportunities_router)
 app.include_router(helplines_router)
 app.include_router(stats_router)
