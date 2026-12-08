@@ -46,5 +46,5 @@ jobs:
           DATABASE_URL_MAIN: ${{ secrets.ANCHOR_DATABASE_URL_MAIN }}
           LEDGER_ANCHOR_HMAC_KEY: ${{ secrets.LEDGER_ANCHOR_HMAC_KEY }}
           LEDGER_ANCHOR_REPO_DIR: ${{ github.workspace }}/anchor-repo
-          LEDGER_ANCHOR_REPO_URL: https://github.com/${{ vars.LEDGER_ANCHOR_REPO }}.git
+          LEDGER_ANCHOR_REPO_URL: https://github.com{{ vars.LEDGER_ANCHOR_REPO }}
         run: python scripts/publish_ledger_anchor.py
