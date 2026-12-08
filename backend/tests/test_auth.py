@@ -33,15 +33,21 @@ def test_bcrypt_verify_wrong_pin():
 
 
 async def test_authenticate_correct():
-    assert await authenticate("fulfilment", "FULF-08", "7355") is not None
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        assert await authenticate(conn, "fulfilment", "FULF-08", "7355") is not None
 
 
 async def test_authenticate_wrong_role():
-    assert await authenticate("fulfilment", "ENROL-04", "4821") is None
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        assert await authenticate(conn, "fulfilment", "ENROL-04", "4821") is None
 
 
 async def test_authenticate_wrong_pin():
-    assert await authenticate("fulfilment", "FULF-08", "0000") is None
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        assert await authenticate(conn, "fulfilment", "FULF-08", "0000") is None
 
 
 async def test_login_success(client, clean_db):

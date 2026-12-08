@@ -92,7 +92,7 @@ async def login(
     await _check_lockout(conn, ip_scope)
     await _check_lockout(conn, id_scope)
 
-    cred = await authenticate(body.role, body.staff_id, body.pin)
+    cred = await authenticate(conn, body.role, body.staff_id, body.pin)
     if cred is None:
         await _record_failure(conn, ip_scope)
         await _record_failure(conn, id_scope)

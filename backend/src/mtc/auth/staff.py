@@ -1,17 +1,13 @@
-"""Staff credentials — bcrypt-verified.
-
-Each role has its own ID and PIN hash. The IDs are also used as a guard:
-a correct PIN with the wrong staff ID (cross-role attempt) is rejected.
-"""
-
+"""Staff credentials — bcrypt-verified. DB-backed with env fallback."""
 import logging
 from dataclasses import dataclass
+import bcrypt
 
 from mtc.config import settings
 from mtc.passwords import verify_secret, verify_secret_sync
+from mtc.auth import staff_db
 
 logger = logging.getLogger(__name__)
-
 
 @dataclass
 class StaffCredential:
@@ -19,22 +15,14 @@ class StaffCredential:
     staff_id: str
     pin_hash: str
 
-
 def get_credential_for_role(role: str) -> StaffCredential | None:
     if role == "enrolment":
-        return StaffCredential(
-            role, settings.staff_enrol_id, settings.staff_enrol_pin_hash
-        )
+        return StaffCredential(role, settings.staff_enrol_id, settings.staff_enrol_pin_hash)
     if role == "fulfilment":
-        return StaffCredential(
-            role, settings.staff_fulf_id, settings.staff_fulf_pin_hash
-        )
+        return StaffCredential(role, settings.staff_fulf_id, settings.staff_fulf_pin_hash)
     if role == "audit":
-        return StaffCredential(
-            role, settings.staff_audit_id, settings.staff_audit_pin_hash
-        )
+        return StaffCredential(role, settings.staff_audit_id, settings.staff_audit_pin_hash)
     return None
-
 
 def verify_pin(plain_pin: str, pin_hash: str) -> bool:
     if not pin_hash:
@@ -44,8 +32,22 @@ def verify_pin(plain_pin: str, pin_hash: str) -> bool:
     except (ValueError, TypeError):
         return False
 
+def hash_pin(plain_pin: str) -> str:
+    return bcrypt.hashpw(plain_pin.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
-async def authenticate(role: str, staff_id: str, pin: str) -> StaffCredential | None:
+async def authenticate(conn, role: str, staff_id: str, pin: str) -> StaffCredential | None:
+    # 1. Try Database first
+    row = await staff_db.get_staff_by_id(conn, staff_id)
+    if row:
+        if row["role"] != role:
+            return None
+        if not row["active"]:
+            return None
+        if not await verify_secret(pin, row["pin_hash"]):
+            return None
+        return StaffCredential(row["role"], row["staff_id"], row["pin_hash"])
+        
+    # 2. Fallback to Env Vars (and auto-migrate if successful)
     cred = get_credential_for_role(role)
     if cred is None:
         return None
@@ -53,4 +55,18 @@ async def authenticate(role: str, staff_id: str, pin: str) -> StaffCredential | 
         return None
     if not await verify_secret(pin, cred.pin_hash):
         return None
+        
+    # Successful legacy login -> migrate to DB
+    try:
+        await staff_db.create_staff(
+            conn, 
+            staff_id=cred.staff_id, 
+            name=cred.staff_id, 
+            role=cred.role, 
+            pin_hash=cred.pin_hash
+        )
+        logger.info(f"Auto-migrated legacy staff {cred.staff_id} to DB")
+    except Exception as e:
+        logger.warning(f"Failed to auto-migrate legacy staff {cred.staff_id}: {e}")
+        
     return cred

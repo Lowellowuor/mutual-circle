@@ -15,6 +15,7 @@ from mtc.db.main import close_pool, get_pool, health_check
 from mtc.observability.metrics import RequestObservabilityMiddleware
 from mtc.observability.metrics import router as observability_router
 from mtc.routes.admin import router as admin_router
+from mtc.routes.admin_staff import router as admin_staff_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
 from mtc.routes.donors import router as donors_router
@@ -315,6 +316,7 @@ app.include_router(institutional_router)
 app.include_router(webhooks_router)
 app.include_router(surveys_router)
 app.include_router(admin_router)
+app.include_router(admin_staff_router)
 app.include_router(opportunities_router)
 app.include_router(helplines_router)
 app.include_router(stats_router)
