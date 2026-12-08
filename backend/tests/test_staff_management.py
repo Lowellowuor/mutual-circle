@@ -1,8 +1,10 @@
 """Tests for Staff Management and DB/Env auth fallback."""
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from mtc.main import app
+
 from mtc.db.main import get_pool
+from mtc.main import app
+
 
 @pytest_asyncio.fixture
 async def client():
