@@ -27,6 +27,16 @@ async def clean_conn():
                 pass
 
 
+async def _approve(conn, request_id: str, staff_id: str = "FULF-08") -> None:
+    await conn.execute(
+        """INSERT INTO payout_approvals (request_id, requested_by, approved_by, approved_at, status)
+           VALUES ($1, 'REQUESTER-01', $2, now(), 'approved')
+           ON CONFLICT (request_id) DO NOTHING""",
+        request_id,
+        staff_id,
+    )
+
+
 async def _force_verified(conn, request_id: str) -> None:
     """Force a request to 'verified' status.
 
@@ -51,6 +61,7 @@ async def test_dispatch_verified_pool(clean_conn):
         amount_pence=350_000,
     )
     await _force_verified(conn, created["id"])
+    await _approve(conn, created["id"], "FULF-08")
     result = await dispatch_pool_request(
         conn, request_id=created["id"], staff_id="FULF-08"
     )
@@ -111,6 +122,8 @@ async def test_dispatch_duplicate_object_blocked(clean_conn, monkeypatch):
         hashed_object_id="objhash-same",
         amount_pence=350_000,
     )
+    await _approve(conn, a["id"], "FULF-08")
+    await _approve(conn, b["id"], "FULF-08")
     await dispatch_pool_request(conn, request_id=a["id"], staff_id="FULF-08")
     with pytest.raises(DispatchConflict):
         await dispatch_pool_request(conn, request_id=b["id"], staff_id="FULF-08")
@@ -131,6 +144,7 @@ async def test_ocr_completes_pending_to_verified(clean_conn):
     result = await complete_ocr(conn, request_id=created["id"], staff_id="AUDIT-02")
     assert result["status"] == "verified"
 
+    await _approve(conn, created["id"], "FULF-08")
     dispatch = await dispatch_pool_request(
         conn, request_id=created["id"], staff_id="FULF-08"
     )
