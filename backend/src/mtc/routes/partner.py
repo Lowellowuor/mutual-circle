@@ -17,40 +17,12 @@ import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from mtc.auth.partner_signing import authenticate_partner_request, verify_partner_key
+from mtc.auth.partner_signing import authenticate_partner_request
 from mtc.db.main import get_conn
 from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.vouchers.redeem import redeem_voucher
 
 router = APIRouter(prefix="/partner", tags=["partner"])
-
-
-async def require_partner_signed(
-    x_partner_key: str = Header(..., alias="X-Partner-Key"),
-    conn: asyncpg.Connection = Depends(get_conn),
-) -> dict:
-    """Verify the signed X-Partner-Key and return the partner row.
-
-    Signed format: <raw-key>.<hex-sig>. If the client sends an unsigned
-    key in development (with no PARTNER_HMAC_KEY set), the raw key is
-    accepted — matching the pre-A3 demo behavior. In production, signing
-    is required (enforced here + at startup by _validate_secrets).
-    """
-    raw_key = verify_partner_key(x_partner_key)
-    if raw_key is None:
-        raise HTTPException(401, "Invalid partner key signature")
-    row = await conn.fetchrow(
-        "SELECT * FROM partners WHERE api_key = $1 AND active = TRUE",
-        raw_key,
-    )
-    if row is None:
-        raise HTTPException(401, "Unknown partner key")
-    return {
-        "id": row["id"],
-        "name": row["name"],
-        "type": row["type"],
-        "contact_email": row["contact_email"],
-    }
 
 
 class RedeemBody(BaseModel):
