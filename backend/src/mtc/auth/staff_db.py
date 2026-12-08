@@ -1,6 +1,7 @@
 """Database operations for staff accounts."""
 import asyncpg
 
+
 async def get_staff_by_id(conn: asyncpg.Connection, staff_id: str) -> asyncpg.Record | None:
     return await conn.fetchrow(
         "SELECT * FROM staff WHERE upper(staff_id) = upper($1)",
@@ -33,7 +34,7 @@ async def update_staff(conn: asyncpg.Connection, id: str, *, name: str | None = 
     if not sets:
         return await conn.fetchrow("SELECT * FROM staff WHERE id = $1", id)
     
-    sets.append(f"updated_at = now()")
+    sets.append("updated_at = now()")
     args.append(id)
     query = f"UPDATE staff SET {', '.join(sets)} WHERE id = ${i} RETURNING *"
     return await conn.fetchrow(query, *args)

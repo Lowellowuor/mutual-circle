@@ -1,12 +1,13 @@
 """Staff Management APIs. Audit role only."""
 import logging
+
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from mtc.auth import staff_db
 from mtc.auth.deps import require_role
 from mtc.auth.staff import hash_pin
-from mtc.auth import staff_db
 from mtc.db.main import get_conn
 
 logger = logging.getLogger(__name__)
@@ -76,7 +77,7 @@ async def update_staff(
     
     pin_hash = hash_pin(body.pin) if body.pin else None
     
-    updated = await staff_db.update_staff(
+    await staff_db.update_staff(
         conn,
         id=str(row["id"]),
         name=body.name,

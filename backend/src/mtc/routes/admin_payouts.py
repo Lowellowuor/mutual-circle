@@ -62,7 +62,7 @@ async def approve_payout(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Second party: approve and dispatch the payout in one atomic step."""
-    from mtc.admin.dispatch import dispatch_pool_request, DispatchConflict
+    from mtc.admin.dispatch import DispatchConflict, dispatch_pool_request
 
     try:
         await approval_svc.approve(

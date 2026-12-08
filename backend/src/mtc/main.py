@@ -15,8 +15,8 @@ from mtc.db.main import close_pool, get_pool, health_check
 from mtc.observability.metrics import RequestObservabilityMiddleware
 from mtc.observability.metrics import router as observability_router
 from mtc.routes.admin import router as admin_router
-from mtc.routes.admin_staff import router as admin_staff_router
 from mtc.routes.admin_payouts import router as admin_payouts_router
+from mtc.routes.admin_staff import router as admin_staff_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
 from mtc.routes.donors import router as donors_router

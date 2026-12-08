@@ -1,11 +1,12 @@
 """Staff credentials — bcrypt-verified. DB-backed with env fallback."""
 import logging
 from dataclasses import dataclass
+
 import bcrypt
 
+from mtc.auth import staff_db
 from mtc.config import settings
 from mtc.passwords import verify_secret, verify_secret_sync
-from mtc.auth import staff_db
 
 logger = logging.getLogger(__name__)
 
