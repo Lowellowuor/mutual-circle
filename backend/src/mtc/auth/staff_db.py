@@ -17,7 +17,7 @@ async def create_staff(conn: asyncpg.Connection, staff_id: str, name: str, role:
 
 async def update_staff(conn: asyncpg.Connection, id: str, *, name: str | None = None, pin_hash: str | None = None, active: bool | None = None) -> asyncpg.Record:
     sets = []
-    args = []
+    args: list[str | bool] = []
     i = 1
     if name is not None:
         sets.append(f"name = ${i}")
