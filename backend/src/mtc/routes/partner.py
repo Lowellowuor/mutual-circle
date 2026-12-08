@@ -14,7 +14,7 @@ external partner POS terminals only.
 """
 
 import asyncpg
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from mtc.auth.partner_signing import authenticate_partner_request

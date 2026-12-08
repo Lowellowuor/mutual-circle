@@ -1,7 +1,9 @@
 """Signed URL endpoint for S3-stored evidence. Audit role only."""
 import logging
+
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
+
 from mtc.auth.deps import require_role
 from mtc.config import settings
 from mtc.db.main import get_conn

@@ -1,5 +1,7 @@
 """Storage backend tests. No external S3 needed."""
-import pathlib, tempfile
+import pathlib
+import tempfile
+
 from mtc.storage.backends import LocalBackend, S3Backend, make_storage_key
 
 

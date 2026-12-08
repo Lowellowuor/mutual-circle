@@ -12,10 +12,10 @@ import io
 import logging
 
 import asyncpg
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from mtc.auth.partner_signing import authenticate_partner_request, verify_partner_key
+from mtc.auth.partner_signing import authenticate_partner_request
 from mtc.db.main import get_conn
 
 logger = logging.getLogger(__name__)

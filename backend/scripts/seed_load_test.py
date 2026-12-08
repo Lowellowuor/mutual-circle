@@ -5,7 +5,7 @@ import hashlib
 import json
 import sys
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import asyncpg
@@ -48,7 +48,7 @@ async def _insert(conn, table, values, on_conflict=""):
 
 
 async def _seed_staff(conn, staff_id, role):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     exp = now + timedelta(days=30)
     session_id = str(uuid.uuid4())
     payload = {
@@ -114,7 +114,7 @@ async def _seed_paid(conn, i):
         "amount_pence": amount,
         "currency": "KES",
         "status": "paid",
-        "paid_at": datetime.now(timezone.utc),
+        "paid_at": datetime.now(UTC),
         "paystack_transaction_id": 9000000000 + i,
         "channel": "card",
     }, on_conflict="ON CONFLICT DO NOTHING")

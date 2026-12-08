@@ -4,9 +4,12 @@ Sibling to storage/evidence.py (encryption + magic bytes) and
 storage/__init__.py. Transport only — where bytes live.
 """
 from __future__ import annotations
-import logging, secrets
+
+import logging
+import secrets
 from pathlib import Path
 from typing import Protocol
+
 from mtc.config import settings
 
 logger = logging.getLogger(__name__)
