@@ -77,4 +77,13 @@ class Settings(BaseSettings):
     twilio_template_donation_receipt: str = ""
 
 
+    # --- Evidence storage ---
+    evidence_storage_backend: str = "local"
+    evidence_s3_endpoint_url: str = ""
+    evidence_s3_bucket: str = ""
+    evidence_s3_access_key: str = ""
+    evidence_s3_secret_key: str = ""
+    evidence_s3_region: str = "auto"
+    evidence_signed_url_ttl: int = 300
+
 settings = Settings()
