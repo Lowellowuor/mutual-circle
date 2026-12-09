@@ -116,8 +116,16 @@ async def _handle_body(conn, token: str, body: str, message_type: str) -> str:
 
     if upper.startswith("COLLECT "):
         pin = body.split(" ", 1)[1].strip()
-        from mtc.vouchers.verify_pin import verify_and_redeem_pin
-        result = await verify_and_redeem_pin(conn, pin, source_hint="whatsapp")
+        from mtc.vouchers.verify_pin import (
+            PinLockedError,
+            verify_and_collect_own_swap,
+        )
+        try:
+            result = await verify_and_collect_own_swap(
+                conn, pin, requester_token=token, source_hint="whatsapp"
+            )
+        except PinLockedError:
+            return "Mutual Circle: Too many invalid attempts. Try again later."
         if not result:
             return "Mutual Circle: Invalid or expired PIN."
         return "Mutual Circle: Collection confirmed. Thank you."

@@ -166,3 +166,89 @@ async def verify_and_redeem_pin(
         )
 
     return None
+
+
+async def verify_and_collect_own_swap(
+    conn: asyncpg.Connection,
+    pin: str,
+    *,
+    requester_token: str,
+    source_hint: str,
+) -> dict[str, Any] | None:
+    """Verify PIN against the requester's OWN swap requests only.
+
+    Used by WhatsApp/SMS COLLECT commands. NEVER touches the vouchers
+    table - partner voucher redemption stays on /partner/redeem and the
+    locker callback, which pass locker_id/request_id scoping.
+
+    Lockout is per-sender (per requester_token), so cycling through
+    different last-4 digits cannot bypass it.
+    """
+    if not pin or len(pin) < 4:
+        return None
+
+    pin_last4 = pin[-4:]
+    scope = f"{source_hint}:requester:{requester_token[:16]}"
+
+    lock_row = await conn.fetchrow(
+        """SELECT (locked_until IS NOT NULL AND locked_until > now()) AS is_locked
+           FROM pin_lockouts WHERE scope_key = $1""",
+        scope,
+    )
+    if lock_row and lock_row["is_locked"]:
+        raise PinLockedError("Too many invalid PIN attempts; temporarily locked")
+
+    swap_rows = await conn.fetch(
+        """SELECT id, metadata->>'pin_hash' AS pin_hash
+           FROM requests
+           WHERE token_hash = $1
+             AND pin_last4 = $2
+             AND type = 'swap'
+             AND status IN ('reserved', 'verified', 'submitted_to_partner', 'voucher_issued')""",
+        requester_token, pin_last4,
+    )
+
+    for r in swap_rows:
+        stored_hash = r["pin_hash"]
+        if not stored_hash:
+            continue
+        if await verify_secret(pin, stored_hash):
+            async with conn.transaction():
+                await conn.execute(
+                    "DELETE FROM pin_lockouts WHERE scope_key = $1", scope
+                )
+                await conn.execute(
+                    "UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1",
+                    r["id"],
+                )
+            return {"request_id": str(r["id"]), "source": "own_swap"}
+
+    updated = await conn.fetchrow(
+        """INSERT INTO pin_lockouts (scope_key, failed_attempts, locked_until, updated_at)
+           VALUES (
+               $1, 1,
+               CASE WHEN 1 >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END,
+               now()
+           )
+           ON CONFLICT (scope_key) DO UPDATE
+             SET failed_attempts = CASE
+                     WHEN pin_lockouts.locked_until IS NOT NULL AND pin_lockouts.locked_until <= now() THEN 1
+                     ELSE pin_lockouts.failed_attempts + 1
+                 END,
+                 locked_until = CASE
+                     WHEN (
+                         CASE
+                             WHEN pin_lockouts.locked_until IS NOT NULL AND pin_lockouts.locked_until <= now() THEN 1
+                             ELSE pin_lockouts.failed_attempts + 1
+                         END
+                     ) >= $2 THEN now() + make_interval(mins => $3)
+                     ELSE NULL
+                 END,
+                 updated_at = now()
+           RETURNING (locked_until IS NOT NULL AND locked_until > now()) AS is_locked""",
+        scope, MAX_PIN_FAILURES, LOCKOUT_MINUTES,
+    )
+    if updated and updated["is_locked"]:
+        raise PinLockedError("Too many invalid PIN attempts; temporarily locked")
+
+    return None

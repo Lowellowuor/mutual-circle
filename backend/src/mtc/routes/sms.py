@@ -88,30 +88,18 @@ async def sms_inbound(
     # --- GLOBAL COMMANDS ---
     if msg.upper().startswith("COLLECT "):
         pin = msg.split(" ", 1)[1].strip()
-        pin_last4 = pin[-4:]
-        rows = await conn.fetch(
-            "SELECT id, request_id, pin_hash FROM vouchers WHERE pin_last4 = $1 AND status = 'active'",
-            pin_last4,
+        from mtc.vouchers.verify_pin import (
+            PinLockedError,
+            verify_and_collect_own_swap,
         )
-        matched = None
-        for r in rows:
-            if await verify_secret(pin, r["pin_hash"]):
-                matched = r
-                break
-        if not matched:
+        try:
+            result = await verify_and_collect_own_swap(
+                conn, pin, requester_token=token, source_hint="sms"
+            )
+        except PinLockedError:
+            return {"reply": "Too many invalid attempts. Try again later."}
+        if not result:
             return {"reply": "Invalid or expired PIN."}
-        async with conn.transaction():
-            await conn.execute(
-                "UPDATE vouchers SET status = 'redeemed' WHERE id = $1", matched["id"]
-            )
-            await conn.execute(
-                "UPDATE requests SET status = 'collected', updated_at = now() WHERE id = $1",
-                matched["request_id"],
-            )
-            await conn.execute(
-                "INSERT INTO voucher_redemptions (voucher_id, partner_name, amount_pence, status) VALUES ($1, 'SMS Agent', 0, 'success')",
-                matched["id"],
-            )
         return {"reply": "Collection confirmed. Thank you!"}
 
     if msg.upper() == "STATUS":
