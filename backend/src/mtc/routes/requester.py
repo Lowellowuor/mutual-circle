@@ -514,13 +514,32 @@ async def upload_pool_evidence(
     data, ext, real_mime = await read_and_validate_evidence(file)
     filename = store_encrypted_evidence(request_id, ext, data)
 
+    # S3 upload when configured. Local file stays; S3 is belt-and-suspenders.
+    storage_key = None
+    if settings.evidence_storage_backend.lower() == "s3":
+        try:
+            from mtc.storage.backends import get_backend, make_storage_key
+            physical = _EVIDENCE_DIR / filename
+            if physical.exists():
+                backend = get_backend()
+                storage_key = make_storage_key(request_id, ext)
+                backend.upload(physical.read_bytes(), storage_key)
+                logger.info("Evidence also uploaded to S3: %s", storage_key)
+            else:
+                logger.warning("Evidence file missing on disk: %s", physical)
+        except Exception as exc:
+            # Never fail the upload because S3 is down - local copy is intact
+            logger.error("S3 upload failed for %s: %s", request_id, exc)
+
     async with requester_rls_scope(conn, token):
         await conn.execute(
             "UPDATE requests "
-            "SET evidence_photo_path = $1, evidence_submitted_at = now(), "
+            "SET evidence_photo_path = $1, evidence_storage_key = $2, "
+            "    evidence_submitted_at = now(), "
             "    status = 'pending_check', updated_at = now() "
-            "WHERE id = $2 AND token_hash = $3",
+            "WHERE id = $3 AND token_hash = $4",
             filename,
+            storage_key,
             request_id,
             token,
         )

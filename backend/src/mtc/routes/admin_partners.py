@@ -144,7 +144,7 @@ async def update_partner(
         raise HTTPException(404, "Partner not found")
 
     sets = []
-    args = [partner_id]
+    args: list[str | bool] = [partner_id]
     i = 2
     if body.name is not None:
         sets.append(f"name = ${i}")
