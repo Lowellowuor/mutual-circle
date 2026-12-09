@@ -1,10 +1,12 @@
 """P1.3 Tests: Prove dual-approval bypass is closed on institutional routes."""
 import uuid
-import pytest
+
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+
 from mtc.db.main import get_pool
 from mtc.main import app
+
 
 @pytest_asyncio.fixture
 async def client():

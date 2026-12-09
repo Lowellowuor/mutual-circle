@@ -1,8 +1,10 @@
 """Payout approval endpoints."""
 import logging
+
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+
 from mtc.audit.log import append_audit
 from mtc.auth.deps import require_role
 from mtc.db.main import get_conn

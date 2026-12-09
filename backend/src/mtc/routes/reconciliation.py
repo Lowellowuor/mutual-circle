@@ -2,9 +2,10 @@
 import csv
 import io
 import logging
+
+import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
-import asyncpg
 
 from mtc.auth.deps import require_role
 from mtc.db.main import get_conn

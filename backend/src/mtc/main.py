@@ -20,11 +20,10 @@ from mtc.routes.admin_payouts import router as admin_payouts_router
 from mtc.routes.admin_staff import router as admin_staff_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
+from mtc.routes.delivery_reports import router as delivery_reports_router
 from mtc.routes.donors import router as donors_router
 from mtc.routes.enrolment import router as enrolment_router
 from mtc.routes.evidence_access import router as evidence_access_router
-from mtc.routes.delivery_reports import router as delivery_reports_router
-from mtc.routes.reconciliation import router as reconciliation_router
 from mtc.routes.fulfilment import router as fulfilment_router
 from mtc.routes.helplines import router as helplines_router
 from mtc.routes.institutional import router as institutional_router
@@ -39,6 +38,7 @@ from mtc.routes.payments import router as payments_router
 from mtc.routes.pledges import router as pledges_router
 from mtc.routes.privacy import router as privacy_router
 from mtc.routes.public import router as public_router
+from mtc.routes.reconciliation import router as reconciliation_router
 from mtc.routes.requester import router as requester_router
 from mtc.routes.sms import router as sms_router
 from mtc.routes.staff import router as staff_router

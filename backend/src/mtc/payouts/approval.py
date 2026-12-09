@@ -1,6 +1,7 @@
 """Payout approval state machine."""
-import logging
 import json
+import logging
+
 import asyncpg
 
 logger = logging.getLogger(__name__)

@@ -2,11 +2,10 @@
 Revision ID: 042_sms_delivery_logs
 Revises: 041_evidence_storage
 """
-from typing import Sequence, Union
 from alembic import op
 
 revision: str = "042_sms_delivery_logs"
-down_revision: Union[str, None] = "041_evidence_storage"
+down_revision: str | None = "041_evidence_storage"
 
 def upgrade() -> None:
     op.execute("""

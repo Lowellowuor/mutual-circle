@@ -2,11 +2,10 @@
 Revision ID: 043_approval_binding
 Revises: 042_sms_delivery_logs
 """
-from typing import Sequence, Union
 from alembic import op
 
 revision: str = "043_approval_binding"
-down_revision: Union[str, None] = "042_sms_delivery_logs"
+down_revision: str | None = "042_sms_delivery_logs"
 
 def upgrade() -> None:
     op.execute("ALTER TABLE payout_approvals ADD COLUMN IF NOT EXISTS amount_pence BIGINT")

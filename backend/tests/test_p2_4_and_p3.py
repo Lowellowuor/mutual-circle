@@ -1,9 +1,11 @@
 """Tests for P2.4 SMS delivery webhook and P3 Reconciliation Export."""
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+
+from mtc.config import settings
 from mtc.db.main import get_pool
 from mtc.main import app
-from mtc.config import settings
+
 
 @pytest_asyncio.fixture
 async def client():

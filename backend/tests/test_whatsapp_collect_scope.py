@@ -3,7 +3,6 @@ import uuid
 from unittest.mock import AsyncMock, patch
 
 import bcrypt
-import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 

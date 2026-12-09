@@ -31,6 +31,7 @@ from mtc.crypto import decrypt_phone
 from mtc.db.main import get_conn
 from mtc.ledger.append import DuplicateObjectError
 from mtc.ledger.post import post_transaction
+from mtc.payouts.approval import has_valid_approval
 from mtc.paystack.client import (
     PaystackError,
     create_transfer_recipient,
@@ -42,7 +43,6 @@ from mtc.paystack.liquidity import (
 )
 from mtc.routes.ledger_public import invalidate_public_ledger_cache
 from mtc.sms.service import send_sms
-from mtc.payouts.approval import has_valid_approval
 
 logger = logging.getLogger(__name__)
 

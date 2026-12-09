@@ -1,8 +1,9 @@
 """Africa's Talking SMS Delivery Reports."""
 import logging
+
+import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
-import asyncpg
 
 from mtc.config import settings
 from mtc.crypto import hash_phone
