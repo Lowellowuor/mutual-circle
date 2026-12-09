@@ -56,7 +56,9 @@ async def dispatch_pool_request(
         # Dual-control gate: money can only move if a second staff member
         # approved the payout AND the dispatcher is the designated approver.
         from mtc.payouts.approval import has_valid_approval
-        if not await has_valid_approval(conn, request_id, staff_id):
+        if not await has_valid_approval(
+            conn, request_id, staff_id, req["amount_pence"], ""
+        ):
             raise DispatchConflict(
                 "Payout requires dual approval. Request approval via "
                 "/admin/payouts/{request_id}/request, then have a different "

@@ -23,6 +23,8 @@ from mtc.routes.campaigns import router as campaigns_router
 from mtc.routes.donors import router as donors_router
 from mtc.routes.enrolment import router as enrolment_router
 from mtc.routes.evidence_access import router as evidence_access_router
+from mtc.routes.delivery_reports import router as delivery_reports_router
+from mtc.routes.reconciliation import router as reconciliation_router
 from mtc.routes.fulfilment import router as fulfilment_router
 from mtc.routes.helplines import router as helplines_router
 from mtc.routes.institutional import router as institutional_router
@@ -323,6 +325,8 @@ app.include_router(admin_staff_router)
 app.include_router(admin_payouts_router)
 app.include_router(admin_partners_router)
 app.include_router(evidence_access_router)
+app.include_router(delivery_reports_router)
+app.include_router(reconciliation_router)
 app.include_router(opportunities_router)
 app.include_router(helplines_router)
 app.include_router(stats_router)

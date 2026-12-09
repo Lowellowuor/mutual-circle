@@ -42,6 +42,7 @@ from mtc.paystack.liquidity import (
 )
 from mtc.routes.ledger_public import invalidate_public_ledger_cache
 from mtc.sms.service import send_sms
+from mtc.payouts.approval import has_valid_approval
 
 logger = logging.getLogger(__name__)
 
@@ -296,6 +297,14 @@ async def confirm_payment(
                 )
                 raise HTTPException(500, "Phone decryption failed") from exc
 
+            if not await has_valid_approval(
+                conn, request_id, session["staff_id"],
+                request["amount_pence"], str(body.institution_id or ""),
+            ):
+                raise HTTPException(
+                    403, "Dual approval required for institutional confirmation"
+                )
+
             payment = await conn.fetchrow(
                 """INSERT INTO institutional_payments
                        (request_id, institution_id, amount_pence, status,
@@ -427,6 +436,14 @@ async def disburse_institutional_via_paystack(
         if req["status"] not in ("verified", "pending_check"):
             raise HTTPException(
                 409, f"Request in status '{req['status']}' is not payable"
+            )
+
+        if not await has_valid_approval(
+            conn, request_id, session["staff_id"],
+            req["amount_pence"], str(institution_id or ""),
+        ):
+            raise HTTPException(
+                403, "Dual approval required for institutional disbursement"
             )
 
         existing_pay = await conn.fetchrow(

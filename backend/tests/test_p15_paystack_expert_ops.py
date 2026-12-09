@@ -141,6 +141,18 @@ async def test_automated_institutional_transfer_and_double_entry_settlement(
         inst_data = r_inst.json()
         assert inst_data["paystack_recipient_code"] == "RCP_kplc_888880"
 
+        # Seed dual approval so the new gate passes
+        async with pool.acquire() as _setup_conn:
+            await _setup_conn.execute(
+                """INSERT INTO payout_approvals
+                   (request_id, requested_by, amount_pence, recipient,
+                    approved_by, approved_at, status)
+                   SELECT id, 'TEST-SETUP', amount_pence, $2,
+                          'FULF-01', now(), 'approved'
+                   FROM requests WHERE id = $1""",
+                req_id, str(inst_data["id"]),
+            )
+
         # 2. Disburse institutional payment -> initiates Paystack Transfer
         r_disb = await client.post(
             f"/admin/institutional-payments/{req_id}/disburse?institution_id={inst_data['id']}",
