@@ -13,8 +13,26 @@ function genIdempotencyKey(): string {
 
 type SessionExpiredHandler = () => void;
 let onSessionExpired: SessionExpiredHandler | null = null;
+let onDonorSessionExpired: SessionExpiredHandler | null = null;
 export function setSessionExpiredHandler(handler: SessionExpiredHandler | null): void {
   onSessionExpired = handler;
+}
+export function setDonorSessionExpiredHandler(handler: SessionExpiredHandler | null): void {
+  onDonorSessionExpired = handler;
+}
+
+function handleUnauthorized(path: string): void {
+  const isDonorEndpoint =
+    path === '/donations' || path.startsWith('/donations/') ||
+    path === '/pledges' || path.startsWith('/pledges/') ||
+    path.startsWith('/payments/verify/');
+  if (isDonorEndpoint) {
+    onDonorSessionExpired?.();
+    return;
+  }
+  const isPartnerEndpoint = path.startsWith('/partners/');
+  const isDonorAuthEndpoint = path.startsWith('/donor-auth/');
+  if (!isPartnerEndpoint && !isDonorAuthEndpoint) onSessionExpired?.();
 }
 
 let backendKnownDown = false;
@@ -69,9 +87,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T | null> {
       headers: { 'Content-Type': 'application/json', ...(init?.headers ??  {}) },
     });
     if (res.status === 401) {
-      const isPartnerEndpoint = path.startsWith('/partners/');
-      const isDonorAuthEndpoint = path.startsWith('/donor-auth/');
-      if (!isPartnerEndpoint && !isDonorAuthEndpoint && onSessionExpired) onSessionExpired();
+      handleUnauthorized(path);
       console.warn(`[api] 401 on ${init?.method ??  'GET'} ${path} - session expired`);
       return null;
     }
@@ -446,6 +462,7 @@ async function callStrict<T>(path: string, init?: RequestInit): Promise<T> {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorized(path);
     throw new ApiError((data && data.reason) || `Request failed (HTTP ${res.status})`, res.status);
   }
   return data as T;
