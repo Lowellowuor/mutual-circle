@@ -8,12 +8,12 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from mtc import idempotency
+from mtc.auth.donor import require_donor_session
 from mtc.db.main import get_conn
 from mtc.paystack.client import PaystackError
 from mtc.paystack.payments import PaymentConflict, start_payment
 from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.routes.payments import PaystackPayBody
-from mtc.auth.donor import require_donor_session
 
 logger = logging.getLogger(__name__)
 
