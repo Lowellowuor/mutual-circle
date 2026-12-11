@@ -29,6 +29,7 @@ interface AppContextType {
   donorContributions: DonorContribution[];
   donorSession: string | null;
   setDonorSession: (session: string | null) => void;
+  logoutDonor: () => Promise<void>;
   vouchers: Voucher[];
   voucherRedemptions: VoucherRedemption[];
   matchInterests: MatchInterest[];
@@ -556,6 +557,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (async () => { await api.expressMatchInterest(tokenHash, 'self', opportunityId, title); await refetchAll(); })().catch((e) => { console.error('[express-interest]', e); });
   };
 
+  const logoutDonor = async () => { if (donorSession) await api.logoutDonor(donorSession); setDonorSession(null); };
+
   const addDonorContribution = async (amount: number, isAnonymous: boolean, optInLedger: boolean) => {
     try {
       const res = await api.createDonation(donorSession || '', Math.round(amount * 100), isAnonymous, optInLedger);
@@ -594,7 +597,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tokenHash, initializeSession, logout,
       staffRole, staffId, loginStaff, logoutStaff,
       swapRequests, poolRequests, riskFlags, campaigns, pledges, auditLog, dedupItems,
-      lockerStocks, depotCounts, donorContributions, donorSession, setDonorSession, vouchers, voucherRedemptions, matchInterests,
+      lockerStocks, depotCounts, donorContributions, donorSession, setDonorSession, logoutDonor, vouchers, voucherRedemptions, matchInterests,
       emptyQueueMode, setEmptyQueueMode,
       executeSwap, executePool, withdrawRequest, dispatchRequest, collectRequest,
       issueVoucher, redeemVoucher, completeOcrCheck,
