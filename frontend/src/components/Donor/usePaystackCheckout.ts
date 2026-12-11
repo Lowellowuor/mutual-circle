@@ -7,7 +7,7 @@ import { startPaystackCheckout, type PaymentKind } from '../../lib/apiClient';
  * Paystack then returns the donor to /donor/payment-return?reference=...
  */
 export function usePaystackCheckout(kind: PaymentKind) {
-  const { donorHash } = useApp();
+  const { donorSession: donorHash } = useApp();
   const [redirecting, setRedirecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -15,7 +15,7 @@ export function usePaystackCheckout(kind: PaymentKind) {
     setError(null);
     setRedirecting(true);
     try {
-      const { authorization_url } = await startPaystackCheckout(kind, donorHash, id);
+      const { authorization_url } = await startPaystackCheckout(kind, donorHash || '', id);
       if (!authorization_url || !authorization_url.startsWith('https://')) {
         throw new Error('Paystack did not return a secure checkout link.');
       }
