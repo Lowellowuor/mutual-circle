@@ -12,6 +12,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
+from mtc.auth.donor import require_donor_session
 from mtc.config import settings
 from mtc.crypto import decrypt_phone
 from mtc.db.main import get_conn
@@ -19,7 +20,6 @@ from mtc.ledger.post import post_transaction
 from mtc.paystack.client import PaystackError, is_plausible_email, verify_transaction
 from mtc.paystack.payments import TARGETS, apply_transaction, get_payment
 from mtc.routes.ledger_public import invalidate_public_ledger_cache
-from mtc.auth.donor import require_donor_session
 from mtc.sms.service import send_sms
 
 logger = logging.getLogger(__name__)
