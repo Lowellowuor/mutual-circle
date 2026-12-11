@@ -4,9 +4,6 @@ Donor identity is created only after control of a phone number is verified.
 The opaque bearer token is stored only as a SHA-256 digest in donor_sessions.
 """
 import hashlib
-import re
-import secrets
-from datetime import UTC, datetime, timedelta
 
 import asyncpg
 from fastapi import Depends, Header, HTTPException
