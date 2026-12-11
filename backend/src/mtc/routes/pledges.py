@@ -13,14 +13,11 @@ from mtc.paystack.client import PaystackError
 from mtc.paystack.payments import PaymentConflict, start_payment
 from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.routes.payments import PaystackPayBody
+from mtc.auth.donor import require_donor_session
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/pledges", tags=["pledges"])
-
-
-def _require_donor(x_donor_hash: str = Header(..., alias="X-Donor-Hash")) -> str:
-    return x_donor_hash
 
 
 class PledgeBody(BaseModel):
@@ -33,7 +30,7 @@ class PledgeBody(BaseModel):
 @router.post("")
 async def create_pledge(
     body: PledgeBody,
-    donor_hash: str = Depends(_require_donor),
+    donor_hash: str = Depends(require_donor_session),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     row = await conn.fetchrow(
