@@ -70,7 +70,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T | null> {
     });
     if (res.status === 401) {
       const isPartnerEndpoint = path.startsWith('/partners/');
-      if (!isPartnerEndpoint && onSessionExpired) onSessionExpired();
+      const isDonorAuthEndpoint = path.startsWith('/donor-auth/');
+      if (!isPartnerEndpoint && !isDonorAuthEndpoint && onSessionExpired) onSessionExpired();
       console.warn(`[api] 401 on ${init?.method ??  'GET'} ${path} - session expired`);
       return null;
     }
