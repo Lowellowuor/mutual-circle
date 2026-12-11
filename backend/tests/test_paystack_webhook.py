@@ -14,9 +14,11 @@ import logging
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import Header, HTTPException
 from httpx import ASGITransport, AsyncClient
 
 from mtc.config import settings
+from mtc.auth.donor import require_donor_session
 from mtc.db.main import get_conn
 from mtc.main import app
 from mtc.paystack.client import PaystackError
@@ -34,6 +36,10 @@ from tests.paystack_fakes import (
 )
 
 REF = "mc-don-abc123"
+TEST_DONOR_SESSION = "test-donor-session-token-00000000000000000000000000000000000000000000"
+OTHER_DONOR_SESSION = "test-other-donor-session-token-0000000000000000000000000000000000000000"
+HEADERS = {"X-Donor-Session": TEST_DONOR_SESSION}
+OTHER_HEADERS = {"X-Donor-Session": OTHER_DONOR_SESSION}
 GET_PAYMENT = "FROM paystack_payments WHERE reference = $1"
 MARK_PAID = "SET status = 'paid'"
 CLOSE_PAYMENT = "UPDATE paystack_payments SET status = $2"
@@ -63,6 +69,17 @@ async def client(conn, conn_used):
         return conn
 
     app.dependency_overrides[get_conn] = _get_conn
+
+    async def donor_session(
+        x_donor_session: str = Header(..., alias="X-Donor-Session"),
+    ):
+        if x_donor_session == TEST_DONOR_SESSION:
+            return DONOR
+        if x_donor_session == OTHER_DONOR_SESSION:
+            return "someone-else"
+        raise HTTPException(401, "Donor sign-in required")
+
+    app.dependency_overrides[require_donor_session] = donor_session
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as c:
@@ -331,7 +348,7 @@ async def test_verify_endpoint_confirms_with_paystack(client, conn, verify):
     conn.fetchrow_map.update({GET_PAYMENT: lambda *a: rows.pop(0), MARK_PAID: PAID_ROW})
     verify.return_value = paystack_tx(REF)
 
-    r = await client.get(f"/payments/verify/{REF}", headers={"X-Donor-Hash": DONOR})
+    r = await client.get(f"/payments/verify/{REF}", headers=HEADERS)
 
     assert r.status_code == 200, r.text
     body = r.json()
@@ -343,7 +360,7 @@ async def test_verify_endpoint_confirms_with_paystack(client, conn, verify):
 
 async def test_verify_endpoint_paid_does_not_call_paystack(client, conn, verify):
     conn.fetchrow_map[GET_PAYMENT] = payment_row(REF, status="paid")
-    r = await client.get(f"/payments/verify/{REF}", headers={"X-Donor-Hash": DONOR})
+    r = await client.get(f"/payments/verify/{REF}", headers=HEADERS)
     assert r.json()["status"] == "paid"
     verify.assert_not_awaited()
 
@@ -373,7 +390,7 @@ async def test_verify_endpoint_amount_mismatch_stays_pending(client, conn, verif
 async def test_verify_endpoint_other_donor_is_404(client, conn, verify):
     conn.fetchrow_map[GET_PAYMENT] = payment_row(REF)
     r = await client.get(
-        f"/payments/verify/{REF}", headers={"X-Donor-Hash": "someone-else"}
+        f"/payments/verify/{REF}", headers=OTHER_HEADERS
     )
     assert r.status_code == 404
     verify.assert_not_awaited()
