@@ -476,7 +476,7 @@ export const startPaystackCheckout = (kind: PaymentKind, donorSession: string, i
   );
 
 /** Asks the backend to confirm a payment with Paystack. */
-export const verifyPaystackPayment = (donorHash: string, reference: string) =>
+export const verifyPaystackPayment = (donorSession: string, reference: string) =>
   callStrict<PaymentVerification>(
     `/payments/verify/${encodeURIComponent(reference)}`,
     { headers: { 'X-Donor-Session': donorSession } },
