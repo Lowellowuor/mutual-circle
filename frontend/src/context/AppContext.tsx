@@ -374,12 +374,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSessionExpiredHandler(() => {
       setTokenHash(null);
       setSessionToken(null);
+      setDonorSession(null);
       setStaffRole(null);
       setStaffId(null);
       try { sessionStorage.removeItem('mtc-session-token'); } catch {   }
     });
     return () => setSessionExpiredHandler(null);
-  }, []);
+  }, [setDonorSession]);
 
   useEffect(() => {
     const stored = sessionStorage.getItem('mtc-session-token');
