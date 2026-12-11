@@ -1,7 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import * as api from '../lib/apiClient';
 import { setSessionExpiredHandler } from '../lib/apiClient';
-import { getOrCreateDonorHash } from '../lib/donorHash';
 import {
   PoolRequest, SwapRequest, RiskFlag, Campaign, Pledge, AuditLogEntry,
   DedupItem, LockerStock, DepotCounts, DonorContribution, StaffRole,
@@ -28,7 +27,8 @@ interface AppContextType {
   lockerStocks: LockerStock[];
   depotCounts: DepotCounts;
   donorContributions: DonorContribution[];
-  donorHash: string;
+  donorSession: string | null;
+  setDonorSession: (session: string | null) => void;
   vouchers: Voucher[];
   voucherRedemptions: VoucherRedemption[];
   matchInterests: MatchInterest[];
@@ -246,7 +246,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
   const [staffId, setStaffId] = useState<string | null>(null);
   const [emptyQueueMode, setEmptyQueueMode] = useState(false);
-  const [donorHash] = useState<string>(() => getOrCreateDonorHash());
+  const [donorSession, setDonorSessionState] = useState<string | null>(() => { try { return localStorage.getItem('mtc-donor-session'); } catch { return null; } });
+  const setDonorSession = useCallback((session: string | null) => { setDonorSessionState(session); try { if (session) localStorage.setItem('mtc-donor-session', session); else localStorage.removeItem('mtc-donor-session'); } catch { /* storage may be unavailable */ } }, []);
 
   const [myRequests, setMyRequests] = useState<PoolRequest[]>([]);
   const [mySwaps, setMySwaps] = useState<SwapRequest[]>([]);
@@ -281,7 +282,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const [reqs, vouchers, donations] = await Promise.all([
         api.listMyRequests(tokenHash),
         api.listMyVouchers(tokenHash),
-        api.listMyDonations(donorHash),
       ]);
       if (reqs) {
         const mapped = (reqs.requests || []).map((x: Record<string, unknown>) =>
@@ -293,16 +293,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setMySwaps(swaps);
       }
       if (vouchers) setMyVouchersList(mapVouchers(vouchers));
-      if (donations) setMyDonationsList(mapDonations(donations));
+
     } else {
       setMyRequests([]);
       setMySwaps([]);
       setMyVouchersList([]);
-      setMyDonationsList([]);
+
     }
 
-    const donorPledges = await api.listMyPledges(donorHash);
-    if (donorPledges) setMyPledgesList(mapPledges(donorPledges));
+    if (donorSession) {
+      const [donations, donorPledges] = await Promise.all([api.listMyDonations(donorSession), api.listMyPledges(donorSession)]);
+      if (donations) setMyDonationsList(mapDonations(donations));
+      if (donorPledges) setMyPledgesList(mapPledges(donorPledges));
+    } else {
+      setMyDonationsList([]);
+      setMyPledgesList([]);
+    }
 
     if (sessionToken && staffRole) {
       const common = await Promise.all([
@@ -358,7 +364,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setDedupItems([]);
       setMatchInterests([]);
     }
-  }, [tokenHash, sessionToken, staffRole, donorHash]);
+  }, [tokenHash, sessionToken, staffRole, donorSession]);
 
   useEffect(() => {
     refetchAll();
@@ -551,7 +557,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addDonorContribution = async (amount: number, isAnonymous: boolean, optInLedger: boolean) => {
     try {
-      const res = await api.createDonation(donorHash, Math.round(amount * 100), isAnonymous, optInLedger);
+      const res = await api.createDonation(donorSession || '', Math.round(amount * 100), isAnonymous, optInLedger);
       await refetchAll();
       return res; // MUST return the newly created donation
     } catch (e) {
@@ -562,7 +568,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addPledge = async (type: 'goods' | 'service_credit', description: string, locality: string, maxValue?: number) => {
     try {
-      const res = await api.createPledge(donorHash, type, description, locality, maxValue ? Math.round(maxValue * 100) : undefined);
+      const res = await api.createPledge(donorSession || '', type, description, locality, maxValue ? Math.round(maxValue * 100) : undefined);
       await refetchAll();
       return res;
     } catch (e) {
@@ -587,7 +593,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tokenHash, initializeSession, logout,
       staffRole, staffId, loginStaff, logoutStaff,
       swapRequests, poolRequests, riskFlags, campaigns, pledges, auditLog, dedupItems,
-      lockerStocks, depotCounts, donorContributions, donorHash, vouchers, voucherRedemptions, matchInterests,
+      lockerStocks, depotCounts, donorContributions, donorSession, setDonorSession, vouchers, voucherRedemptions, matchInterests,
       emptyQueueMode, setEmptyQueueMode,
       executeSwap, executePool, withdrawRequest, dispatchRequest, collectRequest,
       issueVoucher, redeemVoucher, completeOcrCheck,
