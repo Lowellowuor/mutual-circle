@@ -22,3 +22,8 @@ export function getOrCreateDonorHash(): string {
     return 'donor-anonymous';
   }
 }
+
+/** The verified donor session used by the web portal. */
+export function readDonorSession(): string | null {
+  try { return localStorage.getItem('mtc-donor-session'); } catch { return null; }
+}
