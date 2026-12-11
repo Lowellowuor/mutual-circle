@@ -5,7 +5,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from mtc.auth.donor import SESSION_DAYS, token_digest
@@ -164,7 +164,7 @@ async def verify_donor_otp(
 
 @router.post("/logout")
 async def logout_donor(
-    x_donor_session: str,
+    x_donor_session: str = Header(..., alias="X-Donor-Session"),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     if not x_donor_session or len(x_donor_session) < 40:
