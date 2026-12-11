@@ -71,6 +71,8 @@ async def consume_quota(
 MAX_IP_REQS_PER_DAY = {
     "pay": 10,
     "redeem": 50,
+    "otp_request": 20,
+    "otp_verify": 30,
 }
 
 

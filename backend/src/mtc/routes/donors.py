@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from mtc import idempotency
+from mtc.auth.donor import require_donor_session
 from mtc.db.main import get_conn
 from mtc.paystack.client import PaystackError
 from mtc.paystack.payments import PaymentConflict, start_payment
@@ -17,12 +18,6 @@ from mtc.routes.payments import PaystackPayBody
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/donations", tags=["donors"])
-
-
-def _require_token(x_donor_hash: str = Header(..., alias="X-Donor-Hash")) -> str:
-    if not x_donor_hash or len(x_donor_hash) < 4:
-        raise HTTPException(401, "Invalid donor hash")
-    return x_donor_hash
 
 
 class DonateBody(BaseModel):
@@ -39,7 +34,7 @@ class ProfileBody(BaseModel):
 @router.post("")
 async def create_donation(
     body: DonateBody,
-    donor_hash: str = Depends(_require_token),
+    donor_hash: str = Depends(require_donor_session),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
@@ -81,7 +76,7 @@ async def create_donation(
 
 @router.get("/mine")
 async def my_donations(
-    donor_hash: str = Depends(_require_token),
+    donor_hash: str = Depends(require_donor_session),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     rows = await conn.fetch(
@@ -149,7 +144,7 @@ async def leaderboard(
 
 @router.get("/profile")
 async def get_profile(
-    donor_hash: str = Depends(_require_token),
+    donor_hash: str = Depends(require_donor_session),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     row = await conn.fetchrow(
@@ -168,7 +163,7 @@ async def get_profile(
 @router.post("/profile")
 async def update_profile(
     body: ProfileBody,
-    donor_hash: str = Depends(_require_token),
+    donor_hash: str = Depends(require_donor_session),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     row = await conn.fetchrow(
@@ -196,7 +191,7 @@ async def pay_donation(
     donation_id: str,
     request: Request,
     body: PaystackPayBody | None = None,
-    donor_hash: str = Depends(_require_token),
+    donor_hash: str = Depends(require_donor_session),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     conn: asyncpg.Connection = Depends(get_conn),
 ):

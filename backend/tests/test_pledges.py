@@ -18,6 +18,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from mtc.auth.donor import token_digest
 from mtc.db.main import get_pool
 from mtc.main import app
 
@@ -37,10 +38,28 @@ async def clean_db():
             "TRUNCATE pledges, requests, paystack_payments, idempotency_keys, "
             "rate_counters, staff_sessions RESTART IDENTITY CASCADE"
         )
+        await conn.execute(
+            "INSERT INTO donor_profiles (donor_hash) VALUES ($1) "
+            "ON CONFLICT (donor_hash) DO NOTHING",
+            DONOR_HASH,
+        )
+        await conn.execute(
+            "DELETE FROM donor_sessions WHERE token_hash = $1",
+            token_digest(DONOR_SESSION),
+        )
+        await conn.execute(
+            """INSERT INTO donor_sessions
+                   (donor_hash, phone_hash, token_hash, expires_at)
+               VALUES ($1, $2, $3, now() + interval '1 hour')""",
+            DONOR_HASH,
+            "test-phone-hash",
+            token_digest(DONOR_SESSION),
+        )
     yield
 
 
 DONOR_HASH = "test-donor-pledge-hash"
+DONOR_SESSION = "test-donor-session-token-for-pledge-tests-000000000000000000"
 CHECKOUT_URL = "https://checkout.paystack.com/test-access-code"
 
 
@@ -61,7 +80,7 @@ def paystack_init():
 
 
 def _donor():
-    return {"X-Donor-Hash": DONOR_HASH}
+    return {"X-Donor-Session": DONOR_SESSION}
 
 
 async def _create(client, type_="service_credit", value=50000):

@@ -8,8 +8,10 @@ from unittest.mock import AsyncMock, patch
 
 import asyncpg
 import pytest
+from fastapi import Header, HTTPException
 from httpx import ASGITransport, AsyncClient
 
+from mtc.auth.donor import require_donor_session
 from mtc.config import settings
 from mtc.db.main import get_conn
 from mtc.main import app
@@ -25,7 +27,10 @@ from tests.paystack_fakes import (
     paystack_tx,
 )
 
-HEADERS = {"X-Donor-Hash": DONOR}
+TEST_DONOR_SESSION = "test-donor-session-token-00000000000000000000000000000000000000000000"
+OTHER_DONOR_SESSION = "test-other-donor-session-token-0000000000000000000000000000000000000000"
+HEADERS = {"X-Donor-Session": TEST_DONOR_SESSION}
+OTHER_HEADERS = {"X-Donor-Session": OTHER_DONOR_SESSION}
 
 DONATION_ROW = {"id": DONATION_ID, "amount_pence": 250_000, "status": "unpaid"}
 PLEDGE_ROW = {
@@ -70,6 +75,17 @@ def conn():
 @pytest.fixture
 async def client(conn):
     app.dependency_overrides[get_conn] = lambda: conn
+
+    async def donor_session(
+        x_donor_session: str = Header(..., alias="X-Donor-Session"),
+    ):
+        if x_donor_session == TEST_DONOR_SESSION:
+            return DONOR
+        if x_donor_session == OTHER_DONOR_SESSION:
+            return "someone-else"
+        raise HTTPException(401, "Donor sign-in required")
+
+    app.dependency_overrides[require_donor_session] = donor_session
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as c:

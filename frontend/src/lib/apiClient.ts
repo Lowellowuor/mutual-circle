@@ -13,8 +13,26 @@ function genIdempotencyKey(): string {
 
 type SessionExpiredHandler = () => void;
 let onSessionExpired: SessionExpiredHandler | null = null;
+let onDonorSessionExpired: SessionExpiredHandler | null = null;
 export function setSessionExpiredHandler(handler: SessionExpiredHandler | null): void {
   onSessionExpired = handler;
+}
+export function setDonorSessionExpiredHandler(handler: SessionExpiredHandler | null): void {
+  onDonorSessionExpired = handler;
+}
+
+function handleUnauthorized(path: string): void {
+  const isDonorEndpoint =
+    path === '/donations' || path.startsWith('/donations/') ||
+    path === '/pledges' || path.startsWith('/pledges/') ||
+    path.startsWith('/payments/verify/');
+  if (isDonorEndpoint) {
+    onDonorSessionExpired?.();
+    return;
+  }
+  const isPartnerEndpoint = path.startsWith('/partners/');
+  const isDonorAuthEndpoint = path.startsWith('/donor-auth/');
+  if (!isPartnerEndpoint && !isDonorAuthEndpoint) onSessionExpired?.();
 }
 
 let backendKnownDown = false;
@@ -69,8 +87,7 @@ async function call<T>(path: string, init?: RequestInit): Promise<T | null> {
       headers: { 'Content-Type': 'application/json', ...(init?.headers ??  {}) },
     });
     if (res.status === 401) {
-      const isPartnerEndpoint = path.startsWith('/partners/');
-      if (!isPartnerEndpoint && onSessionExpired) onSessionExpired();
+      handleUnauthorized(path);
       console.warn(`[api] 401 on ${init?.method ??  'GET'} ${path} - session expired`);
       return null;
     }
@@ -195,23 +212,32 @@ export const enrolmentMetrics = (sessionToken: string) =>
 export const listCampaigns = () =>
   call<{ campaigns: any[] }>('/campaigns');
 
-export const createDonation = (donorHash: string, amountPence: number, isAnonymous: boolean, optInLedger: boolean) =>
+export const requestDonorOtp = (phone: string) =>
+  call<{ ok: boolean; expires_in_seconds: number }>('/donor-auth/otp/request', { method: 'POST', body: JSON.stringify({ phone }) });
+
+export const verifyDonorOtp = (phone: string, code: string) =>
+  call<{ session_token: string; expires_at: string }>('/donor-auth/otp/verify', { method: 'POST', body: JSON.stringify({ phone, code }) });
+
+export const logoutDonor = (donorSession: string) =>
+  call<{ ok: boolean }>('/donor-auth/logout', { method: 'POST', headers: { 'X-Donor-Session': donorSession } });
+
+export const createDonation = (donorSession: string, amountPence: number, isAnonymous: boolean, optInLedger: boolean) =>
   call<{ id: string; amount_pence: number; is_anonymous: boolean; opt_in_ledger: boolean; created_at: string }>(
     '/donations',
-    { method: 'POST', headers: { 'X-Donor-Hash': donorHash, 'Idempotency-Key': genIdempotencyKey() }, body: JSON.stringify({ amount_pence: amountPence, is_anonymous: isAnonymous, opt_in_ledger: optInLedger }) },
+    { method: 'POST', headers: { 'X-Donor-Session': donorSession, 'Idempotency-Key': genIdempotencyKey() }, body: JSON.stringify({ amount_pence: amountPence, is_anonymous: isAnonymous, opt_in_ledger: optInLedger }) },
   );
 
-export const listMyDonations = (donorHash: string) =>
-  call<{ donations: any[] }>('/donations/mine', { headers: { 'X-Donor-Hash': donorHash } });
+export const listMyDonations = (donorSession: string) =>
+  call<{ donations: any[] }>('/donations/mine', { headers: { 'X-Donor-Session': donorSession } });
 
-export const createPledge = (donorHash: string, type: 'goods' | 'service_credit', description: string, locality: string, maxValuePence?: number) =>
+export const createPledge = (donorSession: string, type: 'goods' | 'service_credit', description: string, locality: string, maxValuePence?: number) =>
   call<{ id: string; type: string; description: string; locality: string; max_value_pence: number | null; status: string; created_at: string }>(
     '/pledges',
-    { method: 'POST', headers: { 'X-Donor-Hash': donorHash }, body: JSON.stringify({ type, description, locality, max_value_pence: maxValuePence }) },
+    { method: 'POST', headers: { 'X-Donor-Session': donorSession }, body: JSON.stringify({ type, description, locality, max_value_pence: maxValuePence }) },
   );
 
-export const listMyPledges = (donorHash: string) =>
-  call<{ pledges: any[] }>('/pledges/mine', { headers: { 'X-Donor-Hash': donorHash } });
+export const listMyPledges = (donorSession: string) =>
+  call<{ pledges: any[] }>('/pledges/mine', { headers: { 'X-Donor-Session': donorSession } });
 
 export const expressMatchInterest = (token: string, requestId: string, opportunityId: string, title: string) =>
   call<{ id: string; opportunity_id: string; title: string; status: string; created_at: string }>(
@@ -286,15 +312,15 @@ export const getDonorLeaderboard = (limit = 20) =>
     `/donations/leaderboard?limit=${limit}`,
   );
 
-export const getDonorProfile = (donorHash: string) =>
+export const getDonorProfile = (donorSession: string) =>
   call<{ display_name: string; opt_in_ledger: boolean; has_profile: boolean }>(
-    '/donations/profile', { headers: { 'X-Donor-Hash': donorHash } },
+    '/donations/profile', { headers: { 'X-Donor-Session': donorSession } },
   );
 
-export const updateDonorProfile = (donorHash: string, displayName: string, optInLedger: boolean) =>
+export const updateDonorProfile = (donorSession: string, displayName: string, optInLedger: boolean) =>
   call<{ display_name: string; opt_in_ledger: boolean }>(
     '/donations/profile',
-    { method: 'POST', headers: { 'X-Donor-Hash': donorHash }, body: JSON.stringify({ display_name: displayName, opt_in_ledger: optInLedger }) },
+    { method: 'POST', headers: { 'X-Donor-Session': donorSession }, body: JSON.stringify({ display_name: displayName, opt_in_ledger: optInLedger }) },
   );
 export const getOpportunities = () =>
   call<{ opportunities: { id: string; type: string; title: string; description: string; locality: string; commit: string; posted_at: string }[] }>(
@@ -436,6 +462,7 @@ async function callStrict<T>(path: string, init?: RequestInit): Promise<T> {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401) handleUnauthorized(path);
     throw new ApiError((data && data.reason) || `Request failed (HTTP ${res.status})`, res.status);
   }
   return data as T;
@@ -459,17 +486,17 @@ export interface PaymentVerification {
 }
 
 /** Opens a Paystack checkout. Redirect the browser to `authorization_url`. */
-export const startPaystackCheckout = (kind: PaymentKind, donorHash: string, id: string) =>
+export const startPaystackCheckout = (kind: PaymentKind, donorSession: string, id: string) =>
   callStrict<PaystackCheckout>(
     `/${kind === 'donation' ? 'donations' : 'pledges'}/${encodeURIComponent(id)}/pay`,
-    { method: 'POST', headers: { 'X-Donor-Hash': donorHash, 'Idempotency-Key': genIdempotencyKey() }, body: '{}' },
+    { method: 'POST', headers: { 'X-Donor-Session': donorSession, 'Idempotency-Key': genIdempotencyKey() }, body: '{}' },
   );
 
 /** Asks the backend to confirm a payment with Paystack. */
-export const verifyPaystackPayment = (donorHash: string, reference: string) =>
+export const verifyPaystackPayment = (donorSession: string, reference: string) =>
   callStrict<PaymentVerification>(
     `/payments/verify/${encodeURIComponent(reference)}`,
-    { headers: { 'X-Donor-Hash': donorHash } },
+    { headers: { 'X-Donor-Session': donorSession } },
   );
 
 

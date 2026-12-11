@@ -21,7 +21,8 @@ interface SmsMessage {
 const SHORTCODE = '22384';
 
 export const SmsDonorSimulator: React.FC = () => {
-  const { donorHash } = useApp();
+  const { donorSession } = useApp();
+  const donorHash = donorSession || '';
   const [state, setState] = useState<DonorState>('idle');
   const [messages, setMessages] = useState<SmsMessage[]>([
     { id: 'sys-0', from: 'system', text: 'Mutual Circle Giving. Reply DONOR to start, STOP to opt out.', timestamp: 'now' },

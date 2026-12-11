@@ -8,7 +8,7 @@ import { DonorLeaders } from './DonorLeaders';
 import { DonorSettings } from './DonorSettings';
 import { PledgeFlow } from './PledgeFlow';
 import { DonorActivityModal } from './DonorActivityModal';
-import { getDonorLeaderboard, getDonorProfile, updateDonorProfile, getImpactStats, getDistribution, getPublicPartners, getPublicLedger, downloadPublicLedgerCsv } from '../../lib/apiClient';
+import { getDonorLeaderboard, getDonorProfile, updateDonorProfile, getImpactStats, getDistribution, getPublicPartners, getPublicLedger, downloadPublicLedgerCsv, requestDonorOtp, verifyDonorOtp } from '../../lib/apiClient';
 import {
   HeartHandshake, ShieldCheck, Check, Home, Wallet, Package, TrendingUp,
   MapPin, Zap, ChevronRight, Clock, Eye, EyeOff, RotateCcw, Lock, Trophy, Edit2, Settings,
@@ -23,7 +23,13 @@ type Screen = 'tab' | 'give_success' | 'pledge_success' | 'ledger' | 'settings' 
 
 
 export const DonorView: React.FC = () => {
-  const { campaigns, pledges, donorContributions, addDonorContribution, addPledge, donorHash } = useApp();
+  const { campaigns, pledges, donorContributions, addDonorContribution, addPledge, donorSession, setDonorSession, logoutDonor } = useApp();
+  const donorHash = donorSession || '';
+  const [authPhone, setAuthPhone] = useState('');
+  const [authCode, setAuthCode] = useState('');
+  const [authCodeSent, setAuthCodeSent] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   const [tab, setTab] = useState<Tab>('home');
   const [screen, setScreen] = useState<Screen>('tab');
@@ -113,6 +119,7 @@ export const DonorView: React.FC = () => {
   const goTab = (t: Tab) => { setTab(t); setScreen('tab'); };
 
   useEffect(() => {
+    if (!donorHash) return;
     (async () => {
       const lb = await getDonorLeaderboard(20);
       if (lb) setLeaderboard(lb.leaderboard);
@@ -549,6 +556,44 @@ export const DonorView: React.FC = () => {
     );
   };
 
+  if (!donorHash) {
+    const sendCode = async (event: React.FormEvent) => {
+      event.preventDefault(); setAuthBusy(true); setAuthError('');
+      const result = await requestDonorOtp(authPhone);
+      setAuthBusy(false);
+      if (result?.ok) setAuthCodeSent(true);
+      else setAuthError('We could not send a code. Check the number and try again shortly.');
+    };
+    const signIn = async (event: React.FormEvent) => {
+      event.preventDefault(); setAuthBusy(true); setAuthError('');
+      const result = await verifyDonorOtp(authPhone, authCode);
+      setAuthBusy(false);
+      if (result?.session_token) setDonorSession(result.session_token);
+      else setAuthError('The code is invalid or expired. Request a new one and try again.');
+    };
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center px-4">
+        <form onSubmit={authCodeSent ? signIn : sendCode} className="w-full max-w-md card-editorial p-6 space-y-4">
+          <div className="text-center">
+            <div className="text-xl font-semibold text-ink">Sign in to Mutual Circle</div>
+            <p className="text-sm text-muted mt-2">Verify your Kenyan mobile number to access your donor account securely.</p>
+          </div>
+          <label className="block text-sm font-medium text-ink">Mobile number
+            <input value={authPhone} onChange={e => setAuthPhone(e.target.value)} placeholder="0712 345 678" autoComplete="tel" className="mt-2 w-full bg-surface border border-tile rounded-xl px-4 py-3" required disabled={authCodeSent} />
+          </label>
+          {authCodeSent && <label className="block text-sm font-medium text-ink">6-digit verification code
+            <input value={authCode} onChange={e => setAuthCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" className="mt-2 w-full bg-surface border border-tile rounded-xl px-4 py-3" required />
+          </label>}
+          {authError && <p role="alert" className="text-sm text-rose-600">{authError}</p>}
+          <button type="submit" disabled={authBusy || (authCodeSent && authCode.length !== 6)} className="btn btn-primary w-full">
+            {authBusy ? 'Please wait…' : authCodeSent ? 'Verify and continue' : 'Send verification code'}
+          </button>
+          {authCodeSent && <button type="button" onClick={() => { setAuthCodeSent(false); setAuthCode(''); setAuthError(''); }} className="w-full text-sm text-muted">Change phone number</button>}
+        </form>
+      </div>
+    );
+  }
+
   if (channel === 'sms') {
     return (
       <div className="min-h-screen bg-[#F6F4EE] flex flex-col items-center py-6 px-4">
@@ -562,6 +607,7 @@ export const DonorView: React.FC = () => {
       </div>
     );
   }
+
   return (
     <>
       <div className="flex-1 overflow-y-auto p-4">
@@ -575,6 +621,7 @@ export const DonorView: React.FC = () => {
         <button onClick={() => setScreen('settings')} className="p-2 rounded-full hover:bg-tint transition-colors bg-surface border border-tile shadow-sm">
           <Settings className="w-5 h-5 text-ink" />
         </button>
+        <button onClick={() => { void logoutDonor(); }} className="text-xs font-semibold text-muted hover:text-ink px-3 py-2 rounded-xl border border-tile">Sign out</button>
       </div>
 
       {/* Main Content */}

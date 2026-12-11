@@ -12,6 +12,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
 
+from mtc.auth.donor import require_donor_session
 from mtc.config import settings
 from mtc.crypto import decrypt_phone
 from mtc.db.main import get_conn
@@ -347,7 +348,7 @@ async def paystack_webhook(
 @router.get("/payments/verify/{reference}")
 async def verify_payment(
     reference: str,
-    x_donor_hash: str = Header(..., alias="X-Donor-Hash"),
+    donor_hash: str = Depends(require_donor_session),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     if not _REFERENCE_RE.match(reference):
@@ -355,7 +356,7 @@ async def verify_payment(
 
     payment = await get_payment(conn, reference)
     if payment is None or not hmac.compare_digest(
-        str(payment["donor_hash"]).encode(), x_donor_hash.encode()
+        str(payment["donor_hash"]).encode(), donor_hash.encode()
     ):
         raise HTTPException(404, "Payment not found")
 
