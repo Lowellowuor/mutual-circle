@@ -263,45 +263,7 @@ export const DonorView: React.FC = () => {
 
   const renderContent = () => {
     if (screen === 'activity' && selectedActivity) {
-      if (!donorHash) {
-    const sendCode = async (event: React.FormEvent) => {
-      event.preventDefault(); setAuthBusy(true); setAuthError('');
-      const result = await requestDonorOtp(authPhone);
-      setAuthBusy(false);
-      if (result?.ok) setAuthCodeSent(true);
-      else setAuthError('We could not send a code. Check the number and try again shortly.');
-    };
-    const signIn = async (event: React.FormEvent) => {
-      event.preventDefault(); setAuthBusy(true); setAuthError('');
-      const result = await verifyDonorOtp(authPhone, authCode);
-      setAuthBusy(false);
-      if (result?.session_token) setDonorSession(result.session_token);
-      else setAuthError('The code is invalid or expired. Request a new one and try again.');
-    };
-    return (
-      <div className="min-h-[70vh] flex items-center justify-center px-4">
-        <form onSubmit={authCodeSent ? signIn : sendCode} className="w-full max-w-md card-editorial p-6 space-y-4">
-          <div className="text-center">
-            <div className="text-xl font-semibold text-ink">Sign in to Mutual Circle</div>
-            <p className="text-sm text-muted mt-2">Verify your Kenyan mobile number to access your donor account securely.</p>
-          </div>
-          <label className="block text-sm font-medium text-ink">Mobile number
-            <input value={authPhone} onChange={e => setAuthPhone(e.target.value)} placeholder="0712 345 678" autoComplete="tel" className="mt-2 w-full bg-surface border border-tile rounded-xl px-4 py-3" required disabled={authCodeSent} />
-          </label>
-          {authCodeSent && <label className="block text-sm font-medium text-ink">6-digit verification code
-            <input value={authCode} onChange={e => setAuthCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" className="mt-2 w-full bg-surface border border-tile rounded-xl px-4 py-3" required />
-          </label>}
-          {authError && <p role="alert" className="text-sm text-rose-600">{authError}</p>}
-          <button type="submit" disabled={authBusy || (authCodeSent && authCode.length !== 6)} className="btn btn-primary w-full">
-            {authBusy ? 'Please wait…' : authCodeSent ? 'Verify and continue' : 'Send verification code'}
-          </button>
-          {authCodeSent && <button type="button" onClick={() => { setAuthCodeSent(false); setAuthCode(''); setAuthError(''); }} className="w-full text-sm text-muted">Change phone number</button>}
-        </form>
-      </div>
-    );
-  }
-
-  return (
+      return (
         <DonorActivityModal
           item={selectedActivity}
           onClose={() => { setScreen('tab'); setSelectedActivity(null); }}
@@ -605,6 +567,43 @@ export const DonorView: React.FC = () => {
       </div>
     );
   }
+  if (!donorHash) {
+    const sendCode = async (event: React.FormEvent) => {
+      event.preventDefault(); setAuthBusy(true); setAuthError('');
+      const result = await requestDonorOtp(authPhone);
+      setAuthBusy(false);
+      if (result?.ok) setAuthCodeSent(true);
+      else setAuthError('We could not send a code. Check the number and try again shortly.');
+    };
+    const signIn = async (event: React.FormEvent) => {
+      event.preventDefault(); setAuthBusy(true); setAuthError('');
+      const result = await verifyDonorOtp(authPhone, authCode);
+      setAuthBusy(false);
+      if (result?.session_token) setDonorSession(result.session_token);
+      else setAuthError('The code is invalid or expired. Request a new one and try again.');
+    };
+    return (
+      <div className="min-h-[70vh] flex items-center justify-center px-4">
+        <form onSubmit={authCodeSent ? signIn : sendCode} className="w-full max-w-md card-editorial p-6 space-y-4">
+          <div className="text-center">
+            <div className="text-xl font-semibold text-ink">Sign in to Mutual Circle</div>
+            <p className="text-sm text-muted mt-2">Verify your Kenyan mobile number to access your donor account securely.</p>
+          </div>
+          <label className="block text-sm font-medium text-ink">Mobile number
+            <input value={authPhone} onChange={e => setAuthPhone(e.target.value)} placeholder="0712 345 678" autoComplete="tel" className="mt-2 w-full bg-surface border border-tile rounded-xl px-4 py-3" required disabled={authCodeSent} />
+          </label>
+          {authCodeSent && <label className="block text-sm font-medium text-ink">6-digit verification code
+            <input value={authCode} onChange={e => setAuthCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="123456" className="mt-2 w-full bg-surface border border-tile rounded-xl px-4 py-3" required />
+          </label>}
+          {authError && <p role="alert" className="text-sm text-rose-600">{authError}</p>}
+          <button type="submit" disabled={authBusy || (authCodeSent && authCode.length !== 6)} className="btn btn-primary w-full">
+            {authBusy ? 'Please wait…' : authCodeSent ? 'Verify and continue' : 'Send verification code'}
+          </button>
+          {authCodeSent && <button type="button" onClick={() => { setAuthCodeSent(false); setAuthCode(''); setAuthError(''); }} className="w-full text-sm text-muted">Change phone number</button>}
+        </form>
+      </div>
+    );
+
   return (
     <>
       <div className="flex-1 overflow-y-auto p-4">
