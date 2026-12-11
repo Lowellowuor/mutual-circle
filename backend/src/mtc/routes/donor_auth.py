@@ -93,10 +93,14 @@ async def request_donor_otp(
             phone_hash, code_hash, expires_at, now, now + timedelta(seconds=OTP_RESEND_SECONDS),
         )
 
-    result = await send_sms(
-        phone=phone,
-        message=f"Mutual Circle donor sign-in code: {code}. Expires in {OTP_TTL_MINUTES} minutes. Do not share it.",
-    )
+    try:
+        result = await send_sms(
+            phone=phone,
+            message=f"Mutual Circle donor sign-in code: {code}. Expires in {OTP_TTL_MINUTES} minutes. Do not share it.",
+        )
+    except Exception as exc:
+        logger.warning("Donor OTP SMS provider error: %s", type(exc).__name__)
+        raise HTTPException(502, "Could not deliver the verification code") from exc
     if not result.get("ok"):
         logger.warning("Donor OTP SMS delivery failed (%s)", result.get("error", "unknown"))
         raise HTTPException(502, "Could not deliver the verification code. Please try again after the resend delay.")
