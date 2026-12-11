@@ -8,6 +8,7 @@ from mtc.routes.admin import router as admin_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
 from mtc.routes.donors import router as donors_router
+from mtc.routes.donor_auth import router as donor_auth_router
 from mtc.routes.enrolment import router as enrolment_router
 from mtc.routes.fulfilment import router as fulfilment_router
 from mtc.routes.helplines import router as helplines_router
@@ -73,6 +74,7 @@ for _r in (
     enrolment_router,
     campaigns_router,
     donors_router,
+    donor_auth_router,
     pledges_router,
     institutional_router,
     webhooks_router,
