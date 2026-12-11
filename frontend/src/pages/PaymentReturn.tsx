@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle, Clock, Loader2, XCircle } from 'lucide-react';
 import { ApiError, verifyPaystackPayment, type PaymentVerification } from '../lib/apiClient';
-import { readDonorHash } from '../lib/donorHash';
+import { readDonorSession } from '../lib/donorSession';
 
 // Paystack sends the donor back to /donor/payment-return?trxref=...&reference=...
 // This page never trusts the query string: it asks the backend, which asks Paystack.
@@ -38,7 +38,7 @@ function initialView(reference: string | null, donorHash: string | null): View {
 
 export default function PaymentReturn() {
   const [reference] = useState(readReference);
-  const [donorHash] = useState(readDonorHash);
+  const [donorHash] = useState(readDonorSession);
   const [view, setView] = useState<View>(() => initialView(reference, donorHash));
   const attempts = useRef(0);
   const timer = useRef<number | null>(null);
