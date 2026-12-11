@@ -211,16 +211,16 @@ export const createDonation = (donorSession: string, amountPence: number, isAnon
   );
 
 export const listMyDonations = (donorSession: string) =>
-  call<{ donations: any[] }>('/donations/mine', { headers: { 'X-Donor-Hash': donorHash } });
+  call<{ donations: any[] }>('/donations/mine', { headers: { 'X-Donor-Session': donorSession } });
 
 export const createPledge = (donorSession: string, type: 'goods' | 'service_credit', description: string, locality: string, maxValuePence?: number) =>
   call<{ id: string; type: string; description: string; locality: string; max_value_pence: number | null; status: string; created_at: string }>(
     '/pledges',
-    { method: 'POST', headers: { 'X-Donor-Hash': donorHash }, body: JSON.stringify({ type, description, locality, max_value_pence: maxValuePence }) },
+    { method: 'POST', headers: { 'X-Donor-Session': donorSession }, body: JSON.stringify({ type, description, locality, max_value_pence: maxValuePence }) },
   );
 
 export const listMyPledges = (donorSession: string) =>
-  call<{ pledges: any[] }>('/pledges/mine', { headers: { 'X-Donor-Hash': donorHash } });
+  call<{ pledges: any[] }>('/pledges/mine', { headers: { 'X-Donor-Session': donorSession } });
 
 export const expressMatchInterest = (token: string, requestId: string, opportunityId: string, title: string) =>
   call<{ id: string; opportunity_id: string; title: string; status: string; created_at: string }>(
@@ -297,13 +297,13 @@ export const getDonorLeaderboard = (limit = 20) =>
 
 export const getDonorProfile = (donorSession: string) =>
   call<{ display_name: string; opt_in_ledger: boolean; has_profile: boolean }>(
-    '/donations/profile', { headers: { 'X-Donor-Hash': donorHash } },
+    '/donations/profile', { headers: { 'X-Donor-Session': donorSession } },
   );
 
 export const updateDonorProfile = (donorSession: string, displayName: string, optInLedger: boolean) =>
   call<{ display_name: string; opt_in_ledger: boolean }>(
     '/donations/profile',
-    { method: 'POST', headers: { 'X-Donor-Hash': donorHash }, body: JSON.stringify({ display_name: displayName, opt_in_ledger: optInLedger }) },
+    { method: 'POST', headers: { 'X-Donor-Session': donorSession }, body: JSON.stringify({ display_name: displayName, opt_in_ledger: optInLedger }) },
   );
 export const getOpportunities = () =>
   call<{ opportunities: { id: string; type: string; title: string; description: string; locality: string; commit: string; posted_at: string }[] }>(
@@ -471,14 +471,14 @@ export interface PaymentVerification {
 export const startPaystackCheckout = (kind: PaymentKind, donorSession: string, id: string) =>
   callStrict<PaystackCheckout>(
     `/${kind === 'donation' ? 'donations' : 'pledges'}/${encodeURIComponent(id)}/pay`,
-    { method: 'POST', headers: { 'X-Donor-Hash': donorHash, 'Idempotency-Key': genIdempotencyKey() }, body: '{}' },
+    { method: 'POST', headers: { 'X-Donor-Session': donorSession, 'Idempotency-Key': genIdempotencyKey() }, body: '{}' },
   );
 
 /** Asks the backend to confirm a payment with Paystack. */
 export const verifyPaystackPayment = (donorHash: string, reference: string) =>
   callStrict<PaymentVerification>(
     `/payments/verify/${encodeURIComponent(reference)}`,
-    { headers: { 'X-Donor-Hash': donorHash } },
+    { headers: { 'X-Donor-Session': donorSession } },
   );
 
 
