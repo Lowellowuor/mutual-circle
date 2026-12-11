@@ -110,8 +110,18 @@ async def request_donor_otp(
 @router.post("/otp/verify")
 async def verify_donor_otp(
     body: DonorVerifyBody,
+    request: Request,
     conn: asyncpg.Connection = Depends(get_conn),
 ):
+    try:
+        await check_ip_rate_limit(
+            conn,
+            ip_address=get_client_ip(request),
+            endpoint="otp_verify",
+        )
+    except RateLimitExceeded as exc:
+        raise HTTPException(429, exc.reason) from exc
+
     phone = _normalize_kenyan_phone(body.phone)
     phone_hash = hash_phone(phone)
     failure: tuple[int, str] | None = None
