@@ -17,8 +17,8 @@ import pytest
 from fastapi import Header, HTTPException
 from httpx import ASGITransport, AsyncClient
 
-from mtc.config import settings
 from mtc.auth.donor import require_donor_session
+from mtc.config import settings
 from mtc.db.main import get_conn
 from mtc.main import app
 from mtc.paystack.client import PaystackError
@@ -372,7 +372,7 @@ async def test_verify_endpoint_failed_releases_target(client, conn, verify):
     )
     verify.return_value = paystack_tx(REF, status="failed")
 
-    r = await client.get(f"/payments/verify/{REF}", headers={"X-Donor-Hash": DONOR})
+    r = await client.get(f"/payments/verify/{REF}", headers=HEADERS)
 
     assert r.json()["status"] == "failed"
     close = next(e for e in conn.log if CLOSE_PAYMENT in e[1])
@@ -382,7 +382,7 @@ async def test_verify_endpoint_failed_releases_target(client, conn, verify):
 async def test_verify_endpoint_amount_mismatch_stays_pending(client, conn, verify):
     conn.fetchrow_map[GET_PAYMENT] = payment_row(REF)
     verify.return_value = paystack_tx(REF, amount=1)
-    r = await client.get(f"/payments/verify/{REF}", headers={"X-Donor-Hash": DONOR})
+    r = await client.get(f"/payments/verify/{REF}", headers=HEADERS)
     assert r.json()["status"] == "pending"
     assert not conn.ran("UPDATE")
 
@@ -399,7 +399,7 @@ async def test_verify_endpoint_other_donor_is_404(client, conn, verify):
 async def test_verify_endpoint_unknown_reference_is_404(client, conn, verify):
     conn.fetchrow_map[GET_PAYMENT] = None
     r = await client.get(
-        "/payments/verify/mc-don-nope", headers={"X-Donor-Hash": DONOR}
+        "/payments/verify/mc-don-nope", headers=HEADERS
     )
     assert r.status_code == 404
     verify.assert_not_awaited()
@@ -408,5 +408,5 @@ async def test_verify_endpoint_unknown_reference_is_404(client, conn, verify):
 async def test_verify_endpoint_paystack_down_is_503(client, conn, verify):
     conn.fetchrow_map[GET_PAYMENT] = payment_row(REF)
     verify.side_effect = PaystackError("down")
-    r = await client.get(f"/payments/verify/{REF}", headers={"X-Donor-Hash": DONOR})
+    r = await client.get(f"/payments/verify/{REF}", headers=HEADERS)
     assert r.status_code == 503
