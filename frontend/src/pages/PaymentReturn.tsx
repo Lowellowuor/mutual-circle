@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle, Clock, Loader2, XCircle } from 'lucide-react';
 import { ApiError, verifyPaystackPayment, type PaymentVerification } from '../lib/apiClient';
-import { readDonorSession } from '../lib/donorSession';
+import { readDonorSession } from '../lib/donorHash';
 
 // Paystack sends the donor back to /donor/payment-return?trxref=...&reference=...
 // This page never trusts the query string: it asks the backend, which asks Paystack.
