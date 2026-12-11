@@ -195,22 +195,31 @@ export const enrolmentMetrics = (sessionToken: string) =>
 export const listCampaigns = () =>
   call<{ campaigns: any[] }>('/campaigns');
 
-export const createDonation = (donorHash: string, amountPence: number, isAnonymous: boolean, optInLedger: boolean) =>
+export const requestDonorOtp = (phone: string) =>
+  call<{ ok: boolean; expires_in_seconds: number }>('/donor-auth/otp/request', { method: 'POST', body: JSON.stringify({ phone }) });
+
+export const verifyDonorOtp = (phone: string, code: string) =>
+  call<{ session_token: string; expires_at: string }>('/donor-auth/otp/verify', { method: 'POST', body: JSON.stringify({ phone, code }) });
+
+export const logoutDonor = (donorSession: string) =>
+  call<{ ok: boolean }>('/donor-auth/logout', { method: 'POST', headers: { 'X-Donor-Session': donorSession } });
+
+export const createDonation = (donorSession: string, amountPence: number, isAnonymous: boolean, optInLedger: boolean) =>
   call<{ id: string; amount_pence: number; is_anonymous: boolean; opt_in_ledger: boolean; created_at: string }>(
     '/donations',
-    { method: 'POST', headers: { 'X-Donor-Hash': donorHash, 'Idempotency-Key': genIdempotencyKey() }, body: JSON.stringify({ amount_pence: amountPence, is_anonymous: isAnonymous, opt_in_ledger: optInLedger }) },
+    { method: 'POST', headers: { 'X-Donor-Session': donorSession, 'Idempotency-Key': genIdempotencyKey() }, body: JSON.stringify({ amount_pence: amountPence, is_anonymous: isAnonymous, opt_in_ledger: optInLedger }) },
   );
 
-export const listMyDonations = (donorHash: string) =>
+export const listMyDonations = (donorSession: string) =>
   call<{ donations: any[] }>('/donations/mine', { headers: { 'X-Donor-Hash': donorHash } });
 
-export const createPledge = (donorHash: string, type: 'goods' | 'service_credit', description: string, locality: string, maxValuePence?: number) =>
+export const createPledge = (donorSession: string, type: 'goods' | 'service_credit', description: string, locality: string, maxValuePence?: number) =>
   call<{ id: string; type: string; description: string; locality: string; max_value_pence: number | null; status: string; created_at: string }>(
     '/pledges',
     { method: 'POST', headers: { 'X-Donor-Hash': donorHash }, body: JSON.stringify({ type, description, locality, max_value_pence: maxValuePence }) },
   );
 
-export const listMyPledges = (donorHash: string) =>
+export const listMyPledges = (donorSession: string) =>
   call<{ pledges: any[] }>('/pledges/mine', { headers: { 'X-Donor-Hash': donorHash } });
 
 export const expressMatchInterest = (token: string, requestId: string, opportunityId: string, title: string) =>
@@ -286,12 +295,12 @@ export const getDonorLeaderboard = (limit = 20) =>
     `/donations/leaderboard?limit=${limit}`,
   );
 
-export const getDonorProfile = (donorHash: string) =>
+export const getDonorProfile = (donorSession: string) =>
   call<{ display_name: string; opt_in_ledger: boolean; has_profile: boolean }>(
     '/donations/profile', { headers: { 'X-Donor-Hash': donorHash } },
   );
 
-export const updateDonorProfile = (donorHash: string, displayName: string, optInLedger: boolean) =>
+export const updateDonorProfile = (donorSession: string, displayName: string, optInLedger: boolean) =>
   call<{ display_name: string; opt_in_ledger: boolean }>(
     '/donations/profile',
     { method: 'POST', headers: { 'X-Donor-Hash': donorHash }, body: JSON.stringify({ display_name: displayName, opt_in_ledger: optInLedger }) },
@@ -459,7 +468,7 @@ export interface PaymentVerification {
 }
 
 /** Opens a Paystack checkout. Redirect the browser to `authorization_url`. */
-export const startPaystackCheckout = (kind: PaymentKind, donorHash: string, id: string) =>
+export const startPaystackCheckout = (kind: PaymentKind, donorSession: string, id: string) =>
   callStrict<PaystackCheckout>(
     `/${kind === 'donation' ? 'donations' : 'pledges'}/${encodeURIComponent(id)}/pay`,
     { method: 'POST', headers: { 'X-Donor-Hash': donorHash, 'Idempotency-Key': genIdempotencyKey() }, body: '{}' },
