@@ -556,19 +556,6 @@ export const DonorView: React.FC = () => {
     );
   };
 
-  if (channel === 'sms') {
-    return (
-      <div className="min-h-screen bg-[#F6F4EE] flex flex-col items-center py-6 px-4">
-        <button
-          onClick={() => setChannel('web')}
-          className="self-start max-w-[340px] w-full mb-3 text-xs font-medium text-[#111111]/60 hover:text-[#111111]"
-        >
-          Back to Donor Portal
-        </button>
-        <SmsDonorSimulator />
-      </div>
-    );
-  }
   if (!donorHash) {
     const sendCode = async (event: React.FormEvent) => {
       event.preventDefault(); setAuthBusy(true); setAuthError('');
@@ -605,6 +592,21 @@ export const DonorView: React.FC = () => {
         </form>
       </div>
     );
+  }
+
+  if (channel === 'sms') {
+    return (
+      <div className="min-h-screen bg-[#F6F4EE] flex flex-col items-center py-6 px-4">
+        <button
+          onClick={() => setChannel('web')}
+          className="self-start max-w-[340px] w-full mb-3 text-xs font-medium text-[#111111]/60 hover:text-[#111111]"
+        >
+          Back to Donor Portal
+        </button>
+        <SmsDonorSimulator />
+      </div>
+    );
+  }
 
   return (
     <>
