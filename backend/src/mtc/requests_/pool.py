@@ -122,10 +122,6 @@ async def create_pool(
     # value under this field for wire compatibility.
     validate_bill_plausibility(category, hashed_object_id, amount_pence)
     object_id_hash = _hash_object_id(hashed_object_id)
-    await enforce_bill_fairness(
-        conn, token_hash=token_hash, object_id_hash=object_id_hash
-    )
-
     tier = assign_tier(category, amount_pence)  # type: ignore[arg-type]
     status = initial_status(tier)
     # R.U.T.H 4.7: the DB column `hashed_object_id` stores the keyed
@@ -134,21 +130,34 @@ async def create_pool(
     # in their own requests list (they cannot verify a 64-char hash
     # against a physical bill). Partners never read metadata — they
     # only see hashed_object_id, so the raw value stays requester-only.
-    async with requester_rls_scope(conn, token_hash):
-        row = await conn.fetchrow(
-            """
-            INSERT INTO requests (token_hash, type, category, amount_pence, hashed_object_id, metadata, tier, status)
-            VALUES ($1, 'pool', $2, $3, $4, $5::jsonb, $6, $7)
-            RETURNING id, created_at, tier, status
-            """,
-            token_hash,
-            category,
-            amount_pence,
+    async with conn.transaction():
+        # P0 #3: serialize concurrent pool creations for the same object.
+        # Without the advisory lock, N parallel requests all pass
+        # enforce_bill_fairness before any INSERT commits (TOCTOU race).
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtext('pool_create:' || $1))",
             object_id_hash,
-            json.dumps({"raw_object_id": hashed_object_id}),
-            tier,
-            status,
         )
+        # Authoritative cooldown check INSIDE the lock
+        await enforce_bill_fairness(
+            conn, token_hash=token_hash, object_id_hash=object_id_hash
+        )
+
+        async with requester_rls_scope(conn, token_hash):
+            row = await conn.fetchrow(
+                """
+                INSERT INTO requests (token_hash, type, category, amount_pence, hashed_object_id, metadata, tier, status)
+                VALUES ($1, 'pool', $2, $3, $4, $5::jsonb, $6, $7)
+                RETURNING id, created_at, tier, status
+                """,
+                token_hash,
+                category,
+                amount_pence,
+                object_id_hash,
+                json.dumps({"raw_object_id": hashed_object_id}),
+                tier,
+                status,
+            )
     pool_template = "pool_pending" if status == "pending_check" else "pool_submitted"
     await notify(
         conn,

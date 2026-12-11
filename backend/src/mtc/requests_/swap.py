@@ -85,19 +85,39 @@ async def create_swap(
         "bundle_variant": bundle_variant,
     }
 
-    async with requester_rls_scope(conn, token_hash):
-        row = await conn.fetchrow(
-            """
-            INSERT INTO requests (token_hash, type, category, metadata, tier, status, pin_last4)
-            VALUES ($1, 'swap', 'swap_bundle', $2::jsonb, $3, $4, $5)
-            RETURNING id, created_at, tier, status
-            """,
+    async with conn.transaction():
+        # P0 #3: serialize concurrent swap creations for this requester.
+        # Without the advisory lock, N parallel requests all pass
+        # check_swap_cooldown before any INSERT commits (TOCTOU race).
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtext('swap_create:' || $1))",
             token_hash,
-            json.dumps(metadata),
-            tier,
-            status,
-            pin[-4:],
         )
+        # Authoritative cooldown check INSIDE the lock
+        async with requester_rls_scope(conn, token_hash):
+            recent = await conn.fetchval(
+                """SELECT COUNT(*) FROM requests
+                   WHERE token_hash = $1 AND type = 'swap'
+                     AND status NOT IN ('withdrawn', 'rejected')
+                     AND created_at >= now() - make_interval(days => 7)""",
+                token_hash,
+            )
+        if int(recent or 0) > 0:
+            raise SwapCooldownError(7)
+
+        async with requester_rls_scope(conn, token_hash):
+            row = await conn.fetchrow(
+                """
+                INSERT INTO requests (token_hash, type, category, metadata, tier, status, pin_last4)
+                VALUES ($1, 'swap', 'swap_bundle', $2::jsonb, $3, $4, $5)
+                RETURNING id, created_at, tier, status
+                """,
+                token_hash,
+                json.dumps(metadata),
+                tier,
+                status,
+                pin[-4:],
+            )
     await notify(
         conn,
         token_hash,
