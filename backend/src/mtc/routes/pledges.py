@@ -56,7 +56,7 @@ async def create_pledge(
 
 @router.get("/mine")
 async def my_pledges(
-    donor_hash: str = Depends(_require_donor),
+    donor_hash: str = Depends(require_donor_session),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     rows = await conn.fetch(
@@ -94,7 +94,7 @@ async def pay_pledge(
     pledge_id: str,
     request: Request,
     body: PaystackPayBody | None = None,
-    donor_hash: str = Depends(_require_donor),
+    donor_hash: str = Depends(require_donor_session),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
