@@ -23,7 +23,8 @@ type Screen = 'tab' | 'give_success' | 'pledge_success' | 'ledger' | 'settings' 
 
 
 export const DonorView: React.FC = () => {
-  const { campaigns, pledges, donorContributions, addDonorContribution, addPledge, donorSession: donorHash, setDonorSession } = useApp();
+  const { campaigns, pledges, donorContributions, addDonorContribution, addPledge, donorSession, setDonorSession } = useApp();
+  const donorHash = donorSession || '';
   const [authPhone, setAuthPhone] = useState('');
   const [authCode, setAuthCode] = useState('');
   const [authCodeSent, setAuthCodeSent] = useState(false);
@@ -118,6 +119,7 @@ export const DonorView: React.FC = () => {
   const goTab = (t: Tab) => { setTab(t); setScreen('tab'); };
 
   useEffect(() => {
+    if (!donorHash) return;
     (async () => {
       const lb = await getDonorLeaderboard(20);
       if (lb) setLeaderboard(lb.leaderboard);
