@@ -114,6 +114,11 @@ def configure_openapi(app) -> None:
             "scheme": "bearer",
             "bearerFormat": "JWT",
         }
+        schemes["DonorSessionAuth"] = {
+            "type": "apiKey",
+            "in": "header",
+            "name": "X-Donor-Session",
+        }
         schemes["RequesterTokenAuth"] = {
             "type": "apiKey",
             "in": "header",
