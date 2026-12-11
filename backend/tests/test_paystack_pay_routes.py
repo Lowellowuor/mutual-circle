@@ -11,8 +11,8 @@ import pytest
 from fastapi import Header, HTTPException
 from httpx import ASGITransport, AsyncClient
 
-from mtc.config import settings
 from mtc.auth.donor import require_donor_session
+from mtc.config import settings
 from mtc.db.main import get_conn
 from mtc.main import app
 from mtc.paystack.client import PaystackError
