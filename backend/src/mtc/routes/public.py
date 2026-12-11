@@ -129,9 +129,18 @@ async def verify_token_otp(
     body: OtpVerifyRequest,
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    """Verify the 6-digit SMS OTP and return the anonymous requester X-Token."""
+    """Verify the 6-digit SMS OTP and return the anonymous requester X-Token.
+
+    Failure-status pattern: the attempts increment happens INSIDE the
+    transaction and must COMMIT. If we raised HTTPException inside the
+    transaction, the increment would roll back — that was the bug that
+    made N wrong attempts look like 0.
+    """
     phone = body.phone.strip()
     p_hash = hash_phone(phone)
+    failure_status: int | None = None
+    failure_message = ""
+
     async with conn.transaction():
         row = await conn.fetchrow(
             """SELECT code_hash, attempts, max_attempts, expires_at
@@ -139,34 +148,41 @@ async def verify_token_otp(
             p_hash,
         )
         if not row:
-            raise HTTPException(401, "Invalid or expired OTP code")
-
-        if row["expires_at"] <= datetime.now(UTC):
+            failure_status = 401
+            failure_message = "Invalid or expired OTP code"
+        elif row["expires_at"] <= datetime.now(UTC):
             await conn.execute(
                 "DELETE FROM token_otp_challenges WHERE phone_hash = $1", p_hash
             )
-            raise HTTPException(401, "OTP code expired; request a new code")
-
-        if row["attempts"] >= row["max_attempts"]:
-            raise HTTPException(
-                429, "Too many invalid OTP attempts; request a new code"
-            )
-
-        is_valid = await verify_secret(body.code, row["code_hash"])
-        if not is_valid:
-            updated = await conn.fetchrow(
-                """UPDATE token_otp_challenges
-                   SET attempts = attempts + 1
-                   WHERE phone_hash = $1 AND attempts < max_attempts
-                   RETURNING attempts, max_attempts""",
-                p_hash,
-            )
-            current_attempts = updated["attempts"] if updated else row["max_attempts"]
-            if current_attempts >= row["max_attempts"]:
-                raise HTTPException(
-                    429, "Too many invalid OTP attempts; request a new code"
+            failure_status = 401
+            failure_message = "OTP code expired; request a new code"
+        elif row["attempts"] >= row["max_attempts"]:
+            failure_status = 429
+            failure_message = "Too many invalid OTP attempts; request a new code"
+        else:
+            is_valid = await verify_secret(body.code, row["code_hash"])
+            if not is_valid:
+                updated = await conn.fetchrow(
+                    """UPDATE token_otp_challenges
+                       SET attempts = attempts + 1
+                       WHERE phone_hash = $1 AND attempts < max_attempts
+                       RETURNING attempts, max_attempts""",
+                    p_hash,
                 )
-            raise HTTPException(401, "Invalid OTP code")
+                if updated and updated["attempts"] >= updated["max_attempts"]:
+                    failure_status = 429
+                    failure_message = (
+                        "Too many invalid OTP attempts; request a new code"
+                    )
+                else:
+                    failure_status = 401
+                    failure_message = "Invalid OTP code"
+            # is_valid=True: fall through, transaction commits, we issue the token
+
+    # Transaction has committed here. Raise failures NOW so the
+    # attempts increment (if any) is durably persisted.
+    if failure_status is not None:
+        raise HTTPException(failure_status, failure_message)
 
     await conn.execute("DELETE FROM token_otp_challenges WHERE phone_hash = $1", p_hash)
     token = await _upsert_requester_and_issue(conn, phone)
