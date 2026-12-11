@@ -36,7 +36,7 @@ def _normalize_kenyan_phone(value: str) -> str:
     digits = re.sub(r"[^0-9]", "", value)
     if digits.startswith("0") and len(digits) == 10:
         digits = "254" + digits[1:]
-    elif digits.startswith("7") or digits.startswith("1"):
+    elif digits.startswith(("7", "1")):
         if len(digits) == 9:
             digits = "254" + digits
     elif digits.startswith("254") and len(digits) == 12:
