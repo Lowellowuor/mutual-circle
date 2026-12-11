@@ -23,7 +23,7 @@ type Screen = 'tab' | 'give_success' | 'pledge_success' | 'ledger' | 'settings' 
 
 
 export const DonorView: React.FC = () => {
-  const { campaigns, pledges, donorContributions, addDonorContribution, addPledge, donorSession, setDonorSession } = useApp();
+  const { campaigns, pledges, donorContributions, addDonorContribution, addPledge, donorSession, setDonorSession, logoutDonor } = useApp();
   const donorHash = donorSession || '';
   const [authPhone, setAuthPhone] = useState('');
   const [authCode, setAuthCode] = useState('');
@@ -619,6 +619,7 @@ export const DonorView: React.FC = () => {
         <button onClick={() => setScreen('settings')} className="p-2 rounded-full hover:bg-tint transition-colors bg-surface border border-tile shadow-sm">
           <Settings className="w-5 h-5 text-ink" />
         </button>
+        <button onClick={() => { void logoutDonor(); }} className="text-xs font-semibold text-muted hover:text-ink px-3 py-2 rounded-xl border border-tile">Sign out</button>
       </div>
 
       {/* Main Content */}
