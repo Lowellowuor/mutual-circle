@@ -29,7 +29,7 @@ class DonorPhoneBody(BaseModel):
 
 
 class DonorVerifyBody(DonorPhoneBody):
-    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\\d{6}$")
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
 def _normalize_kenyan_phone(value: str) -> str:
@@ -43,7 +43,7 @@ def _normalize_kenyan_phone(value: str) -> str:
         pass
     else:
         raise HTTPException(422, "Enter a valid Kenyan mobile number, e.g. 0712345678")
-    if not re.fullmatch(r"254[17]\\d{8}", digits):
+    if not re.fullmatch(r"254[17]\d{8}", digits):
         raise HTTPException(422, "Enter a valid Kenyan mobile number")
     return "+" + digits
 
