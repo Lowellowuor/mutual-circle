@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import * as api from '../lib/apiClient';
-import { setSessionExpiredHandler } from '../lib/apiClient';
+import { setSessionExpiredHandler, setDonorSessionExpiredHandler } from '../lib/apiClient';
 import {
   PoolRequest, SwapRequest, RiskFlag, Campaign, Pledge, AuditLogEntry,
   DedupItem, LockerStock, DepotCounts, DonorContribution, StaffRole,
@@ -375,12 +375,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSessionExpiredHandler(() => {
       setTokenHash(null);
       setSessionToken(null);
-      setDonorSession(null);
       setStaffRole(null);
       setStaffId(null);
       try { sessionStorage.removeItem('mtc-session-token'); } catch {   }
     });
-    return () => setSessionExpiredHandler(null);
+    setDonorSessionExpiredHandler(() => setDonorSession(null));
+    return () => {
+      setSessionExpiredHandler(null);
+      setDonorSessionExpiredHandler(null);
+    };
   }, [setDonorSession]);
 
   useEffect(() => {
