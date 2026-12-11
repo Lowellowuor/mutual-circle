@@ -19,6 +19,7 @@ from mtc.ledger.post import post_transaction
 from mtc.paystack.client import PaystackError, is_plausible_email, verify_transaction
 from mtc.paystack.payments import TARGETS, apply_transaction, get_payment
 from mtc.routes.ledger_public import invalidate_public_ledger_cache
+from mtc.auth.donor import require_donor_session
 from mtc.sms.service import send_sms
 
 logger = logging.getLogger(__name__)
@@ -347,7 +348,7 @@ async def paystack_webhook(
 @router.get("/payments/verify/{reference}")
 async def verify_payment(
     reference: str,
-    x_donor_hash: str = Header(..., alias="X-Donor-Hash"),
+    donor_hash: str = Depends(require_donor_session),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     if not _REFERENCE_RE.match(reference):
@@ -355,7 +356,7 @@ async def verify_payment(
 
     payment = await get_payment(conn, reference)
     if payment is None or not hmac.compare_digest(
-        str(payment["donor_hash"]).encode(), x_donor_hash.encode()
+        str(payment["donor_hash"]).encode(), donor_hash.encode()
     ):
         raise HTTPException(404, "Payment not found")
 
