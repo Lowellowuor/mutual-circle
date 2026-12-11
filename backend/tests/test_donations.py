@@ -18,6 +18,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from mtc.auth.donor import token_digest
 from mtc.config import settings
 from mtc.db.main import get_pool
 from mtc.main import app
@@ -41,6 +42,29 @@ async def clean_db():
         await conn.execute(
             "TRUNCATE donor_contributions, paystack_payments, ledger_entries, "
             "idempotency_keys, rate_counters RESTART IDENTITY CASCADE"
+        )
+        for donor_hash in (DONOR_HASH, OTHER_DONOR_HASH):
+            await conn.execute(
+                "INSERT INTO donor_profiles (donor_hash) VALUES ($1) "
+                "ON CONFLICT (donor_hash) DO NOTHING",
+                donor_hash,
+            )
+        for session in (DONOR_SESSION, OTHER_DONOR_SESSION):
+            await conn.execute(
+                "DELETE FROM donor_sessions WHERE token_hash = $1",
+                token_digest(session),
+            )
+        await conn.execute(
+            """INSERT INTO donor_sessions
+                   (donor_hash, phone_hash, token_hash, expires_at)
+               VALUES ($1, $2, $3, now() + interval '1 hour')""",
+            DONOR_HASH, "test-phone-donor", token_digest(DONOR_SESSION),
+        )
+        await conn.execute(
+            """INSERT INTO donor_sessions
+                   (donor_hash, phone_hash, token_hash, expires_at)
+               VALUES ($1, $2, $3, now() + interval '1 hour')""",
+            OTHER_DONOR_HASH, "test-phone-other", token_digest(OTHER_DONOR_SESSION),
         )
     yield
 
@@ -74,7 +98,12 @@ def paystack_verify():
         yield m
 
 
-DONOR = {"X-Donor-Hash": "test-donor-donations-hash"}
+DONOR_HASH = "test-donor-donations-hash"
+OTHER_DONOR_HASH = "test-other-donor-donations-hash"
+DONOR_SESSION = "test-donor-session-token-for-donations-000000000000000000"
+OTHER_DONOR_SESSION = "test-other-donor-session-token-for-donations-000000000000000"
+DONOR = {"X-Donor-Session": DONOR_SESSION}
+OTHER_DONOR = {"X-Donor-Session": OTHER_DONOR_SESSION}
 
 
 async def _create(client, amount=1000):
@@ -341,7 +370,7 @@ async def test_verify_endpoint_other_donor_404(
     body = await _create(client)
     reference = (await _pay(client, body["id"])).json()["reference"]
     r = await client.get(
-        f"/payments/verify/{reference}", headers={"X-Donor-Hash": "someone-else"}
+        f"/payments/verify/{reference}", headers=OTHER_DONOR
     )
     assert r.status_code == 404
     paystack_verify.assert_not_awaited()
