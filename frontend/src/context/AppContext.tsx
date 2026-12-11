@@ -279,7 +279,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (r) setVoucherRedemptions(mapRedemptions(r));
 
     if (tokenHash) {
-      const [reqs, vouchers, donations] = await Promise.all([
+      const [reqs, vouchers] = await Promise.all([
         api.listMyRequests(tokenHash),
         api.listMyVouchers(tokenHash),
       ]);
