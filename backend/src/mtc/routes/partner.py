@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from mtc.auth.partner_signing import authenticate_partner_request
 from mtc.db.main import get_conn
 from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
+from mtc.utils.client_ip import get_client_ip
 from mtc.vouchers.redeem import redeem_voucher
 
 router = APIRouter(prefix="/partner", tags=["partner"])
@@ -46,7 +47,7 @@ async def redeem(
     try:
         await check_ip_rate_limit(
             conn,
-            ip_address=(request.client.host if request.client else "127.0.0.1"),
+            ip_address=get_client_ip(request),
             endpoint="redeem",
         )
     except RateLimitExceeded as e:

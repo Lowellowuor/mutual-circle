@@ -72,10 +72,9 @@ export const RequesterHome: React.FC<RequesterHomeProps> = (props) => {
             <div className="text-[10px] uppercase tracking-[0.18em] font-semibold text-lp-green">
               Voucher redeemed
             </div>
-            {props.unseenRedemptions.slice(0, 2).map(({ redemption, voucher }: any) => (
-              <p key={redemption.id} className="text-sm text-lp-ink mt-1">
-                <span className="font-semibold">{voucher?.partnerName}</span>
-                <span className="text-lp-ink/50"> · {redemption.timestamp}</span>
+            {props.unseenRedemptions.slice(0, 2).map((voucher: any) => (
+              <p key={voucher.id} className="text-sm text-lp-ink mt-1 font-semibold">
+                {voucher.partnerName}
               </p>
             ))}
           </div>
@@ -173,7 +172,7 @@ export const RequesterHome: React.FC<RequesterHomeProps> = (props) => {
                       <div className="text-sm font-semibold text-lp-ink">{v.partnerName}</div>
                       <div className="text-xs text-lp-ink/55 mt-0.5">{v.description}</div>
                     </div>
-                    <StatusChip status={v.status === 'active' ? 'Ready' : 'Collected'} />
+                    <StatusChip status={v.status === 'active' ? 'Ready' : v.status === 'expired' ? 'Expired' : 'Collected'} />
                   </div>
                   <div className="mt-2 flex items-baseline gap-2">
                     <span className="text-[10px] uppercase tracking-wider text-lp-ink/40 font-semibold">PIN</span>

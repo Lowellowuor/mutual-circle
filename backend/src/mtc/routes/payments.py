@@ -136,7 +136,7 @@ async def _record_webhook_event(
     return row is not None
 
 
-async def _settle_transfer_webhook(
+async def settle_transfer(
     conn: asyncpg.Connection, event_name: str, data: dict[str, Any]
 ) -> str:
     transfer_ref = str(data.get("reference") or "")
@@ -155,7 +155,7 @@ async def _settle_transfer_webhook(
         return "unknown_transfer"
 
     if event_name == "transfer.success":
-        if ip_row["status"] == "paid":
+        if ip_row["status"] in ("paid", "reversed"):  # late repeat of an old event
             return "duplicate"
         fee_pence = int(ip_row["transfer_fee_pence"] or 0)
         postings = [
@@ -168,8 +168,8 @@ async def _settle_transfer_webhook(
         async with conn.transaction():
             updated = await conn.fetchrow(
                 """UPDATE institutional_payments
-                   SET status = 'paid', paid_at = now()
-                   WHERE id = $1 AND status <> 'paid'
+                   SET status = 'paid', paid_at = now(), transfer_unresolved_since = NULL
+                   WHERE id = $1 AND status NOT IN ('paid', 'reversed')
                    RETURNING id""",
                 ip_row["id"],
             )
@@ -179,9 +179,12 @@ async def _settle_transfer_webhook(
                 "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
                 ip_row["request_id"],
             )
-            obj_hash = hashlib.sha256(
-                f"institutional:{ip_row['request_id']}".encode()
-            ).hexdigest()[:16]
+            # One entry per payout. A payout sent again after a reversal is a new
+            # movement of money, so it needs its own entry.
+            entry_key = f"institutional:{ip_row['request_id']}"
+            if transfer_ref != f"mtc-inst-{ip_row['request_id']}":
+                entry_key += f":{transfer_ref}"
+            obj_hash = hashlib.sha256(entry_key.encode()).hexdigest()[:16]
             settled_hash = hashlib.sha256(transfer_ref.encode("utf-8")).hexdigest()[:16]
             await post_transaction(
                 conn,
@@ -224,7 +227,7 @@ async def _settle_transfer_webhook(
         async with conn.transaction():
             updated = await conn.fetchrow(
                 """UPDATE institutional_payments
-                   SET status = 'reversed'
+                   SET status = 'reversed', transfer_unresolved_since = NULL
                    WHERE id = $1 AND status IN ('processing', 'paid', 'failed')
                    RETURNING id, status""",
                 ip_row["id"],
@@ -265,7 +268,8 @@ async def _settle_transfer_webhook(
     # transfer.failed
     async with conn.transaction():
         await conn.execute(
-            "UPDATE institutional_payments SET status = 'failed' WHERE id = $1 AND status IN ('processing', 'disbursing')",
+            "UPDATE institutional_payments SET status = 'failed', transfer_unresolved_since = NULL "
+            "WHERE id = $1 AND status IN ('processing', 'failed')",
             ip_row["id"],
         )
         await conn.execute(
@@ -288,7 +292,7 @@ async def paystack_webhook(
     event_key = f"{name}:{event_id}" if event_id else ""
 
     if name in ("transfer.success", "transfer.failed", "transfer.reversed"):
-        outcome = await _settle_transfer_webhook(conn, name, data)
+        outcome = await settle_transfer(conn, name, data)
         if event_key:
             await _record_webhook_event(
                 conn, event_key, name, str(reference or ""), outcome

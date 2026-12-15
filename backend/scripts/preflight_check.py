@@ -66,14 +66,16 @@ def run_preflight_checks(env: Mapping[str, str] | None = None) -> list[str]:
     if at_env != "production":
         errors.append(f"AT_ENVIRONMENT must be 'production' (got {at_env!r})")
 
+    console_origins = [
+        o.strip() for o in cfg.get("CONSOLE_ORIGIN", "").split(",") if o.strip()
+    ]
+    if any(not o.startswith("https://") for o in console_origins):
+        errors.append("CONSOLE_ORIGIN must use https://")
+
+    # Shared staff logins are refused in production, so these are not needed.
+    # A public CI hash here still means a test environment was copied over.
     for role_prefix in ("STAFF_ENROL", "STAFF_FULF", "STAFF_AUDIT"):
-        sid = cfg.get(f"{role_prefix}_ID", "").strip()
-        phash = cfg.get(f"{role_prefix}_PIN_HASH", "").strip()
-        if not sid:
-            errors.append(f"{role_prefix}_ID is missing")
-        if not phash.startswith("$2"):
-            errors.append(f"{role_prefix}_PIN_HASH must be a bcrypt hash")
-        elif phash in _CI_PUBLIC_HASHES:
+        if cfg.get(f"{role_prefix}_PIN_HASH", "").strip() in _CI_PUBLIC_HASHES:
             errors.append(
                 f"{role_prefix}_PIN_HASH is still using the public CI test PIN hash"
             )
@@ -88,4 +90,9 @@ if __name__ == "__main__":
         for issue in issues:
             print(f"  - {issue}")
         sys.exit(1)
+    if not os.environ.get("TRUSTED_PROXIES", "").strip():
+        print(
+            "NOTE: TRUSTED_PROXIES is empty. Behind a proxy or hosting platform, all "
+            "visitors then share one set of IP limits. See docs/deploy.md."
+        )
     print("PREFLIGHT PASSED: all production secrets, TLS, and provider checks green.")

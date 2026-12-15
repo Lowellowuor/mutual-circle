@@ -559,17 +559,25 @@ export const DonorView: React.FC = () => {
   if (!donorHash) {
     const sendCode = async (event: React.FormEvent) => {
       event.preventDefault(); setAuthBusy(true); setAuthError('');
-      const result = await requestDonorOtp(authPhone);
-      setAuthBusy(false);
-      if (result?.ok) setAuthCodeSent(true);
-      else setAuthError('We could not send a code. Check the number and try again shortly.');
+      try {
+        await requestDonorOtp(authPhone);
+        setAuthCodeSent(true);
+      } catch (err: any) {
+        setAuthError(err.message);
+      } finally {
+        setAuthBusy(false);
+      }
     };
     const signIn = async (event: React.FormEvent) => {
       event.preventDefault(); setAuthBusy(true); setAuthError('');
-      const result = await verifyDonorOtp(authPhone, authCode);
-      setAuthBusy(false);
-      if (result?.session_token) setDonorSession(result.session_token);
-      else setAuthError('The code is invalid or expired. Request a new one and try again.');
+      try {
+        const result = await verifyDonorOtp(authPhone, authCode);
+        setDonorSession(result.session_token);
+      } catch (err: any) {
+        setAuthError(err.message);
+      } finally {
+        setAuthBusy(false);
+      }
     };
     return (
       <div className="min-h-[70vh] flex items-center justify-center px-4">

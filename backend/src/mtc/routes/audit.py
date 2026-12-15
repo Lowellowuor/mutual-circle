@@ -1,9 +1,10 @@
 """Audit role endpoints — OCR, flags, log, CSV export."""
 
+from datetime import datetime
 from pathlib import Path
 
 import asyncpg
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
 
 from mtc.admin.evidence import (
@@ -20,7 +21,7 @@ from mtc.admin.flags import (
     route_to_tier4,
 )
 from mtc.admin.ocr import OcrConflict, complete_ocr, list_ocr_queue
-from mtc.audit.log import list_audit
+from mtc.audit.log import append_audit, list_audit
 from mtc.auth.deps import require_role
 from mtc.config import settings
 from mtc.db.main import get_conn
@@ -107,11 +108,18 @@ async def clear_flag(
 
 @router.get("/log")
 async def log(
-    limit: int = 100,
+    limit: int = Query(100, ge=1, le=1000),
+    before: datetime | None = None,
+    actor_role: str | None = Query(None, max_length=20),
+    search: str | None = Query(None, max_length=80),
     session: dict = Depends(require_audit),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    return {"entries": await list_audit(conn, limit=limit)}
+    return {
+        "entries": await list_audit(
+            conn, limit=limit, before=before, actor_role=actor_role, search=search or None
+        )
+    }
 
 
 @router.get("/export.csv")
@@ -160,6 +168,13 @@ async def evidence_photo_route(
         data, media_type = load_decrypted_evidence(row["evidence_photo_path"])
     except FileNotFoundError:
         raise HTTPException(404, "Evidence file missing on disk")
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Viewed evidence for {request_id}",
+        target_hash=request_id,
+    )
     return Response(content=data, media_type=media_type)
 
 

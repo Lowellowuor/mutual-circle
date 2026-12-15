@@ -3,12 +3,22 @@ import logging
 from dataclasses import dataclass
 
 import bcrypt
+from fastapi import HTTPException
 
 from mtc.auth import staff_db
 from mtc.config import settings
 from mtc.passwords import verify_secret, verify_secret_sync
 
 logger = logging.getLogger(__name__)
+
+
+def require_legacy_logins() -> None:
+    """Shared-ID logins exist for development and test only."""
+    if not settings.legacy_staff_logins_allowed():
+        raise HTTPException(
+            403, "Shared staff logins are disabled here. Sign in to the staff console."
+        )
+
 
 @dataclass
 class StaffCredential:
@@ -37,6 +47,9 @@ def hash_pin(plain_pin: str) -> str:
     return bcrypt.hashpw(plain_pin.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 async def authenticate(conn, role: str, staff_id: str, pin: str) -> StaffCredential | None:
+    if not settings.legacy_staff_logins_allowed():
+        return None
+
     # 1. Try Database first
     row = await staff_db.get_staff_by_id(conn, staff_id)
     if row:

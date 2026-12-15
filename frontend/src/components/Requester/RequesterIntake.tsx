@@ -1,7 +1,7 @@
 import React from 'react';
 import { ShieldCheck, Smartphone, ArrowRight, Loader2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
-import { DEMO_MODE } from '../../lib/demo';
+import { DEMO_MODE, OTP_LENGTH } from '../../lib/demo';
 
 interface RequesterIntakeProps {
   intakeStep: 'phone' | 'otp';
@@ -42,7 +42,7 @@ export const RequesterIntake: React.FC<RequesterIntakeProps> = (props) => {
           <p className="mt-3 text-sm text-lp-ink/55 leading-relaxed max-w-xs mx-auto">
             {props.intakeStep === 'phone'
               ? 'Your phone number becomes an anonymous token. No name, no address.'
-              : 'We sent a 4-digit code to ' + props.phone + '.'}
+              : `We sent a ${OTP_LENGTH}-digit code to ` + props.phone + '.'}
           </p>
         </div>
 
@@ -68,9 +68,8 @@ export const RequesterIntake: React.FC<RequesterIntakeProps> = (props) => {
               <p className="text-sm text-rose-600 text-center">{props.phoneError}</p>
             )}
 
-            <Button type="submit" variant="primary" fullWidth className="!h-12">
-              Continue
-              <ArrowRight className="w-4 h-4 ml-1.5" />
+            <Button type="submit" variant="primary" fullWidth className="!h-12" disabled={props.otpProcessing}>
+              {props.otpProcessing ? <Loader2 className="w-5 h-5 animate-spin" /> : <>Continue <ArrowRight className="w-4 h-4 ml-1.5" /></>}
             </Button>
           </form>
         ) : (
@@ -79,11 +78,12 @@ export const RequesterIntake: React.FC<RequesterIntakeProps> = (props) => {
               <input
                 type="text"
                 inputMode="numeric"
-                maxLength={4}
+                autoComplete="one-time-code"
+                maxLength={OTP_LENGTH}
                 value={props.otpInput}
                 onChange={e => props.setOtpInput(e.target.value.replace(/\D/g, ''))}
-                placeholder="0000"
-                className="w-full bg-transparent border-0 outline-none p-0 stat-display text-5xl text-lp-ink placeholder:text-lp-ink/15 tracking-[0.4em] tabular-nums text-center"
+                placeholder={'0'.repeat(OTP_LENGTH)}
+                className={`w-full bg-transparent border-0 outline-none p-0 stat-display ${DEMO_MODE ? 'text-5xl' : 'text-4xl'} text-lp-ink placeholder:text-lp-ink/15 tracking-[0.4em] tabular-nums text-center`}
                 autoFocus
               />
             </div>
@@ -100,7 +100,7 @@ export const RequesterIntake: React.FC<RequesterIntakeProps> = (props) => {
               </div>
             )}
 
-            <Button type="submit" variant="primary" fullWidth className="!h-12" disabled={props.otpInput.length < 4 || props.otpProcessing}>
+            <Button type="submit" variant="primary" fullWidth className="!h-12" disabled={props.otpInput.length < OTP_LENGTH || props.otpProcessing}>
               {props.otpProcessing ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Verify'}
             </Button>
 
@@ -115,7 +115,7 @@ export const RequesterIntake: React.FC<RequesterIntakeProps> = (props) => {
               <button
                 type="button"
                 onClick={props.handleResend}
-                disabled={props.resendCooldown > 0}
+                disabled={props.resendCooldown > 0 || props.otpProcessing}
                 className="text-lp-green font-semibold hover:underline disabled:opacity-40 press-scale"
               >
                 {props.resendCooldown > 0 ? `Resend in ${props.resendCooldown}s` : 'Resend code'}
@@ -125,7 +125,7 @@ export const RequesterIntake: React.FC<RequesterIntakeProps> = (props) => {
         )}
 
         <p className="mt-8 text-center text-xs text-lp-ink/40 leading-relaxed px-4">
-          Your phone number is hashed into a secure token and immediately discarded. We never store your raw number, name, or location.
+          Your phone number is stored encrypted, only to send you messages. We never ask for your name or location.
         </p>
       </div>
     </div>

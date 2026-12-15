@@ -39,3 +39,18 @@ def test_docker_compose_defines_postgres_api_and_worker():
     for service in ("postgres:", "api:", "worker:"):
         assert service in dc
     assert "scripts/run_worker.py" in dc
+
+
+def test_uvicorn_never_reads_forwarded_headers_itself():
+    """It would change the peer address before TRUSTED_PROXIES is applied.
+
+    fly.toml and railway.toml have their own start commands, so the image also
+    switches it off with the environment variable.
+    """
+    df = (BACKEND_DIR / "Dockerfile").read_text(encoding="utf-8")
+    assert 'FORWARDED_ALLOW_IPS=""' in df
+    assert "--no-proxy-headers" in df.rsplit("CMD", 1)[1]
+    web = (BACKEND_DIR / "Procfile").read_text(encoding="utf-8").splitlines()[0]
+    assert "--no-proxy-headers" in web
+    for name in ("fly.toml", "railway.toml"):
+        assert "FORWARDED_ALLOW_IPS" not in (REPO_ROOT / name).read_text(encoding="utf-8")

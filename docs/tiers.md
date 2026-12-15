@@ -25,14 +25,14 @@ Constant: `TIER_3_THRESHOLD_PENCE = 500_000`.
 
 ## Flows
 
-**Swap (food bundle), Tier 1.** Created as `verified` with a 4-digit locker PIN. The requester collects with the PIN, or the locker reports it through a webhook, and the request becomes `collected`. See [api.md](./api.md).
+**Swap (food bundle), Tier 1.** Created as `verified` with a 6-digit locker PIN. The requester collects with the PIN, or the locker reports it through a webhook, and the request becomes `collected`. See [api.md](./api.md).
 
 **Pool request, Tier 2 (under KES 5,000).**
 
 1. `POST /requests/pool` creates the request as `pending_evidence`.
 2. The requester uploads a photo: `POST /requests/pool/{id}/evidence` (JPEG, PNG or PDF, 5 MB max) moves it to `pending_check`.
 3. Audit staff review it in the Evidence queue: **approve** sets `verified` (the requester is notified), **reject** sets `rejected` with a reason.
-4. Fulfilment can now dispatch or issue a voucher ([payout.md](./payout.md)).
+4. Fulfilment can now ask for a payout, which a second person approves ([payout.md](./payout.md)).
 
 **Pool request, Tier 3 (KES 5,000 or more).**
 

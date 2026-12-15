@@ -79,6 +79,12 @@ def _normalize_for_hash(phone: str) -> str:
     return p
 
 
+def international(phone: str) -> str:
+    """+2547XXXXXXXX, however the number was typed. Empty if there is none."""
+    normalized = _normalize_for_hash(phone)
+    return f"+{normalized}" if normalized else ""
+
+
 def hash_phone(phone: str) -> str:
     """HMAC-SHA256 hash of the normalized phone. Deterministic, non-reversible.
 
@@ -90,3 +96,17 @@ def hash_phone(phone: str) -> str:
         return ""
     key = settings.messaging_encryption_key.encode("utf-8")
     return hmac.new(key, normalized.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def encrypt_totp_secret(secret: str) -> str:
+    """Encrypt an authenticator secret at rest, with the same key as phones."""
+    return Fernet(_derive_fernet_key()).encrypt(secret.encode("ascii")).decode("ascii")
+
+
+def decrypt_totp_secret(ciphertext: str) -> str:
+    try:
+        return Fernet(_derive_fernet_key()).decrypt(ciphertext.encode("ascii")).decode("ascii")
+    except InvalidToken as exc:
+        raise ValueError(
+            "Failed to decrypt authenticator secret. Check MESSAGING_ENCRYPTION_KEY."
+        ) from exc

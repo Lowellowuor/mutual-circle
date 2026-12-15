@@ -8,6 +8,7 @@ from mtc.db.main import get_pool
 from mtc.ledger.append import DuplicateObjectError
 from mtc.ledger.post import post_transaction
 from mtc.ledger.reconcile import reconcile
+from tests.payout_helpers import approved
 
 
 @pytest_asyncio.fixture
@@ -191,11 +192,7 @@ async def test_dispatch_posts_to_ledger(clean_ledger):
             rid,
         )
         try:
-            await conn.execute(
-                """INSERT INTO payout_approvals (request_id, requested_by, approved_by, approved_at, status)
-                   VALUES ($1, 'staff-0', 'staff-1', now(), 'approved')""",
-                rid,
-            )
+            await approved(conn, rid, "staff-1", by="staff-0")
             await dispatch_pool_request(conn, request_id=rid, staff_id="staff-1")
             result = await reconcile(conn)
             assert result["reconciled"] is True
@@ -234,16 +231,8 @@ async def test_dispatch_duplicate_object_still_rejected(clean_ledger):
             rid2,
         )
         try:
-            await conn.execute(
-                """INSERT INTO payout_approvals (request_id, requested_by, approved_by, approved_at, status)
-                   VALUES ($1, 'staff-0', 'staff-1', now(), 'approved')""",
-                rid1,
-            )
-            await conn.execute(
-                """INSERT INTO payout_approvals (request_id, requested_by, approved_by, approved_at, status)
-                   VALUES ($1, 'staff-0', 'staff-1', now(), 'approved')""",
-                rid2,
-            )
+            await approved(conn, rid1, "staff-1", by="staff-0")
+            await approved(conn, rid2, "staff-1", by="staff-0")
             await dispatch_pool_request(conn, request_id=rid1, staff_id="staff-1")
             # Second dispatch with same object_hash must fail
             with pytest.raises(DispatchConflict):
@@ -511,11 +500,7 @@ async def test_pledge_donation_fulfilment_compose(clean_ledger):
             await mark_paid(conn, payment_p, tx_p)
 
             # 3. Dispatch the request
-            await conn.execute(
-                """INSERT INTO payout_approvals (request_id, requested_by, approved_by, approved_at, status)
-                   VALUES ($1, 'staff-0', 'staff-1', now(), 'approved')""",
-                request_id,
-            )
+            await approved(conn, request_id, "staff-1", by="staff-0")
             await dispatch_pool_request(conn, request_id=request_id, staff_id="staff-1")
 
             result = await reconcile(conn)

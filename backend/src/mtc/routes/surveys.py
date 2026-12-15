@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 from typing import Literal
 
@@ -10,12 +11,14 @@ import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from mtc.config import settings
 from mtc.db.main import get_conn
 from mtc.db.rls import requester_rls_scope
 from mtc.surveys.basket import (
     evaluate_amount,
     recommend_basket,
 )
+from mtc.utils.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -36,10 +39,12 @@ def _require_token(x_token: str = Header(..., alias="X-Token")) -> str:
 
 
 def _hash_ip(request: Request) -> str | None:
-    ip = request.client.host if request.client else None
-    if not ip:
+    """Keyed, because a plain hash of an IP address is undone by trying them all."""
+    ip = get_client_ip(request)
+    if ip == "unknown":
         return None
-    return hashlib.sha256(ip.encode()).hexdigest()[:32]
+    key = settings.messaging_encryption_key.encode()
+    return hmac.new(key, ip.encode(), hashlib.sha256).hexdigest()[:32]
 
 
 class IntakeBody(BaseModel):

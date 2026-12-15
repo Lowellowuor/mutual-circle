@@ -11,6 +11,7 @@ All of this happens inside one transaction. If the ledger append fails
 because the object is already settled, the whole dispatch rolls back.
 """
 
+import hashlib
 import json
 import secrets
 
@@ -21,6 +22,7 @@ from mtc.ledger.append import DuplicateObjectError
 from mtc.ledger.post import post_transaction
 from mtc.notifications.service import notify
 from mtc.outbox.store import enqueue_outbox
+from mtc.payouts.recipient import shown
 
 
 class DispatchConflict(Exception):
@@ -36,6 +38,7 @@ async def dispatch_pool_request(
     *,
     request_id: str,
     staff_id: str,
+    actor_role: str = "fulfilment",
 ) -> dict:
     async with conn.transaction():
         req = await conn.fetchrow(
@@ -55,10 +58,11 @@ async def dispatch_pool_request(
 
         # Dual-control gate: money can only move if a second staff member
         # approved the payout AND the dispatcher is the designated approver.
-        from mtc.payouts.approval import has_valid_approval
-        if not await has_valid_approval(
-            conn, request_id, staff_id, req["amount_pence"], ""
-        ):
+        from mtc.payouts.approval import approved_recipient
+        recipient = await approved_recipient(
+            conn, request_id, staff_id, method="settlement"
+        )
+        if recipient is None:
             raise DispatchConflict(
                 "Payout requires dual approval. Request approval via "
                 "/admin/payouts/{request_id}/request, then have a different "
@@ -74,7 +78,11 @@ async def dispatch_pool_request(
                 object_hash=req["hashed_object_id"],
                 category=req["category"],
                 amount_pence=req["amount_pence"],
-                settled_by_hash=staff_id,
+                # The ledger is public: say nothing that links two payouts to
+                # one person. The audit log below records who did it.
+                settled_by_hash=hashlib.sha256(
+                    f"{request_id}:{staff_id}".encode()
+                ).hexdigest()[:16],
                 postings=[
                     ("FULFILMENTS_OUT", req["amount_pence"]),
                     ("CASH", -req["amount_pence"]),
@@ -97,11 +105,15 @@ async def dispatch_pool_request(
 
         await append_audit(
             conn,
-            actor_role="fulfilment",
+            actor_role=actor_role,
             actor_id=staff_id,
             action=f"Dispatched {request_id} (receipt {receipt})",
             target_hash=req["hashed_object_id"],
-            metadata={"receipt": receipt, "amount_pence": req["amount_pence"]},
+            metadata={
+                "receipt": receipt,
+                "amount_pence": req["amount_pence"],
+                "recipient": shown(recipient),
+            },
         )
 
         await enqueue_outbox(

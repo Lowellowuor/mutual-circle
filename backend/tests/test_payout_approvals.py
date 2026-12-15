@@ -9,6 +9,7 @@ from mtc.admin.dispatch import DispatchConflict, dispatch_pool_request
 from mtc.db.main import get_pool
 from mtc.main import app
 from mtc.payouts import approval as svc
+from tests.payout_helpers import ask
 
 
 @pytest_asyncio.fixture
@@ -51,17 +52,21 @@ async def test_self_approval_forbidden(clean_approvals):
     pool = await get_pool()
     async with pool.acquire() as conn:
         rid = await _seed_verified_request(conn)
-        await svc.request_approval(conn, request_id=rid, requested_by="LOADTEST-A")
+        aid = await ask(conn, rid, by="LOADTEST-A")
         with pytest.raises(svc.ApprovalError, match="Self-approval"):
-            await svc.approve(conn, request_id=rid, approver_staff_id="LOADTEST-A")
+            await svc.approve(
+                conn, request_id=rid, approval_id=aid, approver_staff_id="LOADTEST-A"
+            )
 
 
 async def test_approve_then_dispatch_succeeds(clean_approvals):
     pool = await get_pool()
     async with pool.acquire() as conn:
         rid = await _seed_verified_request(conn)
-        await svc.request_approval(conn, request_id=rid, requested_by="LOADTEST-A")
-        approved = await svc.approve(conn, request_id=rid, approver_staff_id="LOADTEST-B")
+        aid = await ask(conn, rid, by="LOADTEST-A")
+        approved = await svc.approve(
+            conn, request_id=rid, approval_id=aid, approver_staff_id="LOADTEST-B"
+        )
         assert approved["status"] == "approved"
         assert approved["approved_by"] == "LOADTEST-B"
 
@@ -75,8 +80,8 @@ async def test_dispatch_by_wrong_staff_rejected(clean_approvals):
     pool = await get_pool()
     async with pool.acquire() as conn:
         rid = await _seed_verified_request(conn)
-        await svc.request_approval(conn, request_id=rid, requested_by="LOADTEST-A")
-        await svc.approve(conn, request_id=rid, approver_staff_id="LOADTEST-B")
+        aid = await ask(conn, rid, by="LOADTEST-A")
+        await svc.approve(conn, request_id=rid, approval_id=aid, approver_staff_id="LOADTEST-B")
         with pytest.raises(DispatchConflict, match="dual approval"):
             await dispatch_pool_request(conn, request_id=rid, staff_id="LOADTEST-C")
 
@@ -85,18 +90,18 @@ async def test_duplicate_approval_request_refused(clean_approvals):
     pool = await get_pool()
     async with pool.acquire() as conn:
         rid = await _seed_verified_request(conn)
-        await svc.request_approval(conn, request_id=rid, requested_by="LOADTEST-A")
+        await ask(conn, rid, by="LOADTEST-A")
         with pytest.raises(svc.ApprovalError, match="already exists"):
-            await svc.request_approval(conn, request_id=rid, requested_by="LOADTEST-B")
+            await ask(conn, rid, by="LOADTEST-B")
 
 
 async def test_reject_blocks_dispatch(clean_approvals):
     pool = await get_pool()
     async with pool.acquire() as conn:
         rid = await _seed_verified_request(conn)
-        await svc.request_approval(conn, request_id=rid, requested_by="LOADTEST-A")
+        aid = await ask(conn, rid, by="LOADTEST-A")
         rejected = await svc.reject(
-            conn, request_id=rid, rejector_staff_id="LOADTEST-B",
+            conn, request_id=rid, approval_id=aid, rejector_staff_id="LOADTEST-B",
             reason="Suspicious amount",
         )
         assert rejected["status"] == "rejected"
@@ -110,8 +115,8 @@ async def test_list_pending(clean_approvals):
     async with pool.acquire() as conn:
         r1 = await _seed_verified_request(conn)
         r2 = await _seed_verified_request(conn)
-        await svc.request_approval(conn, request_id=r1, requested_by="LOADTEST-A")
-        await svc.request_approval(conn, request_id=r2, requested_by="LOADTEST-A")
+        await ask(conn, r1, by="LOADTEST-A")
+        await ask(conn, r2, by="LOADTEST-A")
         pending = await svc.list_pending(conn)
         assert len(pending) == 2
         assert {p["request_id"] for p in pending} == {r1, r2}

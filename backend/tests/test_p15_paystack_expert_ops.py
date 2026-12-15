@@ -17,6 +17,7 @@ from mtc.db.main import get_pool
 from mtc.ledger.post import post_transaction
 from mtc.ledger.reconcile import reconcile
 from mtc.main import app
+from tests.payout_helpers import approved
 
 
 def _sign_v2(secret: str, ts: int, body: bytes) -> str:
@@ -119,8 +120,9 @@ async def test_automated_institutional_transfer_and_double_entry_settlement(
         headers = {"Authorization": f"Bearer {sess['session_token']}"}
 
         req_id = await conn.fetchval(
-            """INSERT INTO requests (token_hash, type, category, hashed_object_id, amount_pence, tier, status)
-               VALUES ('tok-p15-kplc', 'pool', 'utility', 'meter-p15-001', 120000, 1, 'verified')
+            """INSERT INTO requests (token_hash, type, category, hashed_object_id, amount_pence, tier, status, metadata)
+               VALUES ('tok-p15-kplc', 'pool', 'utility', 'meter-p15-001', 120000, 1, 'verified',
+                       '{"raw_object_id": "12345678"}')
                RETURNING id"""
         )
 
@@ -143,14 +145,9 @@ async def test_automated_institutional_transfer_and_double_entry_settlement(
 
         # Seed dual approval so the new gate passes
         async with pool.acquire() as _setup_conn:
-            await _setup_conn.execute(
-                """INSERT INTO payout_approvals
-                   (request_id, requested_by, amount_pence, recipient,
-                    approved_by, approved_at, status)
-                   SELECT id, 'TEST-SETUP', amount_pence, $2,
-                          'FULF-01', now(), 'approved'
-                   FROM requests WHERE id = $1""",
-                req_id, str(inst_data["id"]),
+            await approved(
+                _setup_conn, req_id, "FULF-01", method="transfer",
+                institution_id=inst_data["id"],
             )
 
         # 2. Disburse institutional payment -> initiates Paystack Transfer

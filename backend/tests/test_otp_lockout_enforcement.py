@@ -27,7 +27,7 @@ async def clean_otp(monkeypatch):
     monkeypatch.setattr(settings, "at_api_key", "")
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute("TRUNCATE token_otp_challenges, pin_lockouts, rate_counters RESTART IDENTITY CASCADE")
+        await conn.execute("TRUNCATE token_otp_challenges, phone_code_limits, pin_lockouts, rate_counters RESTART IDENTITY CASCADE")
     yield
 
 

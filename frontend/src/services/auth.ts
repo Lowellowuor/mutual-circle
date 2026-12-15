@@ -1,11 +1,3 @@
-export type StaffRole = 'enrolment' | 'fulfilment' | 'audit';
-
-export const STAFF_ROLE_LABELS: Record<StaffRole, string> = {
-  enrolment: 'Enrolment',
-  fulfilment: 'Fulfilment',
-  audit: 'Audit / Tier 4',
-};
-
 export const MAX_DAILY_REQUESTS = 25;
 export const MAX_DAILY_VALUE = 100000;
 

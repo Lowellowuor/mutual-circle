@@ -7,8 +7,10 @@ from mtc.admin.dispatch import DispatchConflict, dispatch_pool_request
 from mtc.admin.ocr import OcrConflict, complete_ocr
 from mtc.audit.log import list_audit
 from mtc.db.main import get_pool
+from mtc.payouts.approval import ApprovalError
 from mtc.requests_.pool import create_pool
 from mtc.tokens.hmac import issue_token
+from tests.payout_helpers import approved
 
 
 @pytest_asyncio.fixture
@@ -27,14 +29,10 @@ async def clean_conn():
                 pass
 
 
-async def _approve(conn, request_id: str, staff_id: str = "FULF-08") -> None:
-    await conn.execute(
-        """INSERT INTO payout_approvals (request_id, requested_by, approved_by, approved_at, status)
-           VALUES ($1, 'REQUESTER-01', $2, now(), 'approved')
-           ON CONFLICT (request_id) DO NOTHING""",
-        request_id,
-        staff_id,
-    )
+async def _approve(
+    conn, request_id: str, staff_id: str = "FULF-08", approver_role: str = "fulfilment"
+) -> None:
+    await approved(conn, request_id, staff_id, role=approver_role)
 
 
 async def _force_verified(conn, request_id: str) -> None:
@@ -122,6 +120,7 @@ async def test_dispatch_duplicate_object_blocked(clean_conn, monkeypatch):
         hashed_object_id="objhash-same",
         amount_pence=350_000,
     )
+    await _force_verified(conn, b["id"])
     await _approve(conn, a["id"], "FULF-08")
     await _approve(conn, b["id"], "FULF-08")
     await dispatch_pool_request(conn, request_id=a["id"], staff_id="FULF-08")
@@ -144,7 +143,17 @@ async def test_ocr_completes_pending_to_verified(clean_conn):
     result = await complete_ocr(conn, request_id=created["id"], staff_id="AUDIT-02")
     assert result["status"] == "verified"
 
-    await _approve(conn, created["id"], "FULF-08")
+    # KES 12,000 is a large payout: a fulfilment approval is not enough.
+    with pytest.raises(ApprovalError, match="finance or admin"):
+        await _approve(conn, created["id"], "FULF-08")
+    with pytest.raises(DispatchConflict, match="dual approval"):
+        await dispatch_pool_request(
+            conn, request_id=created["id"], staff_id="FULF-08"
+        )
+    await conn.execute(
+        "DELETE FROM payout_approvals WHERE request_id = $1", created["id"]
+    )
+    await _approve(conn, created["id"], "FULF-08", approver_role="finance")
     dispatch = await dispatch_pool_request(
         conn, request_id=created["id"], staff_id="FULF-08"
     )

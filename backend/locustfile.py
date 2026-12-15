@@ -167,7 +167,7 @@ if PAYMENTS:
             p = random.choice(PAYMENTS)
             with self.client.get(
                 f"/api/v1/payments/verify/{p['reference']}",
-                headers={"X-Donor-Hash": p["donor_hash"]},
+                headers={"X-Donor-Session": p["donor_session"]},
                 catch_response=True,
             ) as r:
                 if r.status_code >= 500: r.failure(f"5xx: {r.status_code}")

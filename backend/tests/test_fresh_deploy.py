@@ -8,9 +8,6 @@ Runs against the live/test DB but asserts only what matters for fresh
 deploy: every table, every critical column, every constraint.
 """
 
-import os
-
-import pytest
 import pytest_asyncio
 
 from mtc.db.main import get_pool
@@ -74,7 +71,11 @@ async def test_every_live_table_is_created_by_a_migration(conn):
         "sms_delivery_logs",
         "sms_sessions",
         "staff",
+        "staff_accounts",
+        "staff_invites",
+        "staff_recovery_codes",
         "staff_sessions",
+        "phone_code_limits",
         "token_otp_challenges",
         "voucher_redemptions",
         "vouchers",
@@ -138,7 +139,11 @@ async def test_every_expected_table_exists(conn):
         "sms_delivery_logs",
         "sms_sessions",
         "staff",
+        "staff_accounts",
+        "staff_invites",
+        "staff_recovery_codes",
         "staff_sessions",
+        "phone_code_limits",
         "token_otp_challenges",
         "voucher_redemptions",
         "vouchers",
@@ -154,34 +159,14 @@ async def test_every_expected_table_exists(conn):
     )
 
 
-def test_staff_credentials_available():
-    """Fresh deploy needs staff login. Staff credentials are env-var based.
-
-    This test asserts the env vars are either all set (production path) or
-    explicitly stubbed (test path via conftest). If neither, staff login
-    will 500 on a fresh deploy.
-    """
-    pairs = [
-        ("STAFF_ENROL_ID", "STAFF_ENROL_PIN_HASH"),
-        ("STAFF_FULF_ID", "STAFF_FULF_PIN_HASH"),
-        ("STAFF_AUDIT_ID", "STAFF_AUDIT_PIN_HASH"),
-    ]
-    # In the test environment, conftest.py sets these. In prod, .env sets them.
-    # This test's real job is to assert at least one path is configured.
-    env = os.environ.get("ENVIRONMENT", "development")
-    if env not in ("production", "staging"):
-        pytest.skip(
-            "staff credentials are asserted at startup only in production/staging"
-        )
-    configured = sum(
-        1 for id_v, hash_v in pairs if os.environ.get(id_v) and os.environ.get(hash_v)
+async def test_staff_accounts_are_system_only_under_rls(conn):
+    """Staff sign-in is database backed, so its tables must be locked down."""
+    rows = await conn.fetch(
+        """SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+           WHERE relname IN ('staff_accounts', 'staff_invites', 'staff_recovery_codes', 'staff_sessions')"""
     )
-    assert configured > 0, (
-        "No staff credentials configured. Either set STAFF_*_ID and "
-        "STAFF_*_PIN_HASH env vars (see backend/.env.example), or set "
-        "them in pytest conftest for tests. Fresh deploy will not allow "
-        "staff login without this."
-    )
+    assert len(rows) == 4
+    assert all(r["relrowsecurity"] and r["relforcerowsecurity"] for r in rows)
 
 
 async def test_verify_pin_module_uses_bcrypt():

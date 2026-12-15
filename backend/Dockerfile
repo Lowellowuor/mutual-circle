@@ -22,7 +22,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH="/app/src" \
-    PORT=8000
+    PORT=8000 \
+    FORWARDED_ALLOW_IPS=""
+# Uvicorn must leave the peer address alone: the app reads X-Forwarded-For itself,
+# and only from TRUSTED_PROXIES.
 
 RUN apt-get update && apt-get install -y --no-install-recommends libpq5 curl \
     && rm -rf /var/lib/apt/lists/* \
@@ -42,4 +45,4 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD curl -fsS "http://127.0.0.1:${PORT}/health" || exit 1
 
-CMD ["sh", "-c", "exec uvicorn mtc.main:app --host 0.0.0.0 --port ${PORT} --app-dir src"]
+CMD ["sh", "-c", "exec uvicorn mtc.main:app --host 0.0.0.0 --port ${PORT} --app-dir src --no-proxy-headers"]

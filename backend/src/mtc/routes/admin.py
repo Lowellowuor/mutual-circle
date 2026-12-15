@@ -1,17 +1,18 @@
-"""Admin — depot state, locker stock, dedup (staff roles only)."""
+"""Depot state and locker stock (working roles), duplicates (audit)."""
 
 import asyncpg
 from fastapi import APIRouter, Depends
 
-from mtc.auth.deps import get_current_session
+from mtc.auth.deps import require_any_role, require_role
 from mtc.db.main import get_conn
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+require_stock_reader = require_any_role("fulfilment", "enrolment", "audit")
 
 
 @router.get("/depot")
 async def depot(
-    session: dict = Depends(get_current_session),
+    session: dict = Depends(require_stock_reader),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     r = await conn.fetchrow("SELECT * FROM depot_state LIMIT 1")
@@ -32,7 +33,7 @@ async def depot(
 
 @router.get("/locker-stock")
 async def locker_stock(
-    session: dict = Depends(get_current_session),
+    session: dict = Depends(require_stock_reader),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     rows = await conn.fetch("SELECT * FROM locker_stock ORDER BY location, bundle_type")
@@ -52,7 +53,7 @@ async def locker_stock(
 
 @router.get("/dedup")
 async def dedup(
-    session: dict = Depends(get_current_session),
+    session: dict = Depends(require_role("audit")),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     rows = await conn.fetch("SELECT * FROM dedup_items ORDER BY created_at DESC")

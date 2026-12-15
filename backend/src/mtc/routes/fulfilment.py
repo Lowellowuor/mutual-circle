@@ -9,9 +9,11 @@ from mtc.admin.dispatch import (
     dispatch_pool_request,
     list_fulfilment_queue,
 )
+from mtc.audit.log import append_audit
 from mtc.auth.deps import require_role
 from mtc.db.main import get_conn
 from mtc.ledger.append import DuplicateObjectError
+from mtc.payouts.approval import ApprovalError, cancel_if_changed
 from mtc.vouchers.issue import VoucherConflict, issue_voucher
 from mtc.vouchers.redeem import redeem_voucher
 
@@ -34,6 +36,7 @@ async def dispatch(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     try:
+        await cancel_if_changed(conn, request_id, session)
         return await dispatch_pool_request(
             conn, request_id=request_id, staff_id=session["staff_id"]
         )
@@ -41,33 +44,38 @@ async def dispatch(
         raise HTTPException(404, "Request not found")
     except DispatchConflict as e:
         raise HTTPException(409, detail=e.reason)
+    except ApprovalError as e:
+        raise HTTPException(409, detail=e.reason)
     except DuplicateObjectError as e:
         raise HTTPException(409, detail=f"Already settled: {e.object_hash}")
 
 
 class IssueVoucherBody(BaseModel):
-    partner_name: str = Field(..., min_length=1, max_length=80)
-    partner_type: str = Field(..., pattern="^(retailer|hospital)$")
+    """Optional: the voucher always goes to the shop or hospital that was approved.
+
+    Naming a different one is refused and cancels the approval.
+    """
+
+    partner_name: str | None = Field(None, min_length=1, max_length=80)
+    partner_type: str | None = Field(None, pattern="^(retailer|hospital)$")
 
 
 @router.post("/requests/{request_id}/voucher")
 async def issue_voucher_route(
     request_id: str,
-    body: IssueVoucherBody,
+    body: IssueVoucherBody | None = None,
     session: dict = Depends(require_fulfilment),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
+    given = {"name": body.partner_name, "type": body.partner_type} if body else None
     try:
+        await cancel_if_changed(conn, request_id, session, given=given)
         return await issue_voucher(
-            conn,
-            request_id=request_id,
-            partner_name=body.partner_name,
-            partner_type=body.partner_type,
-            staff_id=session["staff_id"],
+            conn, request_id=request_id, staff_id=session["staff_id"]
         )
     except LookupError:
         raise HTTPException(404, "Request not found")
-    except VoucherConflict as e:
+    except (VoucherConflict, ApprovalError) as e:
         raise HTTPException(409, detail=e.reason)
 
 
@@ -169,6 +177,13 @@ async def match_pledge(
             pledge_id,
         )
 
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Matched pledge {pledge_id}",
+        metadata={"pledge_id": pledge_id, "request_id": request_id},
+    )
     return {"id": pledge_id, "status": "matched", "request_id": request_id}
 
 
@@ -208,6 +223,12 @@ async def close_interest(
 ):
     await conn.execute(
         "UPDATE match_interests SET status = $1 WHERE id = $2", body.status, interest_id
+    )
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Marked match interest {interest_id} as {body.status}",
     )
     return {"id": interest_id, "status": body.status}
 
@@ -262,12 +283,26 @@ async def staff_redeem(
     The auth gate and where the partner identity comes from are the
     only differences.
     """
-    return await redeem_voucher(
+    result = await redeem_voucher(
         conn,
         pin=body.pin,
         partner_name=body.partner_name,
         amount_pence=body.amount_pence,
     )
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Redeemed a voucher at the counter for {body.partner_name}"
+        if result["ok"]
+        else f"Voucher refused at the counter for {body.partner_name}",
+        metadata={
+            "amount_pence": body.amount_pence,
+            "voucher_id": result.get("voucher_id"),
+            "reason": result.get("reason"),
+        },
+    )
+    return result
 
 
 @router.get("/redemptions")

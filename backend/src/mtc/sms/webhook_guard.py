@@ -6,6 +6,7 @@ import ipaddress
 from fastapi import Header, HTTPException, Query, Request
 
 from mtc.config import settings
+from mtc.utils.client_ip import get_client_ip
 
 
 def mask_phone(phone: str) -> str:
@@ -13,13 +14,6 @@ def mask_phone(phone: str) -> str:
     if len(clean) <= 6:
         return "***"
     return f"{clean[:4]}****{clean[-3:]}"
-
-
-def _extract_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else ""
 
 
 def _ip_allowed(client_ip: str, allowlist_csv: str) -> bool:
@@ -49,7 +43,7 @@ async def verify_at_webhook(
 ) -> None:
     """Enforce IP allow-list and secret path/header token on /sms and /ussd."""
     if settings.at_allowed_ips:
-        client_ip = _extract_client_ip(request)
+        client_ip = get_client_ip(request)
         if not _ip_allowed(client_ip, settings.at_allowed_ips):
             raise HTTPException(
                 403, "Source IP not allowed for Africa's Talking webhook"

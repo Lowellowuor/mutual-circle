@@ -3,6 +3,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import secrets
 import sys
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -14,6 +15,7 @@ import jwt as pyjwt
 BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND / "src"))
 
+from mtc.auth.donor import SESSION_DAYS, token_digest
 from mtc.config import settings
 
 STATE_FILE = BACKEND.parent / "load-test-state.json"
@@ -118,7 +120,19 @@ async def _seed_paid(conn, i):
         "paystack_transaction_id": 9000000000 + i,
         "channel": "card",
     }, on_conflict="ON CONFLICT DO NOTHING")
-    return {"reference": reference, "donor_hash": donor_hash}
+    # A signed-in donor, as if they had entered an SMS code.
+    await _insert(conn, "donor_profiles", {
+        "donor_hash": donor_hash,
+        "phone_hash": donor_hash,
+    }, on_conflict="ON CONFLICT DO NOTHING")
+    session_token = secrets.token_urlsafe(48)
+    await _insert(conn, "donor_sessions", {
+        "donor_hash": donor_hash,
+        "phone_hash": donor_hash,
+        "token_hash": token_digest(session_token),
+        "expires_at": datetime.now(UTC) + timedelta(days=SESSION_DAYS),
+    })
+    return {"reference": reference, "donor_session": session_token}
 
 
 async def _seed_request(conn, i):
@@ -141,6 +155,8 @@ async def clean(conn):
     await conn.execute("DELETE FROM staff_sessions WHERE staff_id LIKE 'LOADTEST-%'")
     await conn.execute("DELETE FROM partners WHERE name = 'LOADTEST-RETAIL'")
     await conn.execute("DELETE FROM paystack_payments WHERE reference LIKE 'mc-don-LOADTEST%'")
+    await conn.execute("DELETE FROM donor_sessions WHERE donor_hash LIKE 'loadtest-donor-%'")
+    await conn.execute("DELETE FROM donor_profiles WHERE donor_hash LIKE 'loadtest-donor-%'")
     await conn.execute("DELETE FROM donor_contributions WHERE donor_hash LIKE 'loadtest-donor-%'")
     await conn.execute("DELETE FROM requests WHERE token_hash LIKE 'loadtest-token-%'")
     print("ok: cleaned load-test rows")

@@ -14,6 +14,7 @@ from mtc.paystack.client import PaystackError
 from mtc.paystack.payments import PaymentConflict, start_payment
 from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.routes.payments import PaystackPayBody
+from mtc.utils.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -209,7 +210,7 @@ async def pay_donation(
     try:
         await check_ip_rate_limit(
             conn,
-            ip_address=(request.client.host if request.client else "127.0.0.1"),
+            ip_address=get_client_ip(request),
             endpoint="pay",
         )
     except RateLimitExceeded as e:

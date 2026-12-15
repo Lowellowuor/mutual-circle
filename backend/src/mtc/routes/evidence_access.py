@@ -4,6 +4,7 @@ import logging
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 
+from mtc.audit.log import append_audit
 from mtc.auth.deps import require_role
 from mtc.config import settings
 from mtc.db.main import get_conn
@@ -56,6 +57,13 @@ async def get_evidence_signed_url(
     logger.info(
         "Signed URL issued for request=%s by=%s ttl=%ds",
         request_id, session.get("staff_id"), settings.evidence_signed_url_ttl,
+    )
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Opened evidence link for {request_id}",
+        target_hash=request_id,
     )
     return {
         "request_id": request_id,

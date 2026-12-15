@@ -13,7 +13,7 @@ from mtc.crypto import hash_phone
 from mtc.db.main import get_pool
 from mtc.main import app
 from mtc.passwords import hash_secret
-from mtc.routes.donor_auth import _normalize_kenyan_phone
+from mtc.auth.phone_codes import kenyan_mobile
 
 
 @pytest_asyncio.fixture
@@ -28,7 +28,8 @@ async def clean_db(monkeypatch):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(
-            "TRUNCATE donor_otp_challenges, donor_sessions, donor_profiles "
+            "TRUNCATE donor_otp_challenges, donor_sessions, donor_profiles, "
+            "phone_code_limits, rate_counters "
             "RESTART IDENTITY CASCADE"
         )
     yield
@@ -36,7 +37,7 @@ async def clean_db(monkeypatch):
 
 async def _seed_donor_challenge(phone: str, correct_code: str) -> str:
     """Seed a donor OTP challenge with a known code. Returns normalised phone."""
-    normalized = _normalize_kenyan_phone(phone)
+    normalized = kenyan_mobile(phone)
     phone_hash = hash_phone(normalized)
     code_hash = await hash_secret(correct_code)
     pool = await get_pool()

@@ -8,9 +8,13 @@ Items are grouped by how they would be caught. **P0** = a security audit or a cu
 
 ### Authentication gaps
 
-- **Requester OTP is generated in the browser and displayed on screen.** `POST /tokens` accepts a phone number without rate limiting. A malicious actor can enumerate tokens or brute-force OTPs. *Fix:* server-issued SMS OTP, per-phone and per-IP attempt limits, rate-limit `/tokens` to 5/hour.
+- ~~**Requester OTP is generated in the browser and displayed on screen.**~~ **FIXED for production.** The server texts the code and checks it (`/tokens/otp/*`): codes and wrong tries are limited per phone number and per IP address (next item). `POST /tokens` refuses in production. A website built in demo mode still makes up its own code, and then cannot sign in to a production backend.
 
-- **Donor identity is a client-chosen `X-Donor-Hash` header.** A 4+ character string is accepted. Any client can impersonate any donor or fabricate donations. *Fix:* real donor sessions — OTP login, then a signed session cookie or JWT.
+- ~~**SMS codes had no limits per phone number.**~~ **FIXED.** Requester and donor sign-in share one set of limits for each phone, whatever the IP address: a wait between codes, 5 codes an hour and 10 a day, and a 15-minute lock after 5 wrong codes within an hour. However the number is typed, it counts as one phone. Replies are the same whether or not the number is registered. Lockouts go to the audit log with a short reference, never the number. Two gaps closed with this: each new requester code used to come with 5 fresh guesses and no IP limit, and the donor hourly count was lost when a code was used or expired. *Accepted risk:* someone who knows a number can lock its sign-in for 15 minutes, or use up its codes for the day. People already signed in are not affected. See `docs/auth.md`.
+
+- ~~**IP addresses could be faked.**~~ **FIXED.** The app believed `X-Forwarded-For` and `X-Real-IP` from any caller, so a made-up address avoided the per-IP limits and the staff sign-in lockout, and could pass `AT_ALLOWED_IPS`. Payments and vouchers had the opposite fault: behind a proxy, all visitors shared one limit. Every route now uses `get_client_ip()`, which reads `X-Forwarded-For` only from proxies listed in `TRUSTED_PROXIES` (empty by default) and takes the right-most address that is not one of them. IPv6 limits count a whole /64, since one customer holds that many addresses. **It must be set behind any proxy**, or everyone shares one limit: see `docs/deploy.md`, "Visitor IP addresses".
+
+- ~~**Donor identity is a client-chosen header.**~~ **FIXED.** Donors sign in with an SMS code and use a 30-day session token (`X-Donor-Session`), stored only as a digest and revocable. The old `X-Donor-Hash` header is no longer read. See `docs/auth.md`.
 
 - **Partner key is static and unrotated.** `X-Partner-Key` values are seeded at onboarding and never expire. `docs/auth.md` explicitly flags this. *Fix:* per-partner JWT with rotation on the same schedule as requester HMAC keys.
 
@@ -32,7 +36,7 @@ Items are grouped by how they would be caught. **P0** = a security audit or a cu
 
 ## P1 — fix before scaling beyond the pilot
 
-- **Staff login uses three shared accounts with no lockout.** `FULF-08`, `AUDIT-02`, `ENROL-04` are shared across all users of each role. *Fix:* per-person accounts, lockout on failed attempts, TOTP for fulfilment and audit.
+- ~~**Staff login uses three shared accounts with no lockout.**~~ **FIXED.** Each person has their own account with a password, a required authenticator code, lockout after failed attempts, one-time recovery codes stored as hashes, and revocable cookie sessions. The shared logins (`FULF-08`, `AUDIT-02`, `ENROL-04`) are refused outside development and test. See `docs/auth.md`.
 
 - **No API-wide rate limiting or security headers.** No `X-RateLimit-*`, no HSTS, no `Content-Security-Policy`, no `X-Content-Type-Options: nosniff`. *Fix:* add middleware for the standard headers, define limits per endpoint.
 
@@ -74,7 +78,7 @@ function.
 
 - The blind-pool invariant is enforced at the schema level. No field links a donor to a disbursement.
 - HMAC-chained ledger entries are tamper-evident — altering any entry breaks the chain from that point forward.
-- Requester phone numbers are never stored raw; only the HMAC hash is persisted.
+- Requester phone numbers are never stored in plain text: one encrypted copy, for sending SMS, and a keyed hash for lookup.
 - Voucher PINs are bcrypt-hashed in the database.
 
 ## Reporting
@@ -121,10 +125,10 @@ removed.
    or card data. A donor email, if a client sends one, is passed to
    Paystack and not stored. Without one, a placeholder
    `donor-<sha256(donor_hash)[:16]>@example.com` is used, so
-   the `X-Donor-Hash` credential is never sent to Paystack.
+   our internal ID for the donor is never sent to Paystack.
 
 `GET /payments/verify/{reference}` (frontend return page) requires the
-`X-Donor-Hash` that created the payment (404 otherwise) and uses the
+`X-Donor-Session` of the donor who created the payment (404 otherwise) and uses the
 same verify-then-record logic. It never trusts the `reference` or
 `trxref` query string Paystack appends to the redirect beyond using it
 as a lookup key.
@@ -138,9 +142,9 @@ Residual risks / open items:
 - If a donor completes an old checkout after starting a new one for the
   same target, both charges are recorded and a
   `PAYSTACK_DOUBLE_PAYMENT` CRITICAL log is written. Refunds are manual.
-- `X-Donor-Hash` is a bearer credential held in localStorage (see
-  Authentication gaps above); anyone holding it can check that donor's
-  payment status.
+- `X-Donor-Session` is a bearer credential held in localStorage for up
+  to 30 days. Anyone holding it can act as that donor until they sign
+  out.
 - Local development exposes the webhook through a cloudflared quick
   tunnel (docs/deploy.md). Use test keys only, and never point the live
   webhook URL at a laptop.

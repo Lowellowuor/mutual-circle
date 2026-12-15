@@ -10,6 +10,7 @@ from mtc.config import settings
 from mtc.crypto import hash_phone
 from mtc.db.main import get_pool
 from mtc.main import app
+from mtc.tokens.hmac import issue_token
 
 
 @pytest.mark.asyncio
@@ -36,7 +37,7 @@ async def test_staff_login_brute_force_lockout_and_prod_mfa(monkeypatch):
         async with pool.acquire() as conn:
             await conn.execute("DELETE FROM pin_lockouts")
 
-        monkeypatch.setattr(settings, "environment", "production")
+        # A session from before the switch, then the same login in production.
         login = await client.post(
             "/api/v1/staff/login",
             json={"role": "audit", "staff_id": "AUDIT-02", "pin": "9142"},
@@ -44,6 +45,13 @@ async def test_staff_login_brute_force_lockout_and_prod_mfa(monkeypatch):
         assert login.status_code == 200
         data = login.json()
         tok = next(v for k, v in data.items() if isinstance(v, str) and len(v) > 20)
+
+        monkeypatch.setattr(settings, "environment", "production")
+        refused = await client.post(
+            "/api/v1/staff/login",
+            json={"role": "audit", "staff_id": "AUDIT-02", "pin": "9142"},
+        )
+        assert refused.status_code == 403
 
         blocked = await client.get(
             "/api/v1/audit/log",
@@ -58,6 +66,10 @@ async def test_otp_required_for_requester_tokens_with_attempt_limit(monkeypatch)
     monkeypatch.setattr(settings, "otp_required", True)
     monkeypatch.setattr(settings, "at_api_key", "")
     phone = "+254711223344"
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM phone_code_limits WHERE phone_hash = $1", hash_phone(phone))
+        await conn.execute("DELETE FROM rate_counters WHERE token_hash LIKE 'IP:%:otp_%'")
 
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
@@ -124,3 +136,32 @@ async def test_sms_and_ussd_require_webhook_secret_and_mask_logs(monkeypatch, ca
         assert "+254722000111" not in caplog.text
         assert "SECRET_PIN_9999" not in caplog.text
         assert "+254****111" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_one_phone_is_one_requester_however_it_is_typed():
+    """The second spelling used to crash, so that person could not sign in."""
+    phone = "+254711556677"
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM requesters WHERE phone_hash = $1", hash_phone(phone))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        replies = [
+            await client.post("/tokens", json={"phone": typed})
+            for typed in ("0711556677", phone, "+254 711 556 677", "254711556677")
+        ]
+        assert [r.status_code for r in replies] == [200] * 4
+        assert {r.json()["token"] for r in replies} == {issue_token(phone)}
+
+        # Someone registered under another token keeps it, and so their requests.
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE requesters SET token_hash = 'aaaabbbbccccdddd' WHERE phone_hash = $1",
+                hash_phone(phone),
+            )
+        again = await client.post("/tokens", json={"phone": phone})
+        assert again.json()["token"] == "aaaabbbbccccdddd"
+
+    async with pool.acquire() as conn:
+        await conn.execute("DELETE FROM requesters WHERE phone_hash = $1", hash_phone(phone))

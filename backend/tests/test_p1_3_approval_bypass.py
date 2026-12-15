@@ -24,6 +24,19 @@ async def _token(client):
     r = await client.post("/staff/login", json={"role": "fulfilment", "staff_id": "FULF-08", "pin": "7355"})
     return r.json()["session_token"]
 
+async def _kplc(conn) -> str:
+    return str(
+        await conn.fetchval(
+            "INSERT INTO institutions (name, type, paystack_recipient_code) "
+            "VALUES ('Test KPLC', 'utility', 'RCP_test') RETURNING id"
+        )
+    )
+
+
+def _ask(institution_id: str) -> dict:
+    return {"note": "test", "method": "transfer", "institution_id": institution_id}
+
+
 async def test_disburse_bypass_is_closed(client, clean_db):
     token = await _token(client)
     headers = {"Authorization": f"Bearer {token}"}
@@ -32,20 +45,19 @@ async def test_disburse_bypass_is_closed(client, clean_db):
     async with pool.acquire() as conn:
         req_id = str(uuid.uuid4())
         await conn.execute("INSERT INTO requests (id, token_hash, type, category, amount_pence, tier, status) VALUES ($1, 'tok', 'pool', 'utility', 1000, 2, 'verified')", req_id)
-        await conn.execute(
-            "INSERT INTO institutions (id, name, type, paystack_recipient_code, active) VALUES (gen_random_uuid(), 'Test KPLC', 'utility', 'RCP_test', true)"
-        )
+        kplc = await _kplc(conn)
         
     # 1. Attempt bypass without approval -> should 403
     r = await client.post(f"/admin/institutional-payments/{req_id}/disburse", headers=headers)
     assert r.status_code == 403
     
     # 2. Request approval
-    r = await client.post(f"/admin/payouts/{req_id}/request", json={"note": "test"}, headers=headers)
+    r = await client.post(f"/admin/payouts/{req_id}/request", json=_ask(kplc), headers=headers)
     assert r.status_code == 200
+    seen = {"approval_id": r.json()["id"]}
     
     # 3. Self-approval should fail
-    r = await client.post(f"/admin/payouts/{req_id}/approve", headers=headers)
+    r = await client.post(f"/admin/payouts/{req_id}/approve", json=seen, headers=headers)
     assert r.status_code == 409
     
 async def test_amount_tampering_blocked(client, clean_db):
@@ -56,12 +68,14 @@ async def test_amount_tampering_blocked(client, clean_db):
     async with pool.acquire() as conn:
         req_id = str(uuid.uuid4())
         await conn.execute("INSERT INTO requests (id, token_hash, type, category, amount_pence, tier, status) VALUES ($1, 'tok', 'pool', 'utility', 1000, 2, 'verified')", req_id)
-        
-    await client.post(f"/admin/payouts/{req_id}/request", json={"note": "test"}, headers=headers)
+        kplc = await _kplc(conn)
+
+    r = await client.post(f"/admin/payouts/{req_id}/request", json=_ask(kplc), headers=headers)
+    assert r.status_code == 200
     
     # Admin B approves (by manipulating db directly to simulate different staff)
     async with pool.acquire() as conn:
-        await conn.execute("UPDATE payout_approvals SET status='approved', approved_by='FULF-08', approved_at=now() WHERE request_id=$1", req_id)
+        await conn.execute("UPDATE payout_approvals SET status='approved', requested_by='FULF-09', approved_by='FULF-08', approved_at=now() WHERE request_id=$1", req_id)
         # Tamper with amount
         await conn.execute("UPDATE requests SET amount_pence=99999 WHERE id=$1", req_id)
         

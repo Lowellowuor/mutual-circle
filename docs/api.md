@@ -14,7 +14,7 @@ curl -X POST $BASE/tokens -H "Content-Type: application/json" \
      -d '{"phone":"+254712345678"}'
 # -> {"token":"a1b2c3d4e5f6a7b8"}
 
-# 2. Reserve a food bundle (returns a 4-digit locker PIN)
+# 2. Reserve a food bundle (returns a 6-digit locker PIN)
 curl -X POST $BASE/requests/swap -H "Content-Type: application/json" \
      -H "X-Token: a1b2c3d4e5f6a7b8" \
      -d '{"bundle_category":"family","locker_location":"Kibera Hub A"}'
@@ -36,7 +36,9 @@ curl $BASE/requests/mine -H "X-Token: a1b2c3d4e5f6a7b8"
 
 | Method and path | Purpose |
 | :--- | :--- |
-| `POST /tokens` | Derive a requester token from a phone number (the phone is stored encrypted for SMS delivery) |
+| `POST /tokens/otp/request` | Text a 6-digit code to a requester. Body: `phone` |
+| `POST /tokens/otp/verify` | Body: `phone`, `code`. Returns the requester `token` (the phone is stored encrypted for SMS delivery) |
+| `POST /tokens` | A token without a code. Development and demos only: `403` in production |
 | `GET /stats/impact`, `GET /stats/distribution` | Aggregate impact figures |
 | `GET /campaigns`, `GET /opportunities`, `GET /helplines` | Informational lists |
 | `GET /partners/public` | Public partner directory |
@@ -49,7 +51,7 @@ curl $BASE/requests/mine -H "X-Token: a1b2c3d4e5f6a7b8"
 
 | Method and path | Purpose |
 | :--- | :--- |
-| `POST /requests/swap` | Reserve a food bundle. Body: `bundle_category`, `locker_location`. Returns a 4-digit PIN. |
+| `POST /requests/swap` | Reserve a food bundle. Body: `bundle_category`, `locker_location`. Returns a 6-digit PIN. |
 | `POST /requests/pool` | Request bill support. Body: `category` (`utility`, `school_fee`, `hospital_invoice`), `hashed_object_id`, `amount_pence` (max 100,000,000). |
 | `GET /requests/mine` | Your requests (latest 30) |
 | `POST /requests/{id}/withdraw` | Withdraw from `verified`, `pending_check` or `pending_evidence` |
@@ -65,7 +67,17 @@ curl $BASE/requests/mine -H "X-Token: a1b2c3d4e5f6a7b8"
 | `POST /surveys/intake`, `POST /surveys/{id}/followup`, `GET /surveys/status` | Intake questionnaire |
 | `GET /privacy/export`, `POST /privacy/erase` | Data-subject access and erasure (ODPC) |
 
-### Donor (`X-Donor-Hash`)
+### Donor sign-in (no credential, `/api/v1` only)
+
+| Method and path | Purpose |
+| :--- | :--- |
+| `POST /donor-auth/otp/request` | Send a 6-digit code by SMS. Body: `phone` |
+| `POST /donor-auth/otp/verify` | Body: `phone`, `code`. Returns `session_token`, `expires_at` |
+| `POST /donor-auth/logout` | End the session (needs `X-Donor-Session`) |
+
+Limits and storage: [auth.md](./auth.md#2-donor-sms-code-and-x-donor-session).
+
+### Donor (`X-Donor-Session`)
 
 | Method and path | Purpose |
 | :--- | :--- |
@@ -78,15 +90,27 @@ curl $BASE/requests/mine -H "X-Token: a1b2c3d4e5f6a7b8"
 | `POST /pledges/{id}/pay` | Start Paystack checkout for a cash-valued pledge |
 | `GET /payments/verify/{reference}` | Confirm a payment (only your own reference) |
 
-### Staff (`Authorization: Bearer <jwt>`)
+### Staff (console cookie session, see [auth.md](./auth.md#3-staff-personal-account-and-cookie-session))
 
 | Role | Endpoints |
 | :--- | :--- |
-| *(any)* | `POST /staff/login`, `POST /staff/logout`, `GET /staff/session`, `POST /staff/mfa/enroll`, `POST /staff/mfa/verify` |
-| *(any staff)* | `GET /admin/depot`, `GET /admin/locker-stock`, `GET /admin/dedup` |
+| *(any account)* | `POST /console/auth/login`, `POST /console/auth/logout`, `GET /console/auth/session`, `GET /console/me`, `POST /console/me/password`, `POST /console/me/recovery-codes`, `DELETE /console/me/sessions/{id}`, `POST /console/me/sessions/sign-out`, `GET /console/home` |
+| *(invite link)* | `POST /console/invites/lookup`, `POST /console/invites/start`, `POST /console/invites/confirm` |
+| `admin` | `GET /console/staff`, `POST /console/staff/invites`, `POST /console/staff/{id}/invite/resend`, `POST /console/staff/{id}/invite/cancel`, `PATCH /console/staff/{id}/roles`, `POST /console/staff/{id}/suspend`, `/reactivate`, `/remove`, `/reset-authenticator` |
+| `fulfilment`, `audit` | `GET /console/requests`, `GET /console/requests/{id}` |
+| `audit` | `POST /console/requests/{id}/approve`, `POST /console/requests/{id}/reject` |
+| `finance`, `audit` | `GET /console/ledger`, `GET /admin/reconcile/export` |
+| `fulfilment`, `finance`, `admin` | `GET /admin/payouts/pending`, `GET /admin/payouts/{id}`, `POST /admin/payouts/{id}/approve`, `POST /admin/payouts/{id}/reject` |
+| `fulfilment` | `POST /admin/payouts/{id}/request` |
+| *(approver)* | `POST /admin/institutional-payments/{request_id}/disburse` (send a transfer again) |
+| *(legacy, development and test only)* | `POST /staff/login`, `POST /staff/logout`, `GET /staff/session`, `POST /staff/mfa/enroll`, `POST /staff/mfa/verify` |
+| `fulfilment`, `enrolment`, `audit` | `GET /admin/depot`, `GET /admin/locker-stock` |
+| `audit` | `GET /admin/dedup` |
 | `enrolment` | `GET /enrolment/metrics` |
 | `fulfilment` | `GET /fulfilment/queue`, `POST /fulfilment/requests/{id}/dispatch`, `POST /fulfilment/requests/{id}/voucher`, `GET /fulfilment/vouchers`, `POST /fulfilment/redeem`, `GET /fulfilment/redemptions`, `GET /fulfilment/pledges`, `POST /fulfilment/pledges/{id}/match`, `GET /fulfilment/match-interests`, `POST /fulfilment/match-interests/{id}/close`, `GET`/`POST /admin/institutions`, `GET /admin/institutional-payments/queue`, `GET /admin/institutional-payments/{request_id}`, `POST /admin/institutional-payments/{request_id}/confirm` |
 | `audit` | `GET /audit/flags`, `POST /audit/flags/{id}/clear`, `POST /audit/flags/{id}/route-tier4`, `GET /audit/ocr-queue`, `POST /audit/ocr/{id}/complete`, `GET /audit/evidence-queue`, `GET /audit/evidence/{id}/photo`, `POST /audit/evidence/{id}/approve`, `POST /audit/evidence/{id}/reject`, `GET /audit/log`, `GET /audit/export.csv`, `GET /audit/reconcile` |
+
+Payout bodies: `request` takes `method`, `note` and the recipient (`institution_id`, or `partner_name` and `partner_type`). `approve` and `reject` take `approval_id`, from `GET /admin/payouts/pending`; `reject` also takes `reason`. See [payout.md](./payout.md#two-people-for-every-payout).
 
 ### Partner (signed requests)
 
@@ -125,11 +149,11 @@ Swap requests are created directly as `verified` (the `reserved` status exists i
 
 ## Payments (Paystack)
 
-Donations and pledges are paid through Paystack hosted checkout. Paystack is used only for money in; see [payout.md](./payout.md) for money out.
+Donations and pledges are paid through Paystack hosted checkout. For money out, including Paystack transfers to institutions, see [payout.md](./payout.md).
 
 **`POST /donations/{id}/pay`, `POST /pledges/{id}/pay`**
 
-- Auth `X-Donor-Hash`; optional `Idempotency-Key`; IP-throttled.
+- Auth `X-Donor-Session`; optional `Idempotency-Key`; IP-throttled.
 - Optional body `{"email": "..."}` is passed to Paystack and never stored (otherwise a placeholder address is used).
 - Saves a pending payment with a unique `reference`, then returns `{"ok": true, "reference": "mc-don-...", "authorization_url": "https://checkout.paystack.com/..."}`. Redirect the browser to `authorization_url`.
 - The amount comes from the donation (`amount_pence`) or pledge (`max_value_pence`), never from the request body.
@@ -143,7 +167,7 @@ Donations and pledges are paid through Paystack hosted checkout. Paystack is use
 
 **`GET /payments/verify/{reference}`**
 
-- Auth `X-Donor-Hash`; `404` for anyone else's reference. Used by the frontend return page `/donor/payment-return`.
+- Auth `X-Donor-Session`; `404` for anyone else's reference. Used by the frontend return page `/donor/payment-return`.
 - Returns `{"reference", "status": "pending|paid|failed|abandoned", "kind": "donation|pledge", "target_id", "amount_pence", "currency"}`.
 
 **State.** `paystack_payments.status`: `pending` → `paid` | `failed` | `abandoned` (a late success still moves `failed` or `abandoned` to `paid`). Targets: `donor_contributions.status` and `pledges.payment_status` go `unpaid` → `pending_payment` → `paid` | `payment_failed`. A pledge's match `status` is never changed by payment. A confirmed payment posts to the ledger (`DR CASH`, `CR DONATIONS_IN`).

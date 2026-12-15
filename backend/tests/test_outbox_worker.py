@@ -13,6 +13,7 @@ from mtc.notifications.service import notify
 from mtc.outbox.store import enqueue_outbox
 from mtc.tokens.hmac import issue_token
 from mtc.workers.outbox_worker import process_outbox_batch, run_maintenance_jobs
+from tests.payout_helpers import approved
 
 
 @pytest_asyncio.fixture
@@ -41,12 +42,7 @@ async def test_dispatch_enqueues_outbox_atomically_and_idempotently(clean_p5):
         )
 
         # Seed dual approval so dispatch_pool_request accepts it
-        await conn.execute(
-            """INSERT INTO payout_approvals
-               (request_id, requested_by, approved_by, approved_at, status)
-               VALUES ($1, 'LOADTEST-REQ', 'FULF-08', now(), 'approved')""",
-            req_id,
-        )
+        await approved(conn, req_id)
 
         res = await dispatch_pool_request(
             conn, request_id=str(req_id), staff_id="FULF-08"
@@ -222,5 +218,6 @@ async def test_maintenance_jobs_purge_expired_and_record_job_run(clean_p5):
         res["deleted_nonces"]
         + res["deleted_lockouts"]
         + res["deleted_sessions"]
+        + res["deleted_code_limits"]
         + res["purged_evidence_files"]
     )

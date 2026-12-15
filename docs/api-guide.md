@@ -23,9 +23,9 @@ npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/types/api.d.ts
 
 | Caller | Credential | Header(s) |
 | :--- | :--- | :--- |
-| Requester | 16-hex token from `POST /tokens` | `X-Token` |
-| Donor | Client-generated identifier | `X-Donor-Hash` |
-| Staff (`enrolment`, `fulfilment`, `audit`) | JWT from `POST /staff/login` (8-hour session) | `Authorization: Bearer <jwt>` |
+| Requester | 16-hex token from `POST /tokens/otp/verify`, after an SMS code | `X-Token` |
+| Donor | Session token from `POST /donor-auth/otp/verify`, after an SMS code | `X-Donor-Session` |
+| Staff (`enrolment`, `fulfilment`, `audit`, `finance`, `admin`) | Personal account: `POST /console/auth/login` sets a session cookie | Cookie, plus `X-CSRF-Token` and `Origin` on writes |
 | Partner | Per-request HMAC signature (recommended) or legacy signed key | `X-Partner-Id`, `X-Key-Id`, `X-Timestamp`, `X-Nonce`, `X-Signature`, or `X-Partner-Key` |
 | Paystack webhook | HMAC-SHA512 of the raw body | `X-Paystack-Signature` |
 | Chui locker webhook | Shared secret | `X-Webhook-Secret` |
@@ -50,7 +50,7 @@ Validation failures (`422`) add an `errors` array with the Pydantic detail. Comm
 | `404` | Not found |
 | `409` | State conflict, duplicate settlement, or request already in flight |
 | `422` | Validation error |
-| `429` | Rate limit or PIN lockout |
+| `429` | Rate limit, or a PIN or phone lockout |
 | `503` | An upstream provider (for example Paystack) is unreachable |
 
 ## Idempotency
@@ -63,30 +63,33 @@ Send `Idempotency-Key: <uuid>` on donation and pledge creation and on their `/pa
 | :--- | :--- | :--- |
 | Requests per day | 25 | Per requester token |
 | Value per day | KES 100,000 (`10,000,000` pence) | Per requester token |
+| SMS sign-in codes | 5 an hour and 10 a day; 5 wrong codes lock for 15 minutes | Per phone, requester and donor together ([auth.md](./auth.md#limits-on-sms-codes)) |
+| SMS sign-in codes | 20 requests and 30 checks a day | Per client IP |
 | IP throttling | Applied to `/pay` (donations and pledges) and partner `/redeem` | Per client IP |
 | Locker PIN failures | 3 strikes, then a 15-minute lockout | Per locker scope |
 
-Breaches return `429`.
+Breaches return `429`. An IPv6 address counts together with the rest of its /64. Behind a proxy, set `TRUSTED_PROXIES` ([deploy.md](./deploy.md#visitor-ip-addresses)).
 
 ## Typical flows
 
 **Requester (food bundle)**
 
-1. `POST /tokens` with `{"phone": "+2547..."}` returns `{"token": "..."}`.
-2. `POST /requests/swap` with `X-Token` returns a request and a 4-digit locker PIN.
+1. `POST /tokens/otp/request` with `{"phone": "+2547..."}`, then `/tokens/otp/verify` with the SMS code, returns `{"token": "..."}`. Outside production, `POST /tokens` skips the code.
+2. `POST /requests/swap` with `X-Token` returns a request and a 6-digit locker PIN.
 3. The requester collects at the locker using the PIN. `POST /requests/{id}/collect` (or the locker webhook) marks it `collected`.
 
 **Requester (bill)**
 
 1. `POST /requests/pool` creates a request and assigns a tier ([tiers.md](./tiers.md)).
 2. Tier 2: upload a bill photo with `POST /requests/pool/{id}/evidence`.
-3. Staff verify; fulfilment dispatches or issues a voucher ([payout.md](./payout.md)).
+3. Staff verify; fulfilment asks for a payout to a named recipient, a second person approves that recipient and amount, and it is dispatched, transferred or issued as a voucher ([payout.md](./payout.md)).
 
 **Donor**
 
-1. `POST /donations` (or `/pledges`) with `X-Donor-Hash`.
-2. `POST /donations/{id}/pay` returns a Paystack `authorization_url`; redirect the browser there.
-3. After checkout, call `GET /payments/verify/{reference}` from the return page.
+1. `POST /donor-auth/otp/request`, then `/otp/verify` with the SMS code, returns a `session_token`. Send it as `X-Donor-Session` from here on.
+2. `POST /donations` (or `/pledges`).
+3. `POST /donations/{id}/pay` returns a Paystack `authorization_url`; redirect the browser there.
+4. After checkout, call `GET /payments/verify/{reference}` from the return page.
 
 ## Webhooks you receive or expose
 

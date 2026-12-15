@@ -74,8 +74,8 @@ def new_reference(target_table: str) -> str:
 def checkout_email(donor_hash: str, email: str | None) -> str:
     """The donor's email if they gave one, else a placeholder.
 
-    The placeholder id is a one-way hash of the donor hash, so the
-    X-Donor-Hash credential itself is never sent to Paystack.
+    The placeholder id is a one-way hash of the donor hash, so our own id for
+    the donor is never sent to Paystack.
     """
     if email and is_plausible_email(email):
         return email

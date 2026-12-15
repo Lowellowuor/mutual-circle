@@ -51,3 +51,20 @@ async def test_v1_routes_parity_and_uniform_error_envelope(client):
     assert body["ok"] is False
     assert body["status"] == 401
     assert isinstance(body["reason"], str) and len(body["reason"]) > 0
+
+
+def test_every_route_is_served_under_v1():
+    """The docs give one base path. Only the root and health checks sit outside it."""
+    paths = set(app.openapi()["paths"])
+    plain = {p for p in paths if not p.startswith("/api/v1")}
+    missing = {p for p in plain if f"/api/v1{p}" not in paths}
+    assert missing == {"/", "/health", "/ready"}
+
+
+@pytest.mark.asyncio
+async def test_donor_sign_in_is_served_where_the_website_calls_it(client):
+    """The website uses the paths without /api/v1. These once existed only under it."""
+    for path in ("otp/request", "otp/verify"):
+        for base in ("", "/api/v1"):
+            r = await client.post(f"{base}/donor-auth/{path}", json={})
+            assert r.status_code == 422, (base, path)

@@ -1,0 +1,183 @@
+import { ArrowLeft, ClockAlert, LockKeyhole, WifiOff, type LucideIcon } from 'lucide-react';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { ApiError, messageOf } from '../lib/api';
+import { useSession } from '../lib/session';
+import { Button, CodeField, Field, Logo, Problem } from '../ui/kit';
+
+export function AuthCard({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <main className="grid min-h-dvh place-items-center p-5">
+      <div className="glass rise w-full max-w-[420px] rounded-[32px] p-8">
+        <Logo size={56} />
+        <h1 className="mt-5 text-2xl font-semibold tracking-tight">{title}</h1>
+        {note && <p className="mt-1.5 text-muted">{note}</p>}
+        <div className="mt-6">{children}</div>
+      </div>
+    </main>
+  );
+}
+
+function Notice({ icon: Icon, title, note, action, onAction }: { icon: LucideIcon; title: string; note: string; action: string; onAction: () => void }) {
+  return (
+    <main className="grid min-h-dvh place-items-center p-5">
+      <div className="glass rise w-full max-w-[420px] rounded-[32px] p-8 text-center">
+        <span className="mx-auto grid size-16 place-items-center rounded-full bg-mint text-ink">
+          <Icon size={28} aria-hidden />
+        </span>
+        <h1 className="mt-5 text-2xl font-semibold tracking-tight">{title}</h1>
+        <p className="mt-2 mb-6 text-muted">{note}</p>
+        <Button onClick={onAction} className="w-full">
+          {action}
+        </Button>
+      </div>
+    </main>
+  );
+}
+
+export function Expired() {
+  const { dismissExpired } = useSession();
+  return (
+    <Notice
+      icon={ClockAlert}
+      title="Your session has ended"
+      note="Sessions close after 30 quiet minutes, after 12 hours, or when an admin ends them."
+      action="Sign in again"
+      onAction={dismissExpired}
+    />
+  );
+}
+
+export function Offline() {
+  const { refresh } = useSession();
+  return (
+    <Notice
+      icon={WifiOff}
+      title="Cannot reach the server"
+      note="Check your connection. Nothing you did has been lost."
+      action="Try again"
+      onAction={() => void refresh()}
+    />
+  );
+}
+
+export function SignIn() {
+  const { signIn } = useSession();
+  const [step, setStep] = useState<'details' | 'code' | 'locked'>('details');
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [recovering, setRecovering] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Password and code go to the server together, so a reply never says which was wrong.
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (step === 'details') {
+      setError(null);
+      setStep('code');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await signIn(identifier.trim(), password, recovering ? { recovery_code: code.trim() } : { totp_code: code });
+    } catch (problem) {
+      setCode('');
+      setBusy(false);
+      if (problem instanceof ApiError && problem.status === 429) {
+        setPassword('');
+        setStep('locked');
+      } else if (problem instanceof ApiError && problem.status === 401) {
+        setError(
+          recovering
+            ? 'Your email, password or recovery code is not right. Each code works only once.'
+            : 'Your email, password or code is not right. Wait for a new code before trying again.',
+        );
+      } else {
+        setError(messageOf(problem));
+      }
+    }
+  };
+
+  if (step === 'locked') {
+    return (
+      <Notice
+        icon={LockKeyhole}
+        title="Too many attempts"
+        note="Signing in is locked for 15 minutes. If you have lost your authenticator and your recovery codes, ask an admin to reset it."
+        action="Back to sign in"
+        onAction={() => setStep('details')}
+      />
+    );
+  }
+
+  const switchFactor = () => {
+    setRecovering(!recovering);
+    setCode('');
+    setError(null);
+  };
+  const ready = step === 'details' || (recovering ? code.trim().length >= 16 : code.length === 6);
+  const [title, note] =
+    step === 'details' ? ['Staff console', 'Sign in with your own account.']
+    : recovering ? ['Use a recovery code', 'One of the ten codes you saved. It works once.']
+    : ['Enter your code', 'Open your authenticator app for Mutual Circle.'];
+
+  return (
+    <AuthCard title={title} note={note}>
+      <form onSubmit={submit} className="space-y-4">
+        {step === 'details' ? (
+          <>
+            <Field
+              label="Email or phone"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
+              autoFocus
+              required
+              minLength={3}
+            />
+            <Field
+              label="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              required
+            />
+          </>
+        ) : recovering ? (
+          <Field
+            label="Recovery code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            placeholder="XXXX-XXXX-XXXX-XXXX"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={40}
+            autoFocus
+          />
+        ) : (
+          <CodeField value={code} onChange={setCode} />
+        )}
+        {error && <Problem>{error}</Problem>}
+        <Button type="submit" busy={busy} disabled={!ready} className="w-full">
+          {step === 'details' ? 'Continue' : 'Sign in'}
+        </Button>
+        {step === 'code' && (
+          <>
+            <Button tone="quiet" icon={ArrowLeft} className="w-full" onClick={() => setStep('details')}>
+              Back
+            </Button>
+            <button type="button" onClick={switchFactor} className="w-full rounded-full py-1 text-[13px] text-muted underline underline-offset-4 hover:text-text">
+              {recovering ? 'Use your authenticator instead' : 'Use a recovery code instead'}
+            </button>
+          </>
+        )}
+      </form>
+    </AuthCard>
+  );
+}

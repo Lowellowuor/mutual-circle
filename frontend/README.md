@@ -1,6 +1,6 @@
 # Mutual Circle Frontend
 
-Single-page web app for the Mutual Circle platform, built with **React 19, TypeScript, Vite and Tailwind CSS 4**. One codebase serves the public landing page, the requester app, the donor portal, the staff console, and the SMS/USSD/WhatsApp channel simulators.
+Single-page web app for the Mutual Circle platform, built with **React 19, TypeScript, Vite and Tailwind CSS 4**. One codebase serves the public landing page, the requester app, the donor portal and the SMS/USSD/WhatsApp channel simulators. Staff use a separate app, in [`../console`](../console/README.md).
 
 > Part of the [Mutual Circle monorepo](../README.md). Backend docs: [../backend/README.md](../backend/README.md).
 
@@ -81,7 +81,8 @@ Vite reads variables **at build time**, so changing them requires a rebuild.
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `VITE_API_URL` | `http://127.0.0.1:8000` | Backend base URL. Use `/api` when the API is served from the same Vercel project. |
-| `VITE_DEMO_MODE` | `true` | Demo mode shows and pre-fills the requester one-time code because no real SMS OTP is sent yet. Set to `false` once SMS OTP is live. |
+| `VITE_CONSOLE_URL` | `http://localhost:5180` in dev, none in a build | The staff console's address. `/admin` points staff there. |
+| `VITE_DEMO_MODE` | `true` | Demo mode makes up the requester's sign-in code and shows it on screen. Set to `false` to text real codes. **Production needs `false`**: its backend signs nobody in without a checked code. |
 
 > **There is no mock-data mode.** An empty `VITE_API_URL` falls back to localhost, not to mocks. A deployed build without the variable set will try to reach `127.0.0.1:8000` and fail.
 
@@ -97,7 +98,7 @@ Routing matches on the **last URL path segment**, so the app works under any bas
 | `/app`, `/requester` | `RequesterApp` | Beneficiaries: swap and pool requests, status, bench, settings |
 | `/donor` | `DonorApp` | Donors: give, pledge, impact, leaders |
 | `/donor/payment-return` | `PaymentReturn` | Paystack redirect target; verifies the transaction |
-| `/admin` | `ConsoleApp` | Staff console: enrolment, queue, evidence, depot, bills |
+| `/admin` | `StaffMovedApp` | Tells staff that the console has moved, with a link to it |
 | `/sms` | `SmsSimulatorApp` | SMS channel simulator |
 | `/ussd` | `UssdSimulatorApp` | USSD channel simulator |
 | `/whatsapp` | `WhatsAppSimulatorApp` | WhatsApp channel simulator |
@@ -121,7 +122,7 @@ flowchart TB
 ```
 
 - **`apps/`** are thin audience shells (navigation, layout, session handling).
-- **`components/<Area>/`** hold feature screens and flows (`PoolFlow`, `SwapFlow`, `GiveFlow`, `PledgeFlow`, `ConsoleQueue`, …).
+- **`components/<Area>/`** hold feature screens and flows (`PoolFlow`, `SwapFlow`, `GiveFlow`, `PledgeFlow`, …).
 - **`ui/` and `components/ui/`** are reusable primitives (`Button`, `Card`, `Sheet`, `Chip`, `Accordion`, charts, navigation).
 - **`lib/`** holds framework-free helpers (API client, hashing, CSV export, compliance and demo flags).
 - **`i18n/`** keeps all landing-page copy out of JSX.
@@ -133,7 +134,7 @@ flowchart TB
 
 - **Idempotency keys.** Mutating calls send a generated `Idempotency-Key` (UUID), so retries cannot double-submit a donation or request.
 - **Backend-down circuit breaker.** After a 5xx or network failure the client marks the backend down, skips calls for **30 seconds** and shows a `BackendBanner`, then retries automatically.
-- **Session expiry.** A `401` triggers the registered `setSessionExpiredHandler`, which signs the user out (partner endpoints are excluded).
+- **Session expiry.** A `401` signs out whoever it was about: the donor on donor calls, otherwise the requester.
 - **Subscribable state.** `subscribeBackendState(listener)` lets UI react to connectivity changes.
 - **Typed responses.** Shared types live in `src/types/index.ts`.
 
@@ -151,9 +152,9 @@ Set the backend's `PAYSTACK_CALLBACK_URL` to the deployed `.../donor/payment-ret
 
 ## Identity and privacy
 
-- **Requesters** sign in with a phone number and a one-time code; the backend returns a keyed-HMAC token. The code is currently a **demo-mode simulation**: the server does not verify an SMS OTP yet (see `docs/auth.md`, Known limitations).
-- **Donors** are identified by a random, anonymous `donor-xxxxxxxx` hash kept in `localStorage` (`mtc-donor-hash`). It survives refresh and logout; clearing browser data creates a new identity. If storage is blocked, the app falls back to a shared anonymous hash.
-- **Staff** sign in through the console and receive a server-revocable session.
+- **Requesters** sign in with a phone number and a 6-digit SMS code; the backend returns a keyed-HMAC token. In demo mode no SMS is sent and the code proves nothing (see [`docs/auth.md`](../docs/auth.md#known-limitations)).
+- **Donors** sign in with a 6-digit SMS code too, in every mode. The session token is kept in `localStorage` (`mtc-donor-session`) for 30 days and sent as `X-Donor-Session`. Signing in with the same number on any device brings back the same history. The server keeps only a one-way hash of the number.
+- **Staff** do not sign in here.
 - The UI never shows which cash donation funded which request, because no such link exists. A donor's *pledge*, once matched by fulfilment, does show the linked request reference (never the recipient).
 
 ## Design system
@@ -195,13 +196,16 @@ Set in **Project Settings → Environment Variables**:
 
 ```dotenv
 VITE_API_URL=/api
-VITE_DEMO_MODE=false     # once real SMS OTP is live
+VITE_CONSOLE_URL=https://console.example.org
+VITE_DEMO_MODE=false
 ```
 
 ### GitHub Pages
 
 ```bash
-VITE_API_URL=https://your-api.example.com npm run deploy
+VITE_API_URL=https://your-api.example.com \
+VITE_CONSOLE_URL=https://console.example.org \
+VITE_DEMO_MODE=false npm run deploy
 ```
 
 `predeploy` copies `index.html` to `404.html` so deep links such as `/mutual-circle/donor` work. The site is served from the `/mutual-circle/` base path. The backend already allows the `https://lowellowuor.github.io` origin in CORS.
@@ -234,13 +238,12 @@ frontend/
 ├── vite.config.ts · tsconfig.json · package.json · .env.example
 └── src/
     ├── main.tsx · App.tsx · index.css
-    ├── apps/              Audience shells (Requester, Donor, Console, simulators, Architecture, Bench, Pitch)
+    ├── apps/              Audience shells (Requester, Donor, StaffMoved, simulators, Architecture, Bench, Pitch)
     ├── pages/             Landing, PaymentReturn
     ├── components/
     │   ├── Landing/       Marketing sections (Hero, HowItWorks, Private, ThePool, Partners, Faq, ...)
     │   ├── Requester/     Swap, pool, status timeline, bench, household, intake survey, simulators
     │   ├── Donor/         Give, pledge, impact, leaders, Paystack checkout hook
-    │   ├── Console/       Staff queue, evidence review, enrolment, depot, bills
     │   ├── Bench/ · Architecture/ · Shared/ · layout/ · ui/
     │   └── ErrorBoundary.tsx
     ├── ui/                Editorial design primitives
@@ -262,7 +265,8 @@ frontend/
 | Assets 404 on a custom domain | `base` is `/mutual-circle/`; set `VERCEL=1` at build time or edit `vite.config.ts` for a root deployment. |
 | Paystack return page can't verify | Backend `PAYSTACK_CALLBACK_URL` doesn't match the deployed return route. |
 | `npm install` peer-dependency errors | Use `npm install --legacy-peer-deps`. |
-| Donor history disappeared | The browser's `localStorage` was cleared; the anonymous donor hash is regenerated. |
+| Donor history disappeared | The session ended or the browser's storage was cleared. Sign in again with the same phone number. |
+| Requesters get "Verification failed (403)" | The site was built in demo mode against a backend that checks codes. Rebuild with `VITE_DEMO_MODE=false`. |
 
 ---
 

@@ -73,7 +73,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = (props) => {
           <div className="flex justify-between items-baseline pb-3 border-b border-lp-ink/8">
             <span className="text-sm text-lp-ink/55">Raw phone</span>
             <span className="text-xs font-semibold text-rose-600 uppercase tracking-wider">
-              {props.showServer ? 'NOT STORED' : '••••••'}
+              {props.showServer ? 'ENCRYPTED' : '••••••'}
             </span>
           </div>
           <div className="flex justify-between items-baseline pb-3 border-b border-lp-ink/8">
@@ -96,7 +96,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = (props) => {
 
         {props.showServer && (
           <div className="mt-4 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-800 leading-relaxed">
-            <strong>Invariant:</strong> phone number hashed on verification, discarded immediately. Rate limits and history keyed to the HMAC token, not the session.
+            <strong>Invariant:</strong> phone number stored encrypted, only to send you messages. Rate limits and history keyed to the HMAC token, not the session.
           </div>
         )}
       </div>

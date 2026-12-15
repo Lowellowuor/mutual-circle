@@ -1,5 +1,4 @@
 
-export type StaffRole = 'enrolment' | 'fulfilment' | 'audit';
 export type IntakeChannel = 'web' | 'sms' | 'ussd';
 export type VerificationTier = 1 | 2 | 3 | 4;
 
@@ -68,61 +67,6 @@ export interface DonorContribution {
   timestamp: string;
 }
 
-export interface MatchInterest {
-  id: string;
-  opportunityId: string;
-  title: string;
-  tokenHash: string;
-  timestamp: string;
-  status: 'pending' | 'contacted' | 'closed';
-}
-
-export interface RiskFlag {
-  id: string;
-  targetHash: string;
-  targetDisplay?: string;
-  severity: 'high' | 'elevated' | 'routine';
-  title: string;
-  description: string;
-  status: 'pending' | 'routed_tier4' | 'cleared_false_positive';
-  timestamp: string;
-  investigationNotes?: string;
-}
-
-export interface AuditLogEntry {
-  id: string;
-  timestamp: string;
-  actorRole: StaffRole | 'system';
-  action: string;
-  targetHash: string;
-  targetDisplay?: string;
-}
-
-export interface DedupItem {
-  id: string;
-  hashedObjectId: string;
-  objectType: string;
-  firstFundedBy: string;
-  firstFundedDate: string;
-  duplicateAttemptDate: string;
-  status: 'blocked' | 'under_review' | 'cleared';
-}
-
-export interface LockerStock {
-  location: string;
-  bundleType: string;
-  available: number;
-  capacity: number;
-  lowStockThreshold: number;
-}
-
-export interface DepotCounts {
-  receivedUnits: number;
-  qualityCheckedUnits: number;
-  packedBundles: number;
-  loadedLockerUnits: number;
-}
-
 export interface Voucher {
   id: string;
   partnerName: string;
@@ -130,23 +74,6 @@ export interface Voucher {
   description: string;
   maxValue: number;
   status: 'active' | 'redeemed' | 'expired';
-  issuedToken: string;
   pin: string;
   expiresAt: string;
-}
-
-export interface VoucherRedemption {
-  id: string;
-  voucherId: string;
-  pin: string;
-  amount: number;
-  partnerName: string;
-  timestamp: string;
-  status: 'success' | 'invalid' | 'expired' | 'already_redeemed' | 'exceeds_value';
-}
-
-export interface StaffSession {
-  role: StaffRole;
-  id: string;
-  loggedInAt: string;
 }
