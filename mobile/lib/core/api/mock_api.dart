@@ -145,6 +145,12 @@ class MockApi implements Api {
   }
 
   @override
+  Future<RequesterProfile> requesterSetNickname(String nickname) async {
+    final p = await getRequesterProfile();
+    return _requester = p.copyWith(nickname: nickname.trim());
+  }
+
+  @override
   Future<void> requesterChangePhoneStart(String phone) async {
     _requireSession(Role.requester);
     await _wait();
@@ -379,7 +385,7 @@ class MockApi implements Api {
       circleTotal: 4812300,
       circleFamilies: 2864,
       circleDonors: 1137,
-      level: MockData.level(total),
+      level: RecognitionLevel.forTotal(total),
       badges: MockData.badges(total),
     );
   }
@@ -414,6 +420,13 @@ class MockApi implements Api {
       mainNeed: r.mainNeed,
     );
     return _requester!;
+  }
+
+  @override
+  Future<int> getHelpedTotal() async {
+    _requireSession(Role.requester);
+    await _wait(0.4);
+    return helpedTotal(_allRequests);
   }
 
   @override

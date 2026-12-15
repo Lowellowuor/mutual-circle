@@ -38,6 +38,15 @@ EXPECTED_TABLES = {
     },
     "donor_profiles": {"donor_hash", "display_name", "opt_in_ledger"},
     "donor_sessions": {"id", "donor_hash", "phone_hash", "expires_at"},
+    "requester_sessions": {"token_digest", "token_hash", "expires_at", "revoked_at"},
+    "requester_token_revocations": {"token_digest", "revoked_at"},
+    "requester_phone_changes": {"token_hash", "new_phone_hash", "code_hash", "attempts"},
+    "requester_profiles": {"token_hash", "nickname", "area", "main_need", "consented_at"},
+    "request_status_history": {"request_id", "status", "changed_at"},
+    "lockers": {"id", "name", "area", "address", "hours", "active"},
+    "pickup_pins": {"request_id", "pin_encrypted", "expires_at"},
+    "donor_monthly_plans": {"donor_hash", "amount_pence", "paused", "next_charge_at"},
+    "donor_notifications": {"donor_hash", "kind", "title", "content", "read_at"},
     "helplines": None,
     "household_declarations": None,
     "idempotency_keys": None,
@@ -86,7 +95,7 @@ EXPECTED_TABLES = {
         "status",
     },
     "pledges": {"id", "status", "payment_status", "type", "max_value_pence"},
-    "requesters": {"token_hash", "phone_encrypted", "phone_hash"},
+    "requesters": {"token_hash", "phone_encrypted", "phone_hash", "signed_in_at"},
     "rate_counters": None,
     "requests": {
         "id",
@@ -216,3 +225,12 @@ async def test_paystack_one_pending_payment_per_target(conn):
     )
     idx = row["indexdef"].lower()
     assert "unique" in idx and "status = 'pending'" in idx, idx
+
+
+async def test_a_transfer_reversal_can_be_recorded(conn):
+    """The transfer.reversed webhook writes this status; the check refused it."""
+    definition = await conn.fetchval(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+        "WHERE conname = 'institutional_payments_status_check'"
+    )
+    assert "'reversed'" in definition

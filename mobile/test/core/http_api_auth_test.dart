@@ -7,12 +7,13 @@ import 'package:mutual_circle/app/app_state.dart';
 import 'package:mutual_circle/core/api/api.dart';
 import 'package:mutual_circle/core/api/http_api.dart';
 import 'package:mutual_circle/core/models/account.dart';
+import 'package:mutual_circle/core/models/category.dart';
 import 'package:mutual_circle/core/storage/prefs.dart';
 import 'package:mutual_circle/core/storage/session_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _donorSession = 'donor-session-token-0123456789-abcdefghijklmnopqrstuvwxyz';
-const _requesterToken = '0123456789abcdef';
+const _requesterToken = 'requester-session-token-0123456789-abcdefghijklmnopqrstuvwx';
 
 /// Records every request and answers from [routes] ("METHOD /path").
 class _Backend {
@@ -131,7 +132,11 @@ void main() {
     test('uses POST /tokens/otp/request and /tokens/otp/verify, then X-Token', () async {
       final b = _Backend({
         'POST /tokens/otp/request': (_) => _json({'ok': true, 'expires_in_seconds': 300}),
-        'POST /tokens/otp/verify': (_) => _json({'token': _requesterToken}),
+        'POST /tokens/otp/verify': (_) => _json({
+          'token': '0123456789abcdef',
+          'session_token': _requesterToken,
+          'expires_at': '2027-01-13T00:00:00+00:00',
+        }),
         'GET /requests/mine': (_) => _json({'requests': <Object>[]}),
       });
       final api = _api(b);
@@ -311,13 +316,24 @@ void main() {
             _json({'bundles_delivered': 3, 'utility_meters_paid': 2, 'student_terms_paid': 1}),
         'GET /stats/donated': (_) =>
             _json({'total_donated_pence': 4812300, 'gift_count': 9, 'donor_count': 7}),
-        'GET /donations/mine': (_) => _json({'donations': <Object>[]}),
+        'GET /donors/me/impact': (_) => _json({
+          'total_pence': 600000,
+          'families_helped': 4,
+          'by_category': {'swap_bundle': 100000, 'utility': 500000},
+          'badges': {'first_gift': true, 'monthly_giver': false},
+        }),
       });
       final api = _api(b)..useSession(const Session(token: _donorSession, role: Role.donor));
       final im = await api.getImpact();
       expect(im.circleTotal, 48123);
       expect(im.circleDonors, 7);
       expect(im.circleFamilies, 6);
+      expect(im.myTotal, 6000);
+      expect(im.familiesHelped, 4);
+      expect(im.byCategory[HelpCategory.power], 5000);
+      expect(im.byCategory[HelpCategory.school], 0);
+      expect(im.level.name, 'Sprout');
+      expect([for (final b in im.badges) b.earned], [true, false, false, false]);
       expect(b.only('GET', '/stats/donated').headers['X-Donor-Session'], _donorSession);
     });
 

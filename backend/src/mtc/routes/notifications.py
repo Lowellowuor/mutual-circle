@@ -1,24 +1,19 @@
 """Requester notifications — the Messages feed."""
 
 import asyncpg
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
+from mtc.auth.requester import require_requester
 from mtc.db.main import get_conn
 from mtc.db.rls import requester_rls_scope
-from mtc.tokens.hmac import is_valid_token_format
+from mtc.notifications.service import title_and_kind
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 
-def _require_token(x_token: str = Header(..., alias="X-Token")) -> str:
-    if not is_valid_token_format(x_token):
-        raise HTTPException(401, "Invalid token format")
-    return x_token
-
-
 @router.get("/mine")
 async def my_notifications(
-    token: str = Depends(_require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     async with requester_rls_scope(conn, token):
@@ -36,6 +31,8 @@ async def my_notifications(
                 "id": str(r["id"]),
                 "request_id": str(r["request_id"]) if r["request_id"] else None,
                 "template": r["template"],
+                "title": title_and_kind(r["template"])[0],
+                "kind": title_and_kind(r["template"])[1],
                 "content": r["content"],
                 "status": r["status"],
                 "created_at": r["created_at"].isoformat(),
@@ -49,7 +46,7 @@ async def my_notifications(
 
 @router.get("/unread_count")
 async def unread_count(
-    token: str = Depends(_require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     async with requester_rls_scope(conn, token):
@@ -62,7 +59,7 @@ async def unread_count(
 
 @router.patch("/read-all")
 async def mark_all_read(
-    token: str = Depends(_require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Mark every unread notification for this token as read.
@@ -82,7 +79,7 @@ async def mark_all_read(
 @router.patch("/{notification_id}/read")
 async def mark_read(
     notification_id: str,
-    token: str = Depends(_require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Mark a notification as read. Idempotent — re-marking is a no-op.

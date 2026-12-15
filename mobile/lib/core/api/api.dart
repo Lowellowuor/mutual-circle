@@ -45,6 +45,9 @@ abstract interface class Api {
 
   Future<Session> requesterVerifyPhone({required String phone, required String code});
 
+  Future<RequesterProfile> requesterSetNickname(String nickname);
+
+  /// Texts a code to the new number, +254[phone].
   Future<void> requesterChangePhoneStart(String phone);
 
   Future<RequesterProfile> requesterChangePhoneVerify({
@@ -54,9 +57,11 @@ abstract interface class Api {
 
   // ---------------- Account ----------------
 
-  /// Revokes the session on the backend where it supports that. Never throws.
+  /// Revokes the session on the backend. Never throws.
   Future<void> signOut();
 
+  /// Deletes the account and its personal data. Refused with a conflict while
+  /// a request is in progress.
   Future<void> deleteAccount();
 
   // ---------------- Donor ----------------
@@ -104,6 +109,10 @@ abstract interface class Api {
   Future<RequesterProfile> getRequesterProfile();
 
   Future<RequesterProfile> submitRegistration(Registration r);
+
+  /// KSh the signed-in person has been helped with, over all their own paid
+  /// or fulfilled requests.
+  Future<int> getHelpedTotal();
 
   Future<List<CategoryLimit>> getLimits();
 

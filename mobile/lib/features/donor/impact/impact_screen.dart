@@ -71,7 +71,7 @@ class ImpactScreen extends StatelessWidget {
         const SizedBox(height: 12),
         FadeUp(index: 8, child: _Badges(badges: im.badges)),
         const SizedBox(height: 12),
-        const FadeUp(index: 9, child: _LedgerSwitch()),
+        const FadeUp(index: 9, child: _LeaderboardSwitch()),
         const SizedBox(height: 20),
         FadeUp(
           index: 10,
@@ -279,14 +279,15 @@ class _Badges extends StatelessWidget {
   }
 }
 
-class _LedgerSwitch extends StatefulWidget {
-  const _LedgerSwitch();
+/// Opts in to the web leaderboard. The public ledger never shows a nickname.
+class _LeaderboardSwitch extends StatefulWidget {
+  const _LeaderboardSwitch();
 
   @override
-  State<_LedgerSwitch> createState() => _LedgerSwitchState();
+  State<_LeaderboardSwitch> createState() => _LeaderboardSwitchState();
 }
 
-class _LedgerSwitchState extends State<_LedgerSwitch> {
+class _LeaderboardSwitchState extends State<_LeaderboardSwitch> {
   bool _busy = false;
 
   Future<void> _set(bool v) async {
@@ -297,7 +298,9 @@ class _LedgerSwitchState extends State<_LedgerSwitch> {
       if (mounted) {
         showToast(
           context,
-          v ? 'Your nickname will show on the ledger.' : 'You are anonymous on the ledger.',
+          v
+              ? 'Your nickname and total can show on the web leaderboard.'
+              : 'You are off the leaderboard.',
           kind: ToastKind.success,
         );
       }
@@ -312,8 +315,8 @@ class _LedgerSwitchState extends State<_LedgerSwitch> {
   Widget build(BuildContext context) {
     final show = AppScope.of(context).donor?.showOnLedger ?? false;
     return SwitchTile(
-      title: 'Show my nickname on the ledger',
-      subtitle: 'Off means anonymous',
+      title: 'Join the leaderboard',
+      subtitle: 'Nickname and total, web only',
       icon: Icons.verified_outlined,
       value: show,
       onChanged: _busy ? null : _set,

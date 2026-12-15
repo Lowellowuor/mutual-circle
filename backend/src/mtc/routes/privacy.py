@@ -1,27 +1,22 @@
 """Kenya Data Protection Act (ODPC) subject-rights endpoints."""
 
 import asyncpg
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from mtc.audit.log import append_audit
+from mtc.auth.erasure import erase_personal_rows, erase_photos, lock_for_erasure
+from mtc.auth.requester import require_requester
 from mtc.db.main import get_conn
 from mtc.db.rls import requester_rls_scope, system_rls_scope
-from mtc.tokens.hmac import is_valid_token_format
 
 router = APIRouter(prefix="/privacy", tags=["privacy"])
 
-_IN_FLIGHT_STATUSES = ("verified", "submitted_to_partner")
-
-
-async def _require_token(x_token: str = Header(..., alias="X-Token")) -> str:
-    if not is_valid_token_format(x_token):
-        raise HTTPException(401, "Invalid token format")
-    return x_token
+_IN_FLIGHT_STATUSES = ("verified", "disbursing", "submitted_to_partner")
 
 
 @router.get("/export")
 async def export_subject_data(
-    token: str = Depends(_require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """ODPC Right of Access: export all records associated with the requester's token."""
@@ -30,6 +25,11 @@ async def export_subject_data(
         token,
     )
     async with requester_rls_scope(conn, token):
+        profile = await conn.fetchrow(
+            """SELECT nickname, area, main_need, consented_at, registered_at
+               FROM requester_profiles WHERE token_hash = $1""",
+            token,
+        )
         requests_rows = await conn.fetch(
             """SELECT id, type, category, amount_pence, tier, status, created_at, updated_at
                FROM requests WHERE token_hash = $1 ORDER BY created_at ASC""",
@@ -51,6 +51,21 @@ async def export_subject_data(
 
     return {
         "subject_token_hash": token,
+        "profile": (
+            {
+                "nickname": profile["nickname"],
+                "area": profile["area"],
+                "main_need": profile["main_need"],
+                "consented_at": profile["consented_at"].isoformat()
+                if profile["consented_at"]
+                else None,
+                "registered_at": profile["registered_at"].isoformat()
+                if profile["registered_at"]
+                else None,
+            }
+            if profile
+            else None
+        ),
         "household": (
             {
                 "household_size": household["household_size"],
@@ -102,7 +117,7 @@ async def export_subject_data(
 
 @router.post("/erase")
 async def erase_subject_data(
-    token: str = Depends(_require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """ODPC Right to Erasure: purge mutable PII/notifications while preserving immutable ledger entries."""
@@ -120,6 +135,8 @@ async def erase_subject_data(
         )
 
     async with conn.transaction():
+        await lock_for_erasure(conn, token, _IN_FLIGHT_STATUSES)
+        photos = await erase_personal_rows(conn, token)
         async with requester_rls_scope(conn, token):
             del_notifs = await conn.execute(
                 "DELETE FROM notifications WHERE token_hash = $1", token
@@ -151,6 +168,7 @@ async def erase_subject_data(
             target_hash=token,
         )
 
+    erase_photos(photos)
     return {
         "ok": True,
         "erased_notifications": int(del_notifs.split()[-1]),

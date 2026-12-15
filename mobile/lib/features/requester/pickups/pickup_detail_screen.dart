@@ -50,7 +50,10 @@ class PickupDetailScreen extends StatelessWidget {
             child: GlassTile(
               icon: Icons.place_outlined,
               title: p.locker.address,
-              subtitle: '${p.locker.area} · ${p.locker.hours}',
+              subtitle: [
+                p.locker.area,
+                p.locker.hours,
+              ].where((t) => t.isNotEmpty).join(' · '),
               trailing: const Icon(Icons.map_outlined),
               onTap: () async {
                 final ok = await Browser.openExternal(

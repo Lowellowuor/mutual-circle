@@ -145,8 +145,12 @@ async def reject_evidence(
             raise EvidenceConflict(f"Cannot reject in status '{req['status']}'")
 
         await conn.execute(
-            "UPDATE requests SET status = 'rejected', updated_at = now() WHERE id = $1",
+            """UPDATE requests
+               SET status = 'rejected', updated_at = now(),
+                   metadata = metadata || jsonb_build_object('decline_reason', $2::text)
+               WHERE id = $1""",
             request_id,
+            reason,
         )
         await append_audit(
             conn,

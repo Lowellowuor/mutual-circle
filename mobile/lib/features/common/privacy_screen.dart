@@ -17,14 +17,15 @@ class PrivacyScreen extends StatelessWidget {
     (
       Icons.lock_outline_rounded,
       'What we keep',
-      'Donors: nickname, email and gift history. People asking for help: nickname, phone number, '
+      'Donors: nickname, phone number and gift history. People asking for help: nickname, phone number, '
           'area, household size and requests. Phone numbers are stored encrypted and only used to send codes, tokens and PINs.',
     ),
     (
       Icons.visibility_off_outlined,
       'What we never share',
       'Donors never see who was helped. People helped never see who gave. '
-          'The public ledger shows amounts, categories and times only.',
+          'The public ledger shows amounts, categories and times, never names or nicknames. '
+          'Donors who choose it show their nickname and gift total on the web leaderboard.',
     ),
     (
       Icons.credit_card_off_outlined,
@@ -35,7 +36,7 @@ class PrivacyScreen extends StatelessWidget {
     (
       Icons.delete_outline_rounded,
       'Your choice',
-      'You can delete your account at any time in Settings.',
+      'You can delete your account in Settings. If you asked for help, any open request must finish first.',
     ),
     (
       Icons.gavel_outlined,

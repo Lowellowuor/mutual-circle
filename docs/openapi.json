@@ -466,9 +466,43 @@
             "title": "Amount Pence",
             "type": "integer"
           },
+          "campaign_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "enum": [
+                  "swap_bundle",
+                  "utility",
+                  "school_fee",
+                  "hospital_invoice"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
           "is_anonymous": {
             "default": true,
             "title": "Is Anonymous",
+            "type": "boolean"
+          },
+          "monthly": {
+            "default": false,
+            "title": "Monthly",
             "type": "boolean"
           },
           "opt_in_ledger": {
@@ -886,6 +920,50 @@
         "title": "MfaVerifyBody",
         "type": "object"
       },
+      "MonthlyBody": {
+        "properties": {
+          "amount_pence": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 100.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Pence"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
+          }
+        },
+        "title": "MonthlyBody",
+        "type": "object"
+      },
+      "NicknameBody": {
+        "properties": {
+          "nickname": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 _.'-]{1,19}$",
+            "title": "Nickname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "nickname"
+        ],
+        "title": "NicknameBody",
+        "type": "object"
+      },
       "OtpChallengeResponse": {
         "properties": {
           "expires_in_seconds": {
@@ -943,6 +1021,42 @@
         "title": "PaystackPayBody",
         "type": "object"
       },
+      "PhoneBody": {
+        "properties": {
+          "phone": {
+            "maxLength": 20,
+            "minLength": 9,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "PhoneBody",
+        "type": "object"
+      },
+      "PhoneCodeBody": {
+        "properties": {
+          "code": {
+            "pattern": "^\\d{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 20,
+            "minLength": 9,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "code"
+        ],
+        "title": "PhoneCodeBody",
+        "type": "object"
+      },
       "PledgeBody": {
         "properties": {
           "description": {
@@ -998,9 +1112,22 @@
           },
           "hashed_object_id": {
             "maxLength": 64,
-            "minLength": 4,
+            "minLength": 3,
             "title": "Hashed Object Id",
             "type": "string"
+          },
+          "institution": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution"
           }
         },
         "required": [
@@ -1061,6 +1188,44 @@
           "reference"
         ],
         "title": "RefundBody",
+        "type": "object"
+      },
+      "RegistrationBody": {
+        "properties": {
+          "area": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9 .,'/()-]{1,39}$",
+            "title": "Area",
+            "type": "string"
+          },
+          "consent": {
+            "const": true,
+            "title": "Consent",
+            "type": "boolean"
+          },
+          "household_size": {
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Household Size",
+            "type": "integer"
+          },
+          "main_need": {
+            "enum": [
+              "swap_bundle",
+              "utility",
+              "school_fee",
+              "hospital_invoice"
+            ],
+            "title": "Main Need",
+            "type": "string"
+          }
+        },
+        "required": [
+          "area",
+          "household_size",
+          "main_need",
+          "consent"
+        ],
+        "title": "RegistrationBody",
         "type": "object"
       },
       "RejectBody": {
@@ -1152,6 +1317,32 @@
             "minLength": 1,
             "title": "Bundle Category",
             "type": "string"
+          },
+          "household_size": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Household Size"
+          },
+          "locker_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locker Id"
           },
           "locker_location": {
             "maxLength": 80,
@@ -1318,6 +1509,31 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VerifiedTokenResponse": {
+        "description": "`token` is the derived id the web portal uses. New clients keep only\n`session_token`: it expires and can be signed out (POST /tokens/logout).",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "session_token": {
+            "title": "Session Token",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "session_token",
+          "expires_at"
+        ],
+        "title": "VerifiedTokenResponse",
         "type": "object"
       }
     },
@@ -5967,6 +6183,916 @@
         ]
       }
     },
+    "/api/v1/donors/me": {
+      "delete": {
+        "description": "Delete the donor account.\n\nThe profile, phone link, sessions, monthly gift and inbox go. Past gifts stay\nas accounting records under a random id that nothing connects to a person.",
+        "operationId": "delete_donor_api_v1_donors_me_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Delete Donor",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/api/v1/donors/me/campaigns": {
+      "get": {
+        "description": "Campaigns with live progress.\n\nThe public GET /campaigns shows only the figure staff entered: money coming\nin is for signed-in donors (see routes/stats.py).",
+        "operationId": "donor_campaigns_api_v1_donors_me_campaigns_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Donor Campaigns",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/api/v1/donors/me/home": {
+      "get": {
+        "operationId": "donor_home_api_v1_donors_me_home_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Donor Home",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/api/v1/donors/me/impact": {
+      "get": {
+        "operationId": "donor_impact_api_v1_donors_me_impact_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Donor Impact",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/api/v1/donors/me/monthly": {
+      "delete": {
+        "description": "Stop monthly giving and forget the saved card authorisation.",
+        "operationId": "cancel_monthly_api_v1_donors_me_monthly_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Cancel Monthly",
+        "tags": [
+          "donor-account"
+        ]
+      },
+      "get": {
+        "operationId": "get_monthly_api_v1_donors_me_monthly_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Get Monthly",
+        "tags": [
+          "donor-account"
+        ]
+      },
+      "patch": {
+        "description": "Change the amount, pause or resume.\n\nResuming keeps the day of the month and never charges for paused months.",
+        "operationId": "update_monthly_api_v1_donors_me_monthly_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonthlyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Update Monthly",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/api/v1/donors/me/notifications": {
+      "get": {
+        "operationId": "donor_notifications_api_v1_donors_me_notifications_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Donor Notifications",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/api/v1/donors/me/notifications/read-all": {
+      "patch": {
+        "operationId": "read_donor_notifications_api_v1_donors_me_notifications_read_all_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Read Donor Notifications",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
     "/api/v1/enrolment/metrics": {
       "get": {
         "operationId": "metrics_api_v1_enrolment_metrics_get",
@@ -7853,6 +8979,947 @@
         "summary": "Collection Callback",
         "tags": [
           "locker"
+        ]
+      }
+    },
+    "/api/v1/lockers": {
+      "get": {
+        "operationId": "lockers_api_v1_lockers_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Lockers",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/api/v1/me": {
+      "delete": {
+        "description": "Delete the account: the ODPC erasure, then sign out everywhere.\n\n409 while a request is in flight, exactly like POST /privacy/erase.",
+        "operationId": "delete_me_api_v1_me_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Delete Me",
+        "tags": [
+          "requester-account"
+        ]
+      },
+      "get": {
+        "operationId": "get_me_api_v1_me_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Get Me",
+        "tags": [
+          "requester-account"
+        ]
+      },
+      "patch": {
+        "operationId": "update_me_api_v1_me_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NicknameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Update Me",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/api/v1/me/helped": {
+      "get": {
+        "description": "What this requester has been helped with, over all their requests.",
+        "operationId": "my_helped_total_api_v1_me_helped_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "My Helped Total",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/api/v1/me/limits": {
+      "get": {
+        "operationId": "my_limits_api_v1_me_limits_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "My Limits",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/api/v1/me/phone/start": {
+      "post": {
+        "description": "Text a code to the new number.",
+        "operationId": "start_phone_change_api_v1_me_phone_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Start Phone Change",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/api/v1/me/phone/verify": {
+      "post": {
+        "description": "Check the code and move the account to the new number.",
+        "operationId": "verify_phone_change_api_v1_me_phone_verify_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneCodeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Verify Phone Change",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/api/v1/me/registration": {
+      "post": {
+        "description": "Save the registration answers. Consent is required and its time is kept.",
+        "operationId": "register_api_v1_me_registration_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "requester-account"
         ]
       }
     },
@@ -9833,6 +11900,106 @@
         ]
       }
     },
+    "/api/v1/pickups/mine": {
+      "get": {
+        "operationId": "my_pickups_api_v1_pickups_mine_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "My Pickups",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
     "/api/v1/pledges": {
       "post": {
         "operationId": "create_pledge_api_v1_pledges_post",
@@ -10717,6 +12884,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -11063,6 +13231,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -11171,6 +13340,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -11508,6 +13678,117 @@
         ]
       }
     },
+    "/api/v1/requests/{request_id}": {
+      "get": {
+        "description": "One of the requester's own requests, with its timeline.",
+        "operationId": "get_one_api_v1_requests__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Get One",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/v1/requests/{request_id}/collect": {
       "post": {
         "description": "Verify ownership + PIN, mark collected, notify, return.",
@@ -11518,6 +13799,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -11637,6 +13919,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -12686,6 +14969,130 @@
         ]
       }
     },
+    "/api/v1/stats/week": {
+      "get": {
+        "description": "The circle over the last 7 days. Carries money in, so donors and audit only.",
+        "operationId": "week_stats_api_v1_stats_week_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Donor-Session"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Week Stats",
+        "tags": [
+          "stats"
+        ]
+      }
+    },
     "/api/v1/surveys/aggregate": {
       "get": {
         "description": "Funder-facing aggregate stats.\n\nOnly counts buckets with >= MIN_AGGREGATE_BUCKET rows (k-anonymity).\nOnly includes surveys where consent_to_aggregate = TRUE.\nNo individual rows ever leave this endpoint.",
@@ -13446,6 +15853,107 @@
         ]
       }
     },
+    "/api/v1/tokens/logout": {
+      "post": {
+        "description": "End this sign-in on the server. The same token gets 401 from now on.",
+        "operationId": "logout_api_v1_tokens_logout_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
     "/api/v1/tokens/otp/request": {
       "post": {
         "description": "Send a 6-digit SMS verification code before issuing a requester X-Token.",
@@ -13567,7 +16075,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenResponse"
+                  "$ref": "#/components/schemas/VerifiedTokenResponse"
                 }
               }
             },
@@ -13700,15 +16208,17 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
           },
           "400": {
             "content": {
-              "application/json": {
+              "text/plain": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
@@ -13718,7 +16228,7 @@
           },
           "401": {
             "content": {
-              "application/json": {
+              "text/plain": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
@@ -13728,7 +16238,7 @@
           },
           "403": {
             "content": {
-              "application/json": {
+              "text/plain": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
@@ -13738,7 +16248,7 @@
           },
           "404": {
             "content": {
-              "application/json": {
+              "text/plain": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
@@ -13748,7 +16258,7 @@
           },
           "409": {
             "content": {
-              "application/json": {
+              "text/plain": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
@@ -13758,7 +16268,7 @@
           },
           "422": {
             "content": {
-              "application/json": {
+              "text/plain": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
@@ -13768,7 +16278,7 @@
           },
           "429": {
             "content": {
-              "application/json": {
+              "text/plain": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorEnvelope"
                 }
@@ -14863,6 +17373,494 @@
         ]
       }
     },
+    "/donor-auth/logout": {
+      "post": {
+        "operationId": "logout_donor_donor_auth_logout_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logout Donor",
+        "tags": [
+          "donor-auth"
+        ]
+      }
+    },
+    "/donor-auth/otp/request": {
+      "post": {
+        "operationId": "request_donor_otp_donor_auth_otp_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DonorPhoneBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Donor Otp",
+        "tags": [
+          "donor-auth"
+        ]
+      }
+    },
+    "/donor-auth/otp/verify": {
+      "post": {
+        "operationId": "verify_donor_otp_donor_auth_otp_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DonorVerifyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Donor Otp",
+        "tags": [
+          "donor-auth"
+        ]
+      }
+    },
+    "/donors/me": {
+      "delete": {
+        "description": "Delete the donor account.\n\nThe profile, phone link, sessions, monthly gift and inbox go. Past gifts stay\nas accounting records under a random id that nothing connects to a person.",
+        "operationId": "delete_donor_donors_me_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Donor",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/donors/me/campaigns": {
+      "get": {
+        "description": "Campaigns with live progress.\n\nThe public GET /campaigns shows only the figure staff entered: money coming\nin is for signed-in donors (see routes/stats.py).",
+        "operationId": "donor_campaigns_donors_me_campaigns_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Donor Campaigns",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/donors/me/home": {
+      "get": {
+        "operationId": "donor_home_donors_me_home_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Donor Home",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/donors/me/impact": {
+      "get": {
+        "operationId": "donor_impact_donors_me_impact_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Donor Impact",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/donors/me/monthly": {
+      "delete": {
+        "description": "Stop monthly giving and forget the saved card authorisation.",
+        "operationId": "cancel_monthly_donors_me_monthly_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Monthly",
+        "tags": [
+          "donor-account"
+        ]
+      },
+      "get": {
+        "operationId": "get_monthly_donors_me_monthly_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Monthly",
+        "tags": [
+          "donor-account"
+        ]
+      },
+      "patch": {
+        "description": "Change the amount, pause or resume.\n\nResuming keeps the day of the month and never charges for paused months.",
+        "operationId": "update_monthly_donors_me_monthly_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonthlyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Monthly",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/donors/me/notifications": {
+      "get": {
+        "operationId": "donor_notifications_donors_me_notifications_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Donor Notifications",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
+    "/donors/me/notifications/read-all": {
+      "patch": {
+        "operationId": "read_donor_notifications_donors_me_notifications_read_all_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Donor Notifications",
+        "tags": [
+          "donor-account"
+        ]
+      }
+    },
     "/enrolment/metrics": {
       "get": {
         "operationId": "metrics_enrolment_metrics_get",
@@ -15725,6 +18723,407 @@
         "summary": "Collection Callback",
         "tags": [
           "locker"
+        ]
+      }
+    },
+    "/lockers": {
+      "get": {
+        "operationId": "lockers_lockers_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lockers",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/me": {
+      "delete": {
+        "description": "Delete the account: the ODPC erasure, then sign out everywhere.\n\n409 while a request is in flight, exactly like POST /privacy/erase.",
+        "operationId": "delete_me_me_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Me",
+        "tags": [
+          "requester-account"
+        ]
+      },
+      "get": {
+        "operationId": "get_me_me_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Me",
+        "tags": [
+          "requester-account"
+        ]
+      },
+      "patch": {
+        "operationId": "update_me_me_patch",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NicknameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Me",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/me/helped": {
+      "get": {
+        "description": "What this requester has been helped with, over all their requests.",
+        "operationId": "my_helped_total_me_helped_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Helped Total",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/me/limits": {
+      "get": {
+        "operationId": "my_limits_me_limits_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Limits",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/me/phone/start": {
+      "post": {
+        "description": "Text a code to the new number.",
+        "operationId": "start_phone_change_me_phone_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Phone Change",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/me/phone/verify": {
+      "post": {
+        "description": "Check the code and move the account to the new number.",
+        "operationId": "verify_phone_change_me_phone_verify_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneCodeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Phone Change",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
+    "/me/registration": {
+      "post": {
+        "description": "Save the registration answers. Consent is required and its time is kept.",
+        "operationId": "register_me_registration_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "requester-account"
         ]
       }
     },
@@ -16845,6 +20244,46 @@
         ]
       }
     },
+    "/pickups/mine": {
+      "get": {
+        "operationId": "my_pickups_pickups_mine_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "My Pickups",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
     "/pledges": {
       "post": {
         "operationId": "create_pledge_pledges_post",
@@ -17265,6 +20704,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -17431,6 +20871,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -17479,6 +20920,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -17636,6 +21078,57 @@
         ]
       }
     },
+    "/requests/{request_id}": {
+      "get": {
+        "description": "One of the requester's own requests, with its timeline.",
+        "operationId": "get_one_requests__request_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get One",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/requests/{request_id}/collect": {
       "post": {
         "description": "Verify ownership + PIN, mark collected, notify, return.",
@@ -17646,6 +21139,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -17705,6 +21199,7 @@
             "name": "request_id",
             "required": true,
             "schema": {
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
               "title": "Request Id",
               "type": "string"
             }
@@ -18134,6 +21629,70 @@
         ]
       }
     },
+    "/stats/week": {
+      "get": {
+        "description": "The circle over the last 7 days. Carries money in, so donors and audit only.",
+        "operationId": "week_stats_stats_week_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Donor-Session"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Week Stats",
+        "tags": [
+          "stats"
+        ]
+      }
+    },
     "/surveys/aggregate": {
       "get": {
         "description": "Funder-facing aggregate stats.\n\nOnly counts buckets with >= MIN_AGGREGATE_BUCKET rows (k-anonymity).\nOnly includes surveys where consent_to_aggregate = TRUE.\nNo individual rows ever leave this endpoint.",
@@ -18464,6 +22023,47 @@
         ]
       }
     },
+    "/tokens/logout": {
+      "post": {
+        "description": "End this sign-in on the server. The same token gets 401 from now on.",
+        "operationId": "logout_tokens_logout_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "requester-account"
+        ]
+      }
+    },
     "/tokens/otp/request": {
       "post": {
         "description": "Send a 6-digit SMS verification code before issuing a requester X-Token.",
@@ -18525,7 +22125,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TokenResponse"
+                  "$ref": "#/components/schemas/VerifiedTokenResponse"
                 }
               }
             },
@@ -18598,8 +22198,10 @@
         "responses": {
           "200": {
             "content": {
-              "application/json": {
-                "schema": {}
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"

@@ -23,7 +23,7 @@ npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/types/api.d.ts
 
 | Caller | Credential | Header(s) |
 | :--- | :--- | :--- |
-| Requester | 16-hex token from `POST /tokens/otp/verify` (SMS code) | `X-Token` |
+| Requester | `session_token` from `POST /tokens/otp/verify` (SMS code); the older 16-hex `token` also works | `X-Token` |
 | Donor | Opaque session from `POST /donor-auth/otp/verify` (SMS code) | `X-Donor-Session` |
 | Staff (`enrolment`, `fulfilment`, `audit`) | JWT from `POST /staff/login` (8-hour session) | `Authorization: Bearer <jwt>` |
 | Partner | Per-request HMAC signature (recommended) or legacy signed key | `X-Partner-Id`, `X-Key-Id`, `X-Timestamp`, `X-Nonce`, `X-Signature`, or `X-Partner-Key` |
@@ -40,7 +40,7 @@ Every error from a handled path returns:
 { "ok": false, "reason": "human-readable message", "status": 409 }
 ```
 
-Validation failures (`422`) add an `errors` array with the Pydantic detail. Common statuses:
+Some errors add a `message` to show to people (then `reason` is a code) and extra fields such as `retry_after_days`. Waits on a `429` are also sent as `Retry-After`. Validation failures (`422`) add an `errors` array with the Pydantic detail; do not show those to people. Common statuses:
 
 | Status | Meaning |
 | :--- | :--- |
@@ -72,8 +72,8 @@ Breaches return `429`.
 
 **Requester (food bundle)**
 
-1. `POST /tokens` with `{"phone": "+2547..."}` returns `{"token": "..."}`.
-2. `POST /requests/swap` with `X-Token` returns a request and a 4-digit locker PIN.
+1. `POST /tokens/otp/request`, then `POST /tokens/otp/verify`, for the `session_token`.
+2. `GET /lockers`, then `POST /requests/swap` with `X-Token`, returns a request and a 6-digit locker PIN. `GET /pickups/mine` shows it again.
 3. The requester collects at the locker using the PIN. `POST /requests/{id}/collect` (or the locker webhook) marks it `collected`.
 
 **Requester (bill)**
@@ -88,6 +88,8 @@ Breaches return `429`.
 2. `POST /donations` (or `/pledges`) with `X-Donor-Session`.
 3. `POST /donations/{id}/pay` returns a Paystack `authorization_url`; redirect the browser there.
 4. After checkout, call `GET /payments/verify/{reference}` from the return page.
+
+**Signing out and deleting an account.** Requesters: `POST /tokens/logout`, `DELETE /me`. Donors: `POST /donor-auth/logout`, `DELETE /donors/me`.
 
 ## Webhooks you receive or expose
 

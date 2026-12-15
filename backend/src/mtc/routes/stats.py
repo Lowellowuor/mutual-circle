@@ -151,3 +151,33 @@ async def distribution_stats(conn: asyncpg.Connection = Depends(get_conn)):
             },
         ],
     }
+
+
+@router.get("/week")
+async def week_stats(
+    response: Response,
+    _viewer: str = Depends(require_donor_or_staff),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """The circle over the last 7 days. Carries money in, so donors and audit only."""
+    given = await conn.fetchval(
+        """SELECT COALESCE(SUM(amount_pence), 0)::bigint FROM donor_contributions
+           WHERE status = 'paid' AND created_at >= now() - interval '7 days'"""
+    )
+    # Erased requests all carry the same token, so each counts as its own family.
+    row = await conn.fetchrow(
+        """SELECT COUNT(DISTINCT CASE WHEN r.token_hash = 'REDACTED' THEN r.id::text
+                                      ELSE r.token_hash END) AS families,
+                  COUNT(DISTINCT r.id) FILTER (WHERE r.category = 'utility') AS tokens,
+                  COUNT(DISTINCT r.id) FILTER (WHERE r.type = 'swap') AS bundles
+           FROM request_status_history h JOIN requests r ON r.id = h.request_id
+           WHERE h.status IN ('fulfilled', 'collected') AND h.status = r.status
+             AND h.changed_at >= now() - interval '7 days'"""
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return {
+        "given_pence": int(given),
+        "families_helped": int(row["families"]),
+        "tokens_sent": int(row["tokens"]),
+        "bundles_collected": int(row["bundles"]),
+    }

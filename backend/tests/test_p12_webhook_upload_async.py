@@ -8,7 +8,7 @@ from mtc.config import settings
 from mtc.db.main import get_pool
 from mtc.main import app
 from mtc.passwords import hash_secret, verify_secret
-from mtc.storage.evidence import _EVIDENCE_DIR
+from mtc.storage import evidence as evidence_storage
 from mtc.tokens.hmac import issue_token
 
 
@@ -62,7 +62,9 @@ async def test_locker_callback_is_scoped_by_locker_and_uses_6_digit_pin(monkeypa
 @pytest.mark.asyncio
 async def test_evidence_upload_enforces_magic_bytes_streaming_cap_and_encryption(
     monkeypatch,
+    tmp_path,
 ):
+    monkeypatch.setattr(evidence_storage, "_EVIDENCE_DIR", tmp_path)
     monkeypatch.setattr(settings, "evidence_max_size_mb", 1)
     tok = issue_token("+254799887766")
     pool = await get_pool()
@@ -105,7 +107,7 @@ async def test_evidence_upload_enforces_magic_bytes_streaming_cap_and_encryption
         fname = ok.json()["filename"]
         assert fname.endswith(".jpg.enc")
 
-        on_disk = (_EVIDENCE_DIR / fname).read_bytes()
+        on_disk = (tmp_path / fname).read_bytes()
         assert b"JFIF_PAYLOAD_" not in on_disk
 
         fetched = await client.get(

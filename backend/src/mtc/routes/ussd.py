@@ -4,6 +4,7 @@ import logging
 
 import asyncpg
 from fastapi import APIRouter, Depends, Form
+from fastapi.responses import PlainTextResponse
 
 from mtc.crypto import encrypt_phone, hash_phone
 from mtc.db.main import get_conn
@@ -13,7 +14,7 @@ from mtc.requests_.pool import create_pool
 from mtc.requests_.swap import create_swap
 from mtc.sms.webhook_guard import mask_phone, verify_at_webhook
 from mtc.tokens.hmac import resolve_requester_token
-from mtc.vouchers.verify_pin import verify_and_redeem_pin
+from mtc.vouchers.verify_pin import PinLockedError, verify_and_redeem_pin
 
 logger = logging.getLogger(__name__)
 router = APIRouter(
@@ -21,7 +22,17 @@ router = APIRouter(
 )
 
 
-@router.post("")
+def _household_size(text: str) -> int:
+    """ValueError for anything that is not a size the other channels accept."""
+    size = int(text)
+    if not 1 <= size <= 20:
+        raise ValueError("household size out of range")
+    return size
+
+
+# Africa's Talking only reads plain text that starts with CON or END. A JSON string
+# would arrive quoted, and the session would fail.
+@router.post("", response_class=PlainTextResponse)
 async def ussd_inbound(
     sessionId: str = Form(...),
     serviceCode: str = Form(...),
@@ -102,7 +113,10 @@ async def ussd_inbound(
     # --- COLLECTION FLOW (4 *) ---
     if parts[0] == "4" and len(parts) == 2:
         pin = parts[1]
-        result = await verify_and_redeem_pin(conn, pin, source_hint="ussd")
+        try:
+            result = await verify_and_redeem_pin(conn, pin, source_hint="ussd")
+        except PinLockedError:
+            return "END Too many wrong PINs. Please try again later."
         if not result:
             return "END Invalid or expired PIN. Please try again."
         return "END Collection confirmed. Thank you!"
@@ -125,7 +139,7 @@ async def ussd_inbound(
             if not loc or not bundle:
                 return "END Invalid selection."
             try:
-                size = int(parts[3])
+                size = _household_size(parts[3])
                 await conn.execute(
                     "INSERT INTO household_declarations (token_hash, household_size) VALUES ($1, $2) ON CONFLICT (token_hash) DO UPDATE SET household_size = EXCLUDED.household_size",
                     token,
@@ -176,7 +190,7 @@ async def ussd_inbound(
     # --- FAMILY FLOW (5 *) ---
     if parts[0] == "5" and len(parts) == 2:
         try:
-            size = int(parts[1])
+            size = _household_size(parts[1])
             await conn.execute(
                 "INSERT INTO household_declarations (token_hash, household_size) VALUES ($1, $2) ON CONFLICT (token_hash) DO UPDATE SET household_size = EXCLUDED.household_size",
                 token,

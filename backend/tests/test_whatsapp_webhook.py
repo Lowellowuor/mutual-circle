@@ -97,3 +97,14 @@ async def test_status_command_no_requests(client, clean_wa_state, configured):
     r = await client.post("/whatsapp/webhook", data=params, headers={"X-Twilio-Signature": sig})
     assert r.status_code == 200
     assert "no active requests" in r.text.lower()
+
+
+async def test_phone_number_is_not_stored_in_clear_text(client, clean_wa_state, configured):
+    params = {"From": "whatsapp:+254700000004", "Body": "MENU", "MessageSid": "SM_hash_1"}
+    sig = _sign(params, "test_auth_token_123", "http://test/whatsapp/webhook")
+    await client.post("/whatsapp/webhook", data=params, headers={"X-Twilio-Signature": sig})
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        caller = await conn.fetchval("SELECT caller_id FROM idempotency_keys")
+    assert caller
+    assert "700000004" not in caller

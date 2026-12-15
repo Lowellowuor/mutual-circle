@@ -136,6 +136,12 @@ async def mark_paid(conn: asyncpg.Connection, payment: Any, tx: dict[str, Any]) 
             row["target_id"],
         )
 
+        if table == "donor_contributions" and result != "UPDATE 0":
+            # Imported here because monthly.py builds on this module.
+            from mtc.paystack.monthly import on_gift_paid
+
+            await on_gift_paid(conn, row["target_id"], payment, tx)
+
         # Phase 2.4/2.5: money-in posts to the double-entry journal.
         # Pledges use a distinct category so reconcile can split them
         # without joining back to the pledges table on every read.

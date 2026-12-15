@@ -47,6 +47,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 | :--- | :--- | :--- |
 | `ENVIRONMENT` | | `development` (default), `staging`, `production` |
 | `DATABASE_URL_MAIN` | yes | `postgresql://user:pass@host/db`; add `?sslmode=require` for Neon or any remote host |
+| `DATABASE_URL_BACKUP` | backups only | Read only by `scripts/backup.sh`, never by the app. A separate role with `BYPASSRLS`; see [Backups](#backups). Keep it on the machine that makes the backups. |
 | `JWT_SECRET` | prod | Signs staff session JWTs |
 | `LEDGER_HMAC_KEY` | prod | Keys the ledger hash chain. Never change after launch without a migration plan. |
 | `TOKEN_HMAC_KEY_CURRENT` | prod | Derives requester tokens. Do not change after launch (see [auth.md](./auth.md#key-rotation)). |
@@ -88,25 +89,73 @@ Check what you are connected as. Both columns must be `f`:
 SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user;
 ```
 
-**Optional role `mtc_rls_scoped`.** Requester queries switch to this non-login role, which has privileges on the five RLS tables only. Migration 032 creates it when the app role has `CREATEROLE`. Otherwise the migration prints a notice and continues, and requester isolation is still enforced on the app role by `FORCE ROW LEVEL SECURITY`. To have the extra layer on a server without `CREATEROLE`, an admin pre-creates the role **before** `alembic upgrade head`:
+**Optional role `mtc_rls_scoped`.** Queries made for a signed-in requester or donor switch to this non-login role, which has privileges on the row-secured tables only. Migration 032 creates it when the app role has `CREATEROLE`. Otherwise the migration prints a notice and continues, and requester isolation is still enforced on the app role by `FORCE ROW LEVEL SECURITY`. To have the extra layer on a server without `CREATEROLE`, an admin pre-creates the role **before** `alembic upgrade head`:
 
 ```sql
 CREATE ROLE mtc_rls_scoped NOLOGIN;
 GRANT mtc_rls_scoped TO mtc_app;
 ```
 
-If the migrations have already run, also grant the table privileges that 032 skipped, as the table owner:
+If the migrations have already run, also grant the table privileges that the migrations skipped, as the table owner:
 
 ```sql
 GRANT SELECT, INSERT, UPDATE, DELETE
-  ON requests, notifications, vouchers, staff_sessions, partner_keys TO mtc_rls_scoped;
+  ON requests, notifications, vouchers, staff_sessions, partner_keys,
+     requester_profiles, donor_monthly_plans, donor_notifications TO mtc_rls_scoped;
+GRANT SELECT, INSERT ON request_status_history, pickup_pins TO mtc_rls_scoped;
 ```
 
 The role is optional only for a normal app role. If your provider gives you a login that has `BYPASSRLS` and you cannot change it, `mtc_rls_scoped` is what makes isolation work, so make sure it exists.
 
+## Backups
+
+`backend/scripts/backup.sh` writes a compressed `pg_dump` and checks that it can be read back. It uses `DATABASE_URL_BACKUP` only. The app's own user cannot make a full backup: row-level security is forced on it, so the script refuses that user, and any role without `BYPASSRLS`.
+
+**1. Create the backup role** once, as a database admin. It can read everything and change nothing:
+
+```sql
+CREATE ROLE mtc_backup LOGIN PASSWORD '<generate-one>' BYPASSRLS NOSUPERUSER;
+GRANT pg_read_all_data TO mtc_backup;
+```
+
+If your provider does not let you create a `BYPASSRLS` role, use its admin role here. Never give this role to the app.
+
+**2. Run it** on a machine that is not the app server, with `psql` and `pg_dump` at least as new as the server:
+
+```bash
+export DATABASE_URL_BACKUP='postgresql://mtc_backup:<password>@<direct-host>/mtc_main?sslmode=require'
+backend/scripts/backup.sh /var/backups/mutual-circle
+```
+
+Use the direct host, not a connection pooler (on Neon, the host without `-pooler`).
+
+| Setting | Meaning |
+| :--- | :--- |
+| `BACKUP_DIR` | Where dumps go when no directory is given. Default `backend/backups`, which git and Docker ignore. |
+| `BACKUP_KEEP_DAYS` | Deletes this script's own dumps older than this many days. Unset keeps everything. |
+
+**3. Schedule it.** Put the variables in a file that only the backup user can read (`chmod 600`), then in cron:
+
+```cron
+15 2 * * * . /etc/mutual-circle/backup.env && /srv/mutual-circle/backend/scripts/backup.sh >> /var/log/mtc-backup.log 2>&1
+```
+
+The file must `export` the variables. The script exits non-zero when anything fails, so alert on that.
+
+**4. Protect the files.** Dumps hold encrypted phone numbers and request details. Files are created readable by their owner only. Encrypt any copy that leaves the machine, and store `MESSAGING_ENCRYPTION_KEY` somewhere else: phone numbers cannot be read without it. Someone who deletes their account is still in older dumps, so keep dumps no longer than your privacy notice allows, and repeat recent erasures after a restore.
+
+**5. Test a restore** regularly, into an empty scratch database:
+
+```bash
+createdb mtc_restore_test
+pg_restore --no-owner --exit-on-error -d mtc_restore_test mtc-<date>.dump
+```
+
+Then follow [runbooks.md](./runbooks.md#10-backup-and-restore).
+
 ## Backend targets
 
-All targets run the same image and the same start command: `alembic upgrade head`, then Uvicorn. **Always run the worker as well as the API**, or SMS and housekeeping will not run.
+All targets run the same image and the same start command: `alembic upgrade head`, then Uvicorn. **Always run the worker as well as the API**, or SMS, housekeeping, monthly gifts and the release of uncollected bundles will not run.
 
 | Target | Config | Notes |
 | :--- | :--- | :--- |
@@ -174,4 +223,4 @@ In the Paystack dashboard, **Test mode** → Settings → API Keys & Webhooks �
 - **Windows port 8000 stuck in LISTEN:** stop Uvicorn with Ctrl+C. `Stop-Process` can leave the port bound for hours; a reboot is the reliable fix. The integration test uses port 8010 for this reason.
 - **Stale bytecode:** if source changes seem ignored, delete `__pycache__` under `backend/src` and restart.
 - **`/health` reports `version: 0.6.0`** while the OpenAPI schema reports `1.0.0`; the strings in `main.py` have not been updated together.
-- **Docker Compose:** the worker waits for the API healthcheck, so first startup can take a short while.
+- **Docker Compose** starts Postgres, then the one-off `migrate` service, then the API and the worker once migrations have finished, so first startup can take a short while.

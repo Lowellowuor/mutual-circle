@@ -6,6 +6,7 @@ import hmac
 import asyncpg
 
 from mtc.config import settings
+from mtc.crypto import hash_phone
 
 TOKEN_LENGTH = 16
 
@@ -42,16 +43,40 @@ def candidate_tokens(phone: str) -> list[str]:
 
 
 async def resolve_requester_token(conn: asyncpg.Connection, phone: str) -> str:
-    """Resolve an existing requester token across current/previous weekly salts, defaulting to current."""
+    """The requester id for a phone: the account it has now, or a free id.
+
+    The phone's own account always wins, so an account keeps its id when its
+    number changes or is typed in another format. Otherwise the id is derived
+    from the phone (current or previous salt). If that id belongs to an account
+    that has moved to another number, the phone has a new owner: they get a
+    fresh id, never the old account.
+    """
+    existing = await conn.fetchval(
+        "SELECT token_hash FROM requesters WHERE phone_hash = $1", hash_phone(phone)
+    )
+    if existing:
+        return existing
     tokens = candidate_tokens(phone)
-    if len(tokens) > 1:
-        existing = await conn.fetchval(
-            "SELECT token_hash FROM requesters WHERE token_hash = ANY($1::text[]) LIMIT 1",
-            tokens,
-        )
-        if existing:
-            return existing
-    return tokens[0]
+    rows = await conn.fetch(
+        """SELECT token_hash, phone_changed_at IS NOT NULL AS moved
+           FROM requesters WHERE token_hash = ANY($1::text[])""",
+        tokens,
+    )
+    moved = {r["token_hash"]: r["moved"] for r in rows}
+    for token in tokens:
+        if moved.get(token) is False:
+            return token
+    for token in tokens:
+        if token not in moved:
+            return token
+    n = 1
+    while True:
+        token = derive_token(f"{phone}|{n}", current_weekly_salt())
+        if not await conn.fetchval(
+            "SELECT 1 FROM requesters WHERE token_hash = $1", token
+        ):
+            return token
+        n += 1
 
 
 def is_valid_token_format(token: str) -> bool:

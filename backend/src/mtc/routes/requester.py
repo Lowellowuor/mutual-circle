@@ -2,13 +2,15 @@
 
 import logging
 import re
-from pathlib import Path
+from pathlib import Path as FilePath
+from typing import Annotated
 
 import asyncpg
-from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Path, UploadFile
 from pydantic import BaseModel, Field, model_validator
 
 from mtc import idempotency
+from mtc.auth.requester import require_requester
 from mtc.config import settings
 from mtc.db.main import get_conn
 from mtc.db.rls import requester_rls_scope
@@ -16,10 +18,12 @@ from mtc.passwords import verify_secret
 from mtc.rate_limit.counter import RateLimitExceeded, consume_quota
 from mtc.requests_.lifecycle import (
     WithdrawNotAllowed,
+    get_request,
     list_requests,
     request_exists,
     withdraw_request,
 )
+from mtc.requests_.pickups import get_locker
 from mtc.requests_.pool import BillCooldownError, create_pool
 from mtc.requests_.swap import SwapCooldownError, check_swap_cooldown, create_swap
 from mtc.storage.evidence import (
@@ -27,17 +31,13 @@ from mtc.storage.evidence import (
     read_and_validate_evidence,
     store_encrypted_evidence,
 )
-from mtc.tokens.hmac import is_valid_token_format
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/requests", tags=["requests"])
 
-
-async def require_token(x_token: str = Header(..., alias="X-Token")) -> str:
-    if not is_valid_token_format(x_token):
-        raise HTTPException(401, "Invalid token format")
-    return x_token
+# Anything that is not a UUID is a 422 here rather than a database error.
+RequestId = Annotated[str, Path(pattern=r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")]
 
 
 async def _raise_not_owned(conn: asyncpg.Connection, request_id: str) -> None:
@@ -65,12 +65,18 @@ async def _mark_collected(
 class SwapBody(BaseModel):
     bundle_category: str = Field(..., min_length=1, max_length=80)
     locker_location: str = Field(..., min_length=1, max_length=80)
+    # Optional. A locker from GET /lockers; it then decides the location.
+    locker_id: str | None = Field(None, min_length=1, max_length=40)
+    # Optional. Who this bundle is for. Saved as the household size.
+    household_size: int | None = Field(None, ge=1, le=20)
 
 
 class PoolBody(BaseModel):
     category: str = Field(..., pattern="^(utility|school_fee|hospital_invoice)$")
-    hashed_object_id: str = Field(..., min_length=4, max_length=64)
+    hashed_object_id: str = Field(..., min_length=3, max_length=64)
     amount_pence: int = Field(..., gt=0, le=100_000_000)
+    # Optional. The school or hospital, as the requester wrote it.
+    institution: str | None = Field(None, min_length=2, max_length=80)
 
     @model_validator(mode="after")
     def _validate_object_format(self):
@@ -81,8 +87,8 @@ class PoolBody(BaseModel):
         # photo + automated plausibility).
         patterns = {
             "utility": r"^\d{8,12}$",
-            "school_fee": r"^[A-Z0-9]{6,10}$",
-            "hospital_invoice": r"^[A-Z0-9-]{4,12}$",
+            "school_fee": r"^(?=.*[A-Z0-9])[A-Z0-9/-]{3,20}$",
+            "hospital_invoice": r"^(?=.*[A-Z0-9])[A-Z0-9/-]{3,20}$",
         }
         pattern = patterns[self.category]
         if not re.fullmatch(pattern, self.hashed_object_id):
@@ -96,7 +102,7 @@ class PoolBody(BaseModel):
 @router.post("/swap")
 async def create_swap_route(
     body: SwapBody,
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
@@ -105,6 +111,12 @@ async def create_swap_route(
         return cached
 
     try:
+        location = body.locker_location
+        if body.locker_id:
+            locker = await get_locker(conn, body.locker_id)
+            if locker is None:
+                raise HTTPException(422, "Choose a locker from the list")
+            location = locker["name"]
         try:
             await consume_quota(conn, token_hash=token, value_pence=0)
         except RateLimitExceeded as e:
@@ -112,11 +124,16 @@ async def create_swap_route(
                 429,
                 detail={
                     "reason": e.reason,
+                    "message": "You have reached today's limit. Try again tomorrow.",
                     "count": e.count,
                     "value_pence": e.value_pence,
                 },
             )
         await check_swap_cooldown(conn, token, cooldown_days=7)
+        if body.household_size:
+            await set_household(
+                HouseholdBody(household_size=body.household_size), token, conn
+            )
         hh = await conn.fetchval(
             "SELECT household_size FROM household_declarations WHERE token_hash = $1",
             token,
@@ -125,8 +142,9 @@ async def create_swap_route(
             conn,
             token_hash=token,
             bundle_category=body.bundle_category,
-            locker_location=body.locker_location,
+            locker_location=location,
             household_size=hh,
+            locker_id=body.locker_id,
         )
         await idempotency.complete(conn, idempotency_key, "swap", token, response)
         return response
@@ -134,7 +152,11 @@ async def create_swap_route(
         await idempotency.release(conn, idempotency_key, "swap", token)
         raise HTTPException(
             429,
-            detail={"reason": "swap_cooldown", "retry_after_days": e.retry_after_days},
+            detail={
+                "reason": "swap_cooldown",
+                "message": "You can ask for one bundle a week.",
+                "retry_after_days": e.retry_after_days,
+            },
         )
     except HTTPException:
         await idempotency.release(conn, idempotency_key, "swap", token)
@@ -147,7 +169,7 @@ async def create_swap_route(
 @router.post("/pool")
 async def create_pool_route(
     body: PoolBody,
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
@@ -163,6 +185,7 @@ async def create_pool_route(
                 429,
                 detail={
                     "reason": e.reason,
+                    "message": "You have reached today's limit. Try again tomorrow.",
                     "count": e.count,
                     "value_pence": e.value_pence,
                 },
@@ -173,6 +196,7 @@ async def create_pool_route(
             category=body.category,
             hashed_object_id=body.hashed_object_id,
             amount_pence=body.amount_pence,
+            institution=(body.institution or "").strip() or None,
         )
         await idempotency.complete(conn, idempotency_key, "pool", token, response)
         return response
@@ -182,6 +206,7 @@ async def create_pool_route(
             429,
             detail={
                 "reason": "bill_object_cooldown",
+                "message": "This bill was already sent in the last month.",
                 "retry_after_days": e.cooldown_days,
             },
         )
@@ -198,7 +223,7 @@ async def create_pool_route(
 
 @router.get("/mine")
 async def list_mine(
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     return {"requests": await list_requests(conn, token_hash=token)}
@@ -206,8 +231,8 @@ async def list_mine(
 
 @router.post("/{request_id}/withdraw")
 async def withdraw_route(
-    request_id: str,
-    token: str = Depends(require_token),
+    request_id: RequestId,
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     try:
@@ -222,7 +247,7 @@ async def withdraw_route(
 
 @router.get("/vouchers/mine", tags=["vouchers"])
 async def list_my_vouchers(
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     from mtc.vouchers.issue import list_vouchers_for_token
@@ -237,9 +262,9 @@ class MatchInterestBody(BaseModel):
 
 @router.post("/match/{request_id}/interest")
 async def express_interest(
-    request_id: str,
+    request_id: RequestId,
     body: MatchInterestBody,
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Express interest in an opportunity (The Match). Requires opt-in disclosure."""
@@ -266,7 +291,7 @@ class HouseholdBody(BaseModel):
 @router.post("/household")
 async def set_household(
     body: HouseholdBody,
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     row = await conn.fetchrow(
@@ -288,7 +313,7 @@ async def set_household(
 
 @router.get("/household")
 async def get_household(
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     row = await conn.fetchrow(
@@ -313,9 +338,9 @@ class CollectBody(_BaseModel):
 
 @router.post("/{request_id}/collect")
 async def collect_route(
-    request_id: str,
+    request_id: RequestId,
     body: CollectBody,
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Verify ownership + PIN, mark collected, notify, return."""
@@ -378,7 +403,7 @@ class CollectByPinBody(_BaseModel):
 @router.post("/collect")
 async def collect_by_pin_route(
     body: CollectByPinBody,
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Confirm collection using PIN only. Finds most recent matching swap."""
@@ -481,21 +506,22 @@ _ALLOWED_EVIDENCE_MIME = {
 
 # Storage root: backend/uploads/evidence
 # Path math: this file → mtc/routes/requester.py → parent.parent.parent.parent → backend/
-_BACKEND_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+_BACKEND_ROOT = FilePath(__file__).resolve().parent.parent.parent.parent
 _EVIDENCE_DIR = _BACKEND_ROOT / settings.evidence_storage_dir
 
 
 @router.post("/pool/{request_id}/evidence")
 async def upload_pool_evidence(
-    request_id: str,
+    request_id: RequestId,
     file: UploadFile = File(...),
-    token: str = Depends(require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Upload bill photo evidence (streaming size cap + magic-byte check + encrypted at rest)."""
     async with requester_rls_scope(conn, token):
         row = await conn.fetchrow(
-            "SELECT id, tier, status, type FROM requests WHERE id = $1 AND token_hash = $2",
+            "SELECT id, tier, status, type, evidence_photo_path FROM requests "
+            "WHERE id = $1 AND token_hash = $2",
             request_id,
             token,
         )
@@ -503,9 +529,16 @@ async def upload_pool_evidence(
         await _raise_not_owned(conn, request_id)
     if row["type"] != "pool":
         raise HTTPException(400, "Only pool requests accept evidence")
-    if row["tier"] != 2:
-        raise HTTPException(400, "Only Tier 2 requests require photo evidence")
-    if row["status"] != "pending_evidence":
+    if row["tier"] not in (2, 3):
+        raise HTTPException(400, "Only Tier 2 and Tier 3 requests take a bill photo")
+    # Tier 2 waits for the photo. Tier 3 is already being checked by staff, who
+    # need to see the bill, so its one photo is accepted during that check.
+    tier3_first_photo = (
+        row["tier"] == 3
+        and row["status"] == "pending_check"
+        and not row["evidence_photo_path"]
+    )
+    if row["status"] != "pending_evidence" and not tier3_first_photo:
         raise HTTPException(
             409,
             f"Request is in status '{row['status']}', not awaiting evidence",
@@ -562,8 +595,8 @@ async def upload_pool_evidence(
 
 @router.get("/pool/{request_id}/evidence")
 async def get_pool_evidence(
-    request_id: str,
-    token: str = Depends(require_token),
+    request_id: RequestId,
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Serve the decrypted evidence photo back to the requester who uploaded it."""
@@ -586,3 +619,18 @@ async def get_pool_evidence(
         raise HTTPException(404, "Evidence file missing on disk")
 
     return Response(content=data, media_type=media_type)
+
+
+# Declared last, so it never captures /mine, /household or /vouchers/mine.
+@router.get("/{request_id}")
+async def get_one(
+    request_id: RequestId,
+    token: str = Depends(require_requester),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """One of the requester's own requests, with its timeline."""
+    found = await get_request(conn, token_hash=token, request_id=request_id)
+    if found is None:
+        # The same answer whether it is missing or someone else's.
+        raise HTTPException(404, "Request not found")
+    return found

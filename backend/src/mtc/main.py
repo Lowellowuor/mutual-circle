@@ -21,6 +21,8 @@ from mtc.routes.admin_staff import router as admin_staff_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
 from mtc.routes.delivery_reports import router as delivery_reports_router
+from mtc.routes.donor_account import router as donor_account_router
+from mtc.routes.donor_auth import router as donor_auth_router
 from mtc.routes.donors import router as donors_router
 from mtc.routes.enrolment import router as enrolment_router
 from mtc.routes.evidence_access import router as evidence_access_router
@@ -30,6 +32,7 @@ from mtc.routes.institutional import router as institutional_router
 from mtc.routes.ledger_anchors import router as ledger_anchors_router
 from mtc.routes.ledger_public import router as ledger_public_router
 from mtc.routes.locker import router as locker_router
+from mtc.routes.me import router as me_router
 from mtc.routes.notifications import router as notifications_router
 from mtc.routes.opportunities import router as opportunities_router
 from mtc.routes.partner import router as partner_router
@@ -233,10 +236,15 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     consistent JSON envelope instead of FastAPI's default ``{"detail": ...}``.
     HTTP status codes preserved so clients can still branch on 4xx/5xx.
     """
-    reason = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+    extra: dict[str, object] = {}
+    if isinstance(exc.detail, dict):
+        # Structured errors: {"reason": code, "message": text to show, ...}
+        extra = {k: v for k, v in exc.detail.items() if k not in ("ok", "status")}
+    reason = str(extra.get("reason") or exc.detail)
     return JSONResponse(
         status_code=exc.status_code,
-        content={"ok": False, "reason": reason, "status": exc.status_code},
+        content={**extra, "ok": False, "reason": reason, "status": exc.status_code},
+        headers=exc.headers,
     )
 
 
@@ -316,6 +324,7 @@ app.include_router(partner_router)
 app.include_router(enrolment_router)
 app.include_router(campaigns_router)
 app.include_router(donors_router)
+app.include_router(donor_auth_router)
 app.include_router(pledges_router)
 app.include_router(institutional_router)
 app.include_router(webhooks_router)
@@ -339,6 +348,8 @@ app.include_router(sms_router)
 app.include_router(ussd_router)
 app.include_router(whatsapp_router)
 app.include_router(locker_router)
+app.include_router(me_router)
+app.include_router(donor_account_router)
 app.include_router(privacy_router)
 app.include_router(observability_router)
 app.include_router(v1_router)

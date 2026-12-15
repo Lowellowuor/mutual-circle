@@ -149,3 +149,53 @@ async def test_ussd_check_status_shows_swaps_and_bills(kind, amount, expected):
         async with pool.acquire() as conn:
             await conn.execute("DELETE FROM requests WHERE token_hash = $1", tok)
             await conn.execute("DELETE FROM requesters WHERE token_hash = $1", tok)
+
+
+async def _ussd(phone: str, text: str) -> str:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        r = await client.post(
+            "/ussd",
+            data={
+                "sessionId": "s1",
+                "serviceCode": "*1#",
+                "phoneNumber": phone,
+                "text": text,
+            },
+        )
+    assert r.status_code == 200
+    return r.text
+
+
+async def test_ussd_says_so_when_pins_are_locked():
+    """Too many wrong PINs used to end the session with a server error."""
+    phone = f"+2547{uuid4().int % 90000000 + 10000000}"
+    pool = await get_pool()
+    try:
+        replies = [await _ussd(phone, "4*000000") for _ in range(4)]
+        assert "Invalid or expired PIN" in replies[0]
+        assert "Too many wrong PINs" in replies[-1]
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("DELETE FROM pin_lockouts")
+            await conn.execute(
+                "DELETE FROM requesters WHERE token_hash = $1", issue_token(phone)
+            )
+
+
+@pytest.mark.parametrize("size", ["0", "21", "-3", "9999999999", "x"])
+async def test_ussd_household_size_is_checked(size):
+    phone = f"+2547{uuid4().int % 90000000 + 10000000}"
+    tok = issue_token(phone)
+    pool = await get_pool()
+    try:
+        assert await _ussd(phone, f"5*{size}") == "END Invalid number."
+        assert await _ussd(phone, f"1*1*1*{size}") == "END Invalid number."
+        async with pool.acquire() as conn:
+            assert not await conn.fetchval(
+                "SELECT 1 FROM household_declarations WHERE token_hash = $1", tok
+            )
+    finally:
+        async with pool.acquire() as conn:
+            await conn.execute("DELETE FROM requesters WHERE token_hash = $1", tok)

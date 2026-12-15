@@ -25,7 +25,7 @@ Constant: `TIER_3_THRESHOLD_PENCE = 500_000`.
 
 ## Flows
 
-**Swap (food bundle), Tier 1.** Created as `verified` with a 4-digit locker PIN. The requester collects with the PIN, or the locker reports it through a webhook, and the request becomes `collected`. See [api.md](./api.md).
+**Swap (food bundle), Tier 1.** Created as `verified` with a 6-digit locker PIN, held for 7 days. The requester collects with the PIN, or the locker reports it through a webhook, and the request becomes `collected`. See [api.md](./api.md).
 
 **Pool request, Tier 2 (under KES 5,000).**
 
@@ -37,8 +37,9 @@ Constant: `TIER_3_THRESHOLD_PENCE = 500_000`.
 **Pool request, Tier 3 (KES 5,000 or more).**
 
 1. `POST /requests/pool` creates the request as `pending_check`.
-2. Audit staff process it in the OCR queue; `POST /audit/ocr/{id}/complete` sets `verified`.
-3. Dispatch is refused with `409` until the request is `verified`.
+2. The requester can add one photo of the bill with `POST /requests/pool/{id}/evidence`. The status does not change.
+3. Audit staff process it in the OCR queue; `POST /audit/ocr/{id}/complete` sets `verified`.
+4. Dispatch is refused with `409` until the request is `verified`.
 
 **Tier 4.** Audit staff can route a flagged request with `POST /audit/flags/{id}/route-tier4`. They can also clear a false positive with `POST /audit/flags/{id}/clear` (a note is required).
 

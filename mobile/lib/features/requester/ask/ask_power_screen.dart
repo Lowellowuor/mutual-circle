@@ -12,9 +12,11 @@ import '../../../widgets/fields.dart';
 import '../../../widgets/motion.dart';
 import '../../../widgets/state_views.dart';
 import 'ask_screens.dart';
+import 'photo_field.dart';
 import 'review_screen.dart';
 
-/// Ask for Power: KPLC meter number and amount.
+/// Ask for Power: KPLC meter number, amount and a photo. Staff only see the
+/// request once its photo has arrived.
 class AskPowerScreen extends StatefulWidget {
   const AskPowerScreen({super.key});
 
@@ -25,9 +27,11 @@ class AskPowerScreen extends StatefulWidget {
 class _AskPowerScreenState extends State<AskPowerScreen> {
   final _meter = TextEditingController();
   final _amount = TextEditingController();
+  String? _photo;
   CategoryLimit? _limit;
   String? _meterErr;
   String? _amountErr;
+  String? _photoErr;
 
   @override
   void dispose() {
@@ -45,15 +49,17 @@ class _AskPowerScreenState extends State<AskPowerScreen> {
       _amountErr = l == null
           ? 'Limits are still loading.'
           : Validators.amount(int.tryParse(_amount.text), min: l.minAmount, max: l.maxAmount);
+      _photoErr = _photo == null ? 'Add a photo so staff can check it.' : null;
     });
-    return _meterErr == null && _amountErr == null;
+    return [_meterErr, _amountErr, _photoErr].every((e) => e == null);
   }
 
   void _review() {
     FocusScope.of(context).unfocus();
     final d = RequestDraft(HelpCategory.power)
       ..meter = _meterDigits
-      ..amount = int.parse(_amount.text);
+      ..amount = int.parse(_amount.text)
+      ..photoPath = _photo;
     context.push(ReviewScreen(draft: d));
   }
 
@@ -109,6 +115,19 @@ class _AskPowerScreenState extends State<AskPowerScreen> {
               inputFormatters: [digitsOnly, LengthLimitingTextInputFormatter(6)],
               prefix: const Padding(padding: EdgeInsets.only(right: 8), child: Text('KSh')),
               onChanged: (_) => _amountErr == null ? null : setState(() => _amountErr = null),
+            ),
+          ),
+          const SizedBox(height: 18),
+          FadeUp(
+            index: 3,
+            child: PhotoField(
+              label: 'Meter or bill photo',
+              path: _photo,
+              error: _photoErr,
+              onChanged: (p) => setState(() {
+                _photo = p;
+                _photoErr = null;
+              }),
             ),
           ),
         ],

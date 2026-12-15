@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from mtc.routes.admin import router as admin_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
+from mtc.routes.donor_account import router as donor_account_router
 from mtc.routes.donor_auth import router as donor_auth_router
 from mtc.routes.donors import router as donors_router
 from mtc.routes.enrolment import router as enrolment_router
@@ -16,6 +17,7 @@ from mtc.routes.institutional import router as institutional_router
 from mtc.routes.ledger_anchors import router as ledger_anchors_router
 from mtc.routes.ledger_public import router as ledger_public_router
 from mtc.routes.locker import router as locker_router
+from mtc.routes.me import router as me_router
 from mtc.routes.notifications import router as notifications_router
 from mtc.routes.opportunities import router as opportunities_router
 from mtc.routes.partner import router as partner_router
@@ -92,6 +94,8 @@ for _r in (
     ussd_router,
     locker_router,
     privacy_router,
+    me_router,
+    donor_account_router,
 ):
     v1_router.include_router(_r)
 

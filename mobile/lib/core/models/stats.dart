@@ -46,6 +46,39 @@ class ImpactBadge {
   final String description;
   final IconData icon;
   final bool earned;
+
+  /// Every badge in the order shown, with what this donor has earned.
+  static List<ImpactBadge> all({
+    required bool firstGift,
+    required bool monthlyGiver,
+    required bool schoolFriend,
+    required bool circleKeeper,
+  }) => [
+    ImpactBadge(
+      title: 'First gift',
+      description: 'You joined the circle.',
+      icon: Icons.auto_awesome_outlined,
+      earned: firstGift,
+    ),
+    ImpactBadge(
+      title: 'Monthly giver',
+      description: 'Three months in a row.',
+      icon: Icons.autorenew_rounded,
+      earned: monthlyGiver,
+    ),
+    ImpactBadge(
+      title: 'School friend',
+      description: 'Helped a student stay in class.',
+      icon: Icons.school_outlined,
+      earned: schoolFriend,
+    ),
+    ImpactBadge(
+      title: 'Circle keeper',
+      description: 'KSh 25,000 given in total.',
+      icon: Icons.verified_outlined,
+      earned: circleKeeper,
+    ),
+  ];
 }
 
 @immutable
@@ -65,6 +98,27 @@ class RecognitionLevel {
 
   /// KSh still needed for [next].
   final int toNext;
+
+  static const _steps = [(0, 'Seed'), (5000, 'Sprout'), (15000, 'Grove'), (50000, 'Forest')];
+
+  /// The level for a donor who has given [total] KSh.
+  factory RecognitionLevel.forTotal(int total) {
+    var i = 0;
+    while (i + 1 < _steps.length && total >= _steps[i + 1].$1) {
+      i++;
+    }
+    if (i == _steps.length - 1) {
+      return RecognitionLevel(name: _steps[i].$2, next: null, progress: 1, toNext: 0);
+    }
+    final lo = _steps[i].$1;
+    final hi = _steps[i + 1].$1;
+    return RecognitionLevel(
+      name: _steps[i].$2,
+      next: _steps[i + 1].$2,
+      progress: (total - lo) / (hi - lo),
+      toNext: hi - total,
+    );
+  }
 }
 
 @immutable
@@ -100,7 +154,6 @@ class LedgerEntry {
     required this.category,
     required this.createdAt,
     required this.hashPrefix,
-    this.nickname,
   });
 
   final String id;
@@ -108,9 +161,6 @@ class LedgerEntry {
   final HelpCategory? category;
   final DateTime createdAt;
   final String hashPrefix;
-
-  /// Only set when a donor chose to show their nickname.
-  final String? nickname;
 }
 
 @immutable

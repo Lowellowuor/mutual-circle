@@ -8,13 +8,14 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from mtc.auth.requester import allow_derived_token, start_session
 from mtc.config import settings
 from mtc.crypto import encrypt_phone, hash_phone
 from mtc.db.main import get_conn
 from mtc.passwords import hash_secret, verify_secret
 from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.sms.service import send_sms
-from mtc.tokens.hmac import issue_token
+from mtc.tokens.hmac import resolve_requester_token
 from mtc.utils.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,14 @@ class TokenResponse(BaseModel):
     token: str
 
 
+class VerifiedTokenResponse(TokenResponse):
+    """`token` is the derived id the web portal uses. New clients keep only
+    `session_token`: it expires and can be signed out (POST /tokens/logout)."""
+
+    session_token: str
+    expires_at: datetime
+
+
 class OtpChallengeResponse(BaseModel):
     ok: bool = True
     expires_in_seconds: int = OTP_TTL_MINUTES * 60
@@ -50,7 +59,7 @@ def _mask_phone(phone: str) -> str:
 
 
 async def _upsert_requester_and_issue(conn: asyncpg.Connection, phone: str) -> str:
-    token = issue_token(phone)
+    token = await resolve_requester_token(conn, phone)
     await conn.execute(
         """
         INSERT INTO requesters (token_hash, phone_encrypted, phone_hash)
@@ -63,6 +72,8 @@ async def _upsert_requester_and_issue(conn: asyncpg.Connection, phone: str) -> s
         encrypt_phone(phone),
         hash_phone(phone),
     )
+    # A new sign-in, so a signed-out or expired derived token works again.
+    await allow_derived_token(conn, token)
     return token
 
 
@@ -124,7 +135,7 @@ async def request_token_otp(
     return OtpChallengeResponse()
 
 
-@router.post("/tokens/otp/verify", response_model=TokenResponse)
+@router.post("/tokens/otp/verify", response_model=VerifiedTokenResponse)
 async def verify_token_otp(
     body: OtpVerifyRequest,
     conn: asyncpg.Connection = Depends(get_conn),
@@ -186,7 +197,10 @@ async def verify_token_otp(
 
     await conn.execute("DELETE FROM token_otp_challenges WHERE phone_hash = $1", p_hash)
     token = await _upsert_requester_and_issue(conn, phone)
-    return TokenResponse(token=token)
+    session_token, session_expires_at = await start_session(conn, token)
+    return VerifiedTokenResponse(
+        token=token, session_token=session_token, expires_at=session_expires_at
+    )
 
 
 @router.post("/tokens", response_model=TokenResponse)

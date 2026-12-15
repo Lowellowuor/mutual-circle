@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'category.dart';
 
-enum PaymentStatus { pending, paid, failed }
+enum PaymentStatus { pending, paid, failed, refunded }
 
 /// A Paystack checkout opened by the backend. The app never sees keys.
 @immutable
@@ -61,6 +61,7 @@ class MonthlyPlan {
     required this.target,
     required this.nextCharge,
     this.paused = false,
+    this.automatic = true,
   });
 
   final int amount;
@@ -68,11 +69,16 @@ class MonthlyPlan {
   final DateTime nextCharge;
   final bool paused;
 
+  /// False for M-Pesa and bank gifts: those cannot be charged again, so the
+  /// donor gets a reminder each month instead.
+  final bool automatic;
+
   MonthlyPlan copyWith({int? amount, bool? paused}) => MonthlyPlan(
     amount: amount ?? this.amount,
     target: target,
     nextCharge: nextCharge,
     paused: paused ?? this.paused,
+    automatic: automatic,
   );
 }
 

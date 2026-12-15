@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/app_state.dart';
+import '../../core/api/api.dart';
 import '../start/launch.dart';
 import 'phone_sign_in_screen.dart';
 
@@ -20,8 +21,20 @@ class RequesterSignInScreen extends StatelessWidget {
       onVerify: (nickname, phone, code) async {
         final session = await app.api.requesterVerifyPhone(phone: phone, code: code);
         await app.signIn(session);
+        await _saveNickname(app, nickname);
         return destinationFor(app);
       },
     );
+  }
+
+  /// Saves the nickname typed on the phone screen. If that fails (for example
+  /// offline), signing in still works.
+  static Future<void> _saveNickname(AppState app, String nickname) async {
+    if (nickname.isEmpty || app.requester?.nickname == nickname) return;
+    try {
+      app.setRequester(await app.api.requesterSetNickname(nickname));
+    } on ApiException catch (e) {
+      if (e.kind == ApiErrorKind.unauthorized) rethrow;
+    }
   }
 }

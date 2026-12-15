@@ -64,8 +64,8 @@ class ReceiptDetailScreen extends StatelessWidget {
                   InfoRow(label: 'Where it went', value: r.target.label),
                   InfoRow(label: 'Type', value: r.monthly ? 'Monthly' : 'One gift'),
                   InfoRow(
-                    label: 'On the ledger',
-                    value: r.anonymous ? 'Anonymous' : 'With your nickname',
+                    label: 'Leaderboard',
+                    value: r.anonymous ? 'Left off' : 'Counts if you join',
                   ),
                   const InfoRow(label: 'Paid with', value: 'Paystack'),
                 ],

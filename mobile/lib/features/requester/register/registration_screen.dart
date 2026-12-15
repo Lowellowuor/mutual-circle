@@ -4,9 +4,9 @@ import '../../../app/app_state.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/colors.dart';
-import '../../../core/api/mock_data.dart';
 import '../../../core/haptics.dart';
 import '../../../core/models/account.dart';
+import '../../../core/models/areas.dart';
 import '../../../core/models/category.dart';
 import '../../../widgets/app_scaffold.dart';
 import '../../../widgets/buttons.dart';
@@ -114,7 +114,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               spacing: 10,
               runSpacing: 10,
               children: [
-                for (final a in MockData.nairobiAreas)
+                for (final a in nairobiAreas)
                   GlassChip(label: a, selected: _area == a, onTap: () => setState(() => _area = a)),
               ],
             ),

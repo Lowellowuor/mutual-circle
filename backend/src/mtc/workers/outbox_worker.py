@@ -217,6 +217,13 @@ async def run_maintenance_jobs(conn: asyncpg.Connection) -> dict[str, Any]:
         sessions_res = await conn.execute(
             "DELETE FROM staff_sessions WHERE expires_at <= now() - interval '30 days'"
         )
+        # Sessions and codes that can no longer be used.
+        await conn.execute("DELETE FROM requester_sessions WHERE expires_at <= now()")
+        await conn.execute(
+            """DELETE FROM requester_phone_changes
+               WHERE expires_at <= now()
+                 AND window_started_at <= now() - interval '1 hour'"""
+        )
         deleted_nonces = int(nonces_res.split()[-1])
         deleted_lockouts = int(lockouts_res.split()[-1])
         deleted_sessions = int(sessions_res.split()[-1])

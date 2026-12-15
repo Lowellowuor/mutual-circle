@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 from mtc.config import settings
 from mtc.db.rls import requester_rls_scope
 from mtc.notifications.service import notify
+from mtc.requests_.pickups import hold_pin
 from mtc.requests_.tiers import assign_tier, initial_status
 
 
@@ -63,6 +64,7 @@ async def create_swap(
     locker_location: str,
     household_size: int | None = None,
     phone: str | None = None,
+    locker_id: str | None = None,
 ) -> dict:
     tier = assign_tier("swap_bundle", 0)
     status = initial_status(tier)
@@ -84,6 +86,8 @@ async def create_swap(
         "household_size": household_size,
         "bundle_variant": bundle_variant,
     }
+    if locker_id:
+        metadata["locker_id"] = locker_id
 
     async with conn.transaction():
         # P0 #3: serialize concurrent swap creations for this requester.
@@ -118,6 +122,7 @@ async def create_swap(
                 status,
                 pin[-4:],
             )
+            await hold_pin(conn, row["id"], pin)
     await notify(
         conn,
         token_hash,

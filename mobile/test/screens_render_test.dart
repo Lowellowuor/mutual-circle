@@ -2,10 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mutual_circle/app/app_state.dart';
 import 'package:mutual_circle/app/theme/app_theme.dart';
+import 'package:mutual_circle/core/api/mock_api.dart';
 import 'package:mutual_circle/core/models/account.dart';
 import 'package:mutual_circle/core/models/category.dart';
 import 'package:mutual_circle/core/models/giving.dart';
 import 'package:mutual_circle/core/models/help_request.dart';
+import 'package:mutual_circle/core/storage/session_store.dart';
 import 'package:mutual_circle/features/auth/donor_join_screen.dart';
 import 'package:mutual_circle/features/auth/requester_sign_in_screen.dart';
 import 'package:mutual_circle/features/common/help_screen.dart';
@@ -28,6 +30,7 @@ import 'package:mutual_circle/features/donor/receipts/receipts_screen.dart';
 import 'package:mutual_circle/features/requester/ask/ask_bill_screen.dart';
 import 'package:mutual_circle/features/requester/ask/ask_food_screen.dart';
 import 'package:mutual_circle/features/requester/ask/ask_power_screen.dart';
+import 'package:mutual_circle/features/requester/ask/photo_field.dart';
 import 'package:mutual_circle/features/requester/ask/review_screen.dart';
 import 'package:mutual_circle/features/requester/limits_screen.dart';
 import 'package:mutual_circle/features/requester/me/change_phone_screen.dart';
@@ -96,7 +99,49 @@ final _declined = HelpRequest(
   timeline: const [],
 );
 
+/// A monthly gift that cannot be charged again (M-Pesa or bank).
+class _ReminderApi extends MockApi {
+  _ReminderApi() : super(latency: Duration.zero);
+
+  @override
+  Future<MonthlyPlan?> getMonthlyPlan() async => MonthlyPlan(
+    amount: 1000,
+    target: const GiveTarget.anywhere(),
+    nextCharge: DateTime(2027, 1, 15),
+    automatic: false,
+  );
+}
+
 void main() {
+  testWidgets('no donor is told that their nickname shows on the ledger', (tester) async {
+    await pumpScreen(tester, await signedIn(Role.donor), const GiveScreen());
+    expect(find.text('Left off the leaderboard'), findsOneWidget);
+    await tester.ensureVisible(find.text('Give anonymously'));
+    await tester.pump();
+    await tester.tap(find.text('Give anonymously'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Counts if you join the leaderboard'), findsOneWidget);
+    expect(find.textContaining('ledger'), findsNothing);
+  });
+
+  testWidgets('the ledger screen never shows who gave', (tester) async {
+    await pumpScreen(tester, await signedIn(Role.donor), const LedgerScreen());
+    expect(find.textContaining('Never a name.'), findsOneWidget);
+    expect(find.textContaining('from '), findsNothing);
+  });
+
+  testWidgets('an M-Pesa monthly gift shows a reminder, not a payment', (tester) async {
+    final s = AppState(
+      api: _ReminderApi(),
+      sessions: MemorySessionStore(),
+      prefs: (await testState()).prefs,
+    );
+    await s.signIn(const Session(token: 'demo-donor-1', role: Role.donor));
+    await pumpScreen(tester, s, const MonthlyScreen());
+    expect(find.text('Next reminder'), findsOneWidget);
+    expect(find.text('Next payment'), findsNothing);
+  });
+
   final common = <String, Widget>{
     'intro': const IntroScreen(),
     'role': const RoleScreen(),
@@ -177,6 +222,8 @@ void main() {
     await pumpScreen(tester, state, const AskPowerScreen());
     await tester.enterText(find.byType(TextField).at(0), '37123456789');
     await tester.enterText(find.byType(TextField).at(1), '500');
+    tester.widget<PhotoField>(find.byType(PhotoField)).onChanged('assets/fonts/OFL.txt');
+    await tester.pump();
     await tester.tap(find.text('Review'));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));

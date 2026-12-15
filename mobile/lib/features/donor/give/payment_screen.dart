@@ -100,7 +100,7 @@ class _PaymentScreenState extends State<PaymentScreen> {
           unawaited(Browser.close());
           Haptic.success();
           setState(() => _stage = _Stage.success);
-        case PaymentStatus.failed:
+        case PaymentStatus.failed || PaymentStatus.refunded:
           _poll?.cancel();
           unawaited(Browser.close());
           _fail('Paystack did not take the payment.');

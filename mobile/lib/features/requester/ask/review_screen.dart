@@ -131,7 +131,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    'Only staff see these details. The ledger shows the amount only.',
+                    'Only staff see these details. The ledger shows amount, category and time, never your name.',
                     style: context.text.bodySmall,
                   ),
                 ),

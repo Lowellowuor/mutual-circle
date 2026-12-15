@@ -26,16 +26,17 @@ import '../requests/status_style.dart';
 class RequesterHomeScreen extends StatelessWidget {
   const RequesterHomeScreen({super.key});
 
-  Future<List<HelpRequest>> _load(BuildContext context) async {
+  Future<({List<HelpRequest> list, int helped})> _load(BuildContext context) async {
     final app = context.app;
     final list = await app.api.listRequests();
+    final helped = await app.api.getHelpedTotal();
     refreshUnread(app);
-    return list;
+    return (list: list, helped: helped);
   }
 
   @override
   Widget build(BuildContext context) {
-    return Loader<List<HelpRequest>>(
+    return Loader<({List<HelpRequest> list, int helped})>(
       padding: tabPadding(context),
       load: () => _load(context),
       header: const [
@@ -43,9 +44,9 @@ class RequesterHomeScreen extends StatelessWidget {
         SizedBox(height: 24),
       ],
       skeleton: const SkeletonList(count: 2, header: true),
-      builder: (context, list, reload) {
+      builder: (context, data, reload) {
+        final (:list, :helped) = data;
         final current = list.where((r) => r.status.isOpen).firstOrNull ?? list.firstOrNull;
-        final helped = helpedTotal(list);
         return [
           FadeUp(
             child: _CurrentCard(request: current, onReturn: reload),
@@ -256,12 +257,12 @@ class _AskGrid extends StatelessWidget {
   }
 }
 
-/// "You've been helped with KSh X": the sum of the person's own requests
-/// that were paid or fulfilled. Counts up when it appears.
+/// "You've been helped with KSh X": the sum of all the person's own requests
+/// that were paid or fulfilled, added up by the backend. Counts up when it appears.
 class HelpedCard extends StatelessWidget {
   const HelpedCard({super.key, required this.total});
 
-  /// KSh, from [helpedTotal] over the person's own requests.
+  /// KSh, from `Api.getHelpedTotal`.
   final int total;
 
   @override

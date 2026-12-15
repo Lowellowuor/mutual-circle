@@ -26,7 +26,7 @@ class _IntroScreenState extends State<IntroScreen> {
     (
       Icons.all_inclusive_rounded,
       'Give into one circle.',
-      'Donors give into one shared pool. No one sees who gave or who was helped.',
+      'Donors give into one shared pool. No one sees which gift helped whom.',
     ),
     (
       Icons.front_hand_outlined,

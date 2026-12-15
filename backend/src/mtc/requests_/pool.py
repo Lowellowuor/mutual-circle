@@ -116,6 +116,7 @@ async def create_pool(
     hashed_object_id: str,
     amount_pence: int,
     phone: str | None = None,
+    institution: str | None = None,
 ) -> dict:
     # Compute the keyed hash before storage (R.U.T.H 4.7). The param
     # name `hashed_object_id` is legacy — the client sends the raw
@@ -130,6 +131,9 @@ async def create_pool(
     # in their own requests list (they cannot verify a 64-char hash
     # against a physical bill). Partners never read metadata — they
     # only see hashed_object_id, so the raw value stays requester-only.
+    metadata = {"raw_object_id": hashed_object_id}
+    if institution:
+        metadata["institution"] = institution
     async with conn.transaction():
         # P0 #3: serialize concurrent pool creations for the same object.
         # Without the advisory lock, N parallel requests all pass
@@ -154,7 +158,7 @@ async def create_pool(
                 category,
                 amount_pence,
                 object_id_hash,
-                json.dumps({"raw_object_id": hashed_object_id}),
+                json.dumps(metadata),
                 tier,
                 status,
             )
@@ -175,6 +179,7 @@ async def create_pool(
         "category": category,
         "hashed_object_id": object_id_hash,  # the actual hash (DB value)
         "object_id_display": hashed_object_id,  # the raw value (requester display)
+        "institution": institution,
         "amount_pence": amount_pence,
         "tier": row["tier"],
         "status": row["status"],

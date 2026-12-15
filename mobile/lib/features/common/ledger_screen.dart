@@ -24,8 +24,8 @@ class LedgerScreen extends StatelessWidget {
           Text('How the ledger works', style: ctx.text.headlineMedium),
           const SizedBox(height: 12),
           Text(
-            'Every payment out of the circle is written here: amount, category and time. '
-            'No names, phone numbers or meter numbers.\n\n'
+            'Every payment in and out of the circle is written here: amount, category and time. '
+            'No names, nicknames, phone numbers or meter numbers.\n\n'
             'Each entry carries a fingerprint (hash) of the one before it. '
             'If anyone changed an old entry, the chain would break and the badge would turn red.',
             style: ctx.text.bodyLarge,
@@ -49,7 +49,7 @@ class LedgerScreen extends StatelessWidget {
       body: Loader<LedgerPage>(
         load: () => context.api.getLedger(),
         header: const [
-          PageTitle('Public ledger.', subtitle: 'Every shilling out of the circle.'),
+          PageTitle('Public ledger.', subtitle: 'Every shilling in and out. Never a name.'),
           SizedBox(height: 24),
         ],
         builder: (context, page, _) => [
@@ -160,7 +160,7 @@ class _Entry extends StatelessWidget {
                 children: [
                   Text(Fmt.ksh(e.amount), style: context.text.titleMedium),
                   Text(
-                    e.nickname == null ? label : '$label · from ${e.nickname}',
+                    label,
                     style: context.text.bodySmall,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

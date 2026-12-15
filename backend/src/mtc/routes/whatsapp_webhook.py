@@ -58,7 +58,8 @@ async def whatsapp_inbound(
            VALUES ($1, 'twilio_inbound', $2)
            ON CONFLICT (key) DO NOTHING
            RETURNING key""",
-        f"twilio:{message_sid}", phone,
+        # The phone is kept only as a hash here, like everywhere outside requesters.
+        f"twilio:{message_sid}", hash_phone(phone),
     )
     if claimed is None:
         logger.info("WhatsApp webhook: duplicate MessageSid %s — ignored", message_sid)

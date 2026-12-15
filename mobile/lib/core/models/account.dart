@@ -48,7 +48,8 @@ class RequesterProfile {
 
   final String nickname;
 
-  /// 9 local digits, never shown unmasked.
+  /// 9 local digits, or only the first and last three when they come from the
+  /// backend, which never sends the full number. Always shown masked.
   final String phoneLocal;
   final bool registered;
   final String? area;
@@ -56,13 +57,14 @@ class RequesterProfile {
   final HelpCategory? mainNeed;
 
   RequesterProfile copyWith({
+    String? nickname,
     String? phoneLocal,
     bool? registered,
     String? area,
     int? householdSize,
     HelpCategory? mainNeed,
   }) => RequesterProfile(
-    nickname: nickname,
+    nickname: nickname ?? this.nickname,
     phoneLocal: phoneLocal ?? this.phoneLocal,
     registered: registered ?? this.registered,
     area: area ?? this.area,

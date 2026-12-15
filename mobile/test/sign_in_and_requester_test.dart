@@ -13,7 +13,11 @@ import 'package:mutual_circle/core/storage/prefs.dart';
 import 'package:mutual_circle/core/storage/session_store.dart';
 import 'package:mutual_circle/features/auth/code_screen.dart';
 import 'package:mutual_circle/features/auth/donor_join_screen.dart';
+import 'package:mutual_circle/features/auth/requester_sign_in_screen.dart';
 import 'package:mutual_circle/features/donor/me/donor_me_screen.dart';
+import 'package:mutual_circle/features/requester/ask/ask_power_screen.dart';
+import 'package:mutual_circle/features/requester/ask/photo_field.dart';
+import 'package:mutual_circle/features/requester/ask/review_screen.dart';
 import 'package:mutual_circle/features/requester/home/requester_home_screen.dart';
 import 'package:mutual_circle/features/requester/me/requester_me_screen.dart';
 import 'package:mutual_circle/features/requester/requester_shell.dart';
@@ -43,6 +47,31 @@ class _RecordingApi extends MockApi {
     storageHeldSessionAtSignOut = await store.read() != null;
     signedOut = true;
     await super.signOut();
+  }
+}
+
+/// More paid requests than the list returns.
+class _LongHistoryApi extends MockApi {
+  _LongHistoryApi() : super(latency: Duration.zero);
+
+  @override
+  Future<int> getHelpedTotal() async => 98765;
+}
+
+/// Like the real backend, the account starts with no nickname.
+class _NicknameApi extends MockApi {
+  _NicknameApi() : super(latency: Duration.zero);
+
+  String? saved;
+
+  @override
+  Future<RequesterProfile> getRequesterProfile() async =>
+      RequesterProfile(nickname: saved ?? '', phoneLocal: '712678');
+
+  @override
+  Future<RequesterProfile> requesterSetNickname(String nickname) async {
+    saved = nickname;
+    return getRequesterProfile();
   }
 }
 
@@ -271,6 +300,28 @@ void main() {
       expect(find.text('KSh $expected'), findsOneWidget);
     });
 
+    testWidgets('the helped total is the server\'s, not a sum of the recent list', (tester) async {
+      final state = await stateWith(_LongHistoryApi());
+      await state.signIn(const Session(token: 'demo-req-1', role: Role.requester));
+      await pumpScreen(tester, state, const Scaffold(body: RequesterHomeScreen()));
+      await settle(tester, 1500);
+      expect(find.text('KSh 98,765'), findsOneWidget);
+    });
+
+    testWidgets('the nickname typed at sign-in is saved on the account', (tester) async {
+      final api = _NicknameApi();
+      final state = await stateWith(api);
+      await pumpScreen(tester, state, const RequesterSignInScreen());
+      await tester.enterText(find.byType(TextField).at(0), 'Amani');
+      await tester.enterText(find.byType(TextField).at(1), '712345678');
+      await tester.tap(find.text('Send code'));
+      await settle(tester, 1500);
+      await typeCode(tester, MockData.demoCode);
+      await settle(tester, 2500);
+      expect(api.saved, 'Amani');
+      expect(state.requester?.nickname, 'Amani');
+    });
+
     testWidgets('helped card counts up', (tester) async {
       await pumpInApp(tester, const HelpedCard(total: 5000));
       await tester.pump(const Duration(milliseconds: 100));
@@ -298,6 +349,28 @@ void main() {
       await pumpScreen(tester, state, const Scaffold(body: DonorMeScreen()));
       expect(find.text('Public ledger'), findsOneWidget);
     });
+  });
+
+  testWidgets('asking for power needs a photo, which goes with the request', (tester) async {
+    final state = await testState(prefs: {'intro_seen': true});
+    await state.signIn(const Session(token: 'demo-req-1', role: Role.requester));
+    await pumpScreen(tester, state, const AskPowerScreen());
+    await tester.enterText(find.byType(TextField).at(0), '37123456789');
+    await tester.enterText(find.byType(TextField).at(1), '500');
+    await tester.tap(find.text('Review'));
+    await settle(tester, 600);
+    expect(find.text('Add a photo so staff can check it.'), findsOneWidget);
+    expect(find.byType(ReviewScreen), findsNothing);
+
+    tester.widget<PhotoField>(find.byType(PhotoField)).onChanged('/tmp/meter.jpg');
+    await settle(tester, 300);
+    expect(find.text('Add a photo so staff can check it.'), findsNothing);
+    await tester.tap(find.text('Review'));
+    await settle(tester);
+    final draft = tester.widget<ReviewScreen>(find.byType(ReviewScreen)).draft;
+    expect((draft.meter, draft.amount, draft.photoPath), ('37123456789', 500, '/tmp/meter.jpg'));
+    // The path is made up, so the preview cannot load it.
+    tester.takeException();
   });
 
   testWidgets('Me > Sign out revokes the session, then clears storage', (tester) async {

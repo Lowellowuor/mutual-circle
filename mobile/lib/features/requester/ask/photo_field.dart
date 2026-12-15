@@ -10,7 +10,7 @@ import '../../../widgets/glass_sheet.dart';
 import '../../../widgets/tiles.dart';
 import '../../../widgets/toast.dart';
 
-/// Take or choose a photo of a bill. Shows a preview once picked.
+/// Take or choose a photo of a bill or meter. Shows a preview once picked.
 class PhotoField extends StatelessWidget {
   const PhotoField({
     super.key,

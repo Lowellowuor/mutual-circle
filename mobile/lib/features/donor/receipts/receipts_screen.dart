@@ -62,5 +62,6 @@ class ReceiptTile extends StatelessWidget {
 Widget receiptStatusPill(PaymentStatus s) => switch (s) {
   PaymentStatus.paid => const StatusPill(label: 'Paid', icon: Icons.check_rounded),
   PaymentStatus.failed => const StatusPill(label: 'Failed', color: AppColors.danger),
+  PaymentStatus.refunded => const StatusPill(label: 'Refunded', icon: Icons.undo_rounded),
   PaymentStatus.pending => const StatusPill(label: 'Pending', color: AppColors.warning),
 };

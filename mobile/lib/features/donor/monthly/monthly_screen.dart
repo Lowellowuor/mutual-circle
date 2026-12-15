@@ -120,7 +120,7 @@ class _MonthlyScreenState extends State<MonthlyScreen> {
                     const SizedBox(height: 12),
                     InfoRow(label: 'Goes to', value: p.target.label, icon: p.target.icon),
                     InfoRow(
-                      label: 'Next payment',
+                      label: p.automatic ? 'Next payment' : 'Next reminder',
                       value: p.paused ? 'Paused' : Fmt.date(p.nextCharge),
                       icon: Icons.event_outlined,
                     ),

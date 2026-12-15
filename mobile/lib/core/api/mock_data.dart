@@ -1,5 +1,3 @@
-import 'package:material_ui/material_ui.dart';
-
 import '../models/category.dart';
 import '../models/giving.dart';
 import '../models/help_request.dart';
@@ -8,21 +6,6 @@ import '../models/stats.dart';
 /// Sample data for demo mode. Nicknames only; no real people.
 abstract final class MockData {
   static const demoCode = '246810';
-
-  static const nairobiAreas = [
-    'Kibera',
-    'Mathare',
-    'Kawangware',
-    'Kayole',
-    'Embakasi',
-    'Dandora',
-    'Mukuru',
-    'Githurai',
-    'Kangemi',
-    'Eastleigh',
-    'Kasarani',
-    'Other',
-  ];
 
   static const lockers = [
     Locker(
@@ -293,7 +276,6 @@ abstract final class MockData {
           category: cats[i],
           createdAt: now.subtract(Duration(minutes: 7 + i * 83)),
           hashPrefix: hashes[i],
-          nickname: i == 3 ? 'Kijani' : null,
         ),
     ];
   }
@@ -305,49 +287,10 @@ abstract final class MockData {
     bundlesCollected: 91,
   );
 
-  static List<ImpactBadge> badges(int total) => [
-    ImpactBadge(
-      title: 'First gift',
-      description: 'You joined the circle.',
-      icon: Icons.auto_awesome_outlined,
-      earned: total > 0,
-    ),
-    const ImpactBadge(
-      title: 'Monthly giver',
-      description: 'Three months in a row.',
-      icon: Icons.autorenew_rounded,
-      earned: true,
-    ),
-    const ImpactBadge(
-      title: 'School friend',
-      description: 'Helped a student stay in class.',
-      icon: Icons.school_outlined,
-      earned: true,
-    ),
-    ImpactBadge(
-      title: 'Circle keeper',
-      description: 'KSh 25,000 given in total.',
-      icon: Icons.verified_outlined,
-      earned: total >= 25000,
-    ),
-  ];
-
-  static RecognitionLevel level(int total) {
-    const steps = [(0, 'Seed'), (5000, 'Sprout'), (15000, 'Grove'), (50000, 'Forest')];
-    var i = 0;
-    while (i + 1 < steps.length && total >= steps[i + 1].$1) {
-      i++;
-    }
-    if (i == steps.length - 1) {
-      return RecognitionLevel(name: steps[i].$2, next: null, progress: 1, toNext: 0);
-    }
-    final lo = steps[i].$1;
-    final hi = steps[i + 1].$1;
-    return RecognitionLevel(
-      name: steps[i].$2,
-      next: steps[i + 1].$2,
-      progress: (total - lo) / (hi - lo),
-      toNext: hi - total,
-    );
-  }
+  static List<ImpactBadge> badges(int total) => ImpactBadge.all(
+    firstGift: total > 0,
+    monthlyGiver: true,
+    schoolFriend: true,
+    circleKeeper: total >= 25000,
+  );
 }

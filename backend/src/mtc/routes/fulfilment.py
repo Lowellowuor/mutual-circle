@@ -12,6 +12,7 @@ from mtc.admin.dispatch import (
 from mtc.auth.deps import require_role
 from mtc.db.main import get_conn
 from mtc.ledger.append import DuplicateObjectError
+from mtc.notifications.donor import notify_donor
 from mtc.vouchers.issue import VoucherConflict, issue_voucher
 from mtc.vouchers.redeem import redeem_voucher
 
@@ -109,7 +110,7 @@ async def match_pledge(
     request_id = body.request_id if body else None
 
     pledge = await conn.fetchrow(
-        "SELECT id, status, type, payment_status FROM pledges WHERE id = $1",
+        "SELECT id, status, type, payment_status, donor_hash, description FROM pledges WHERE id = $1",
         pledge_id,
     )
     if not pledge:
@@ -169,6 +170,13 @@ async def match_pledge(
             pledge_id,
         )
 
+    await notify_donor(
+        conn,
+        pledge["donor_hash"],
+        "request",
+        "Your pledge was matched",
+        f"{pledge['description']} found a match. Thank you.",
+    )
     return {"id": pledge_id, "status": "matched", "request_id": request_id}
 
 

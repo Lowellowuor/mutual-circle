@@ -2,10 +2,11 @@
 
 import logging
 import uuid
+from typing import Literal
 
 import asyncpg
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from mtc import idempotency
 from mtc.auth.donor import require_donor_session
@@ -14,6 +15,7 @@ from mtc.paystack.client import PaystackError
 from mtc.paystack.payments import PaymentConflict, start_payment
 from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.routes.payments import PaystackPayBody
+from mtc.utils.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +26,18 @@ class DonateBody(BaseModel):
     amount_pence: int = Field(..., gt=0, le=100_000_000)
     is_anonymous: bool = True
     opt_in_ledger: bool = False
+    # Where it goes: one cause, one campaign, or neither for "anywhere".
+    category: (
+        Literal["swap_bundle", "utility", "school_fee", "hospital_invoice"] | None
+    ) = None
+    campaign_id: uuid.UUID | None = None
+    monthly: bool = False
+
+    @model_validator(mode="after")
+    def _one_target(self):
+        if self.category and self.campaign_id:
+            raise ValueError("Choose a category or a campaign, not both")
+        return self
 
 
 class ProfileBody(BaseModel):
@@ -45,23 +59,34 @@ async def create_donation(
         return cached
 
     try:
+        if body.campaign_id and not await conn.fetchval(
+            "SELECT 1 FROM campaigns WHERE id = $1 AND NOT is_closed", body.campaign_id
+        ):
+            raise HTTPException(422, "That campaign is not open for gifts")
         # Payments review #2: explicitly set status='unpaid' instead of
         # relying on the column default. The old default was 'paid', which
         # made every new donation immediately report "already paid".
         row = await conn.fetchrow(
             """INSERT INTO donor_contributions
-                   (donor_hash, amount_pence, is_anonymous, opt_in_ledger, status)
-               VALUES ($1, $2, $3, $4, 'unpaid') RETURNING id, created_at""",
+                   (donor_hash, amount_pence, is_anonymous, opt_in_ledger, status,
+                    category, campaign_id, monthly)
+               VALUES ($1, $2, $3, $4, 'unpaid', $5, $6, $7) RETURNING id, created_at""",
             donor_hash,
             body.amount_pence,
             body.is_anonymous,
             body.opt_in_ledger,
+            body.category,
+            body.campaign_id,
+            body.monthly,
         )
         response = {
             "id": str(row["id"]),
             "amount_pence": body.amount_pence,
             "is_anonymous": body.is_anonymous,
             "opt_in_ledger": body.opt_in_ledger,
+            "category": body.category,
+            "campaign_id": str(body.campaign_id) if body.campaign_id else None,
+            "monthly": body.monthly,
             "status": "unpaid",
             "created_at": row["created_at"].isoformat(),
         }
@@ -80,7 +105,12 @@ async def my_donations(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     rows = await conn.fetch(
-        "SELECT * FROM donor_contributions WHERE donor_hash = $1 ORDER BY created_at DESC LIMIT 50",
+        """SELECT dc.*, c.title AS campaign_title,
+                  (SELECT p.reference FROM paystack_payments p
+                   WHERE p.target_table = 'donor_contributions' AND p.target_id = dc.id
+                   ORDER BY p.status = 'paid' DESC, p.created_at DESC LIMIT 1) AS reference
+           FROM donor_contributions dc LEFT JOIN campaigns c ON c.id = dc.campaign_id
+           WHERE dc.donor_hash = $1 ORDER BY dc.created_at DESC LIMIT 50""",
         donor_hash,
     )
     return {
@@ -92,6 +122,11 @@ async def my_donations(
                 "opt_in_ledger": r["opt_in_ledger"],
                 "status": r["status"],
                 "mpesa_receipt": r.get("mpesa_receipt", None),
+                "reference": r["reference"],
+                "category": r["category"],
+                "campaign_id": str(r["campaign_id"]) if r["campaign_id"] else None,
+                "campaign_title": r["campaign_title"],
+                "monthly": r["monthly"],
                 "created_at": r["created_at"].isoformat(),
             }
             for r in rows
@@ -109,7 +144,8 @@ async def leaderboard(
     Per R.U.T.H 4.6, the recognition ledger must be aggregate and non-
     identifying. We show display name (or 'Anonymous Contributor') plus
     total given and number of gifts. No category breakdown, no recipient
-    linkage, no per-donation timestamps.
+    linkage, no per-donation timestamps. A gift given anonymously is left out,
+    unless the donor opted that gift in.
     """
     limit = max(1, min(limit, 100))
     rows = await conn.fetch(
@@ -123,7 +159,8 @@ async def leaderboard(
             COUNT(dc.id) AS gift_count
         FROM donor_contributions dc
         JOIN donor_profiles dp ON dp.donor_hash = dc.donor_hash
-        WHERE dp.opt_in_ledger = TRUE
+        WHERE dp.opt_in_ledger = TRUE AND dc.status = 'paid'
+          AND (dc.opt_in_ledger OR NOT dc.is_anonymous)
         GROUP BY dc.donor_hash, dp.display_name
         ORDER BY total_pence DESC, display_name ASC
         LIMIT $1
@@ -209,7 +246,7 @@ async def pay_donation(
     try:
         await check_ip_rate_limit(
             conn,
-            ip_address=(request.client.host if request.client else "127.0.0.1"),
+            ip_address=get_client_ip(request),
             endpoint="pay",
         )
     except RateLimitExceeded as e:

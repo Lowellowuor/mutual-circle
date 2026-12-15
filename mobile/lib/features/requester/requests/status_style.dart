@@ -51,7 +51,7 @@ class StatusStyle {
     RequestStatus.withdrawn => const StatusStyle(
       Icons.undo_rounded,
       AppColors.muted,
-      'You withdrew this request.',
+      'This request was closed.',
     ),
   };
 }

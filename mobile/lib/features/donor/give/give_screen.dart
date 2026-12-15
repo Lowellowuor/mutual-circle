@@ -146,7 +146,7 @@ class _GiveScreenState extends State<GiveScreen> {
         index: 4,
         child: SwitchTile(
           title: 'Give anonymously',
-          subtitle: _anonymous ? 'No name on the ledger' : 'Your nickname shows on the ledger',
+          subtitle: _anonymous ? 'Left off the leaderboard' : 'Counts if you join the leaderboard',
           icon: Icons.visibility_off_outlined,
           value: _anonymous,
           onChanged: (v) => setState(() => _anonymous = v),

@@ -20,11 +20,11 @@ class HelpScreen extends StatelessWidget {
     ),
     (
       'Is it really anonymous?',
-      'Yes. Everyone uses a nickname. Donors never learn who was helped, and people who ask never learn who gave.',
+      'Yes. Everyone uses a nickname. Donors never learn who was helped, and people who ask never learn who gave. The public ledger never shows names or nicknames.',
     ),
     (
       'Where does my money go?',
-      'Into the pool, or to the category or campaign you chose. Every payment out is written on the public ledger.',
+      'Into the pool, or to the category or campaign you chose. Every payment in and out is written on the public ledger.',
     ),
     (
       'How is payment handled?',

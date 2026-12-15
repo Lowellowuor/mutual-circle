@@ -22,14 +22,14 @@ real names. English only.
 The FastAPI backend (`../backend`) already has Paystack payment initialise/verify, the public
 ledger (`GET /ledger/public`), request routes, and SMS code sign-in for donors
 (`/donor-auth/otp/*`, session in `X-Donor-Session`) and for people asking for help
-(`/tokens/otp/*`, token in `X-Token`). Donor email/Google login, requester nicknames and
-category giving do not exist yet.
+(`/tokens/otp/*`, session in `X-Token`). Every screen has an endpoint except donor email and
+Google login, which do not exist yet.
 
 The app therefore has a data layer:
 
 - an abstract `Api` interface,
 - `MockApi` (realistic sample data and short delays so every screen works now),
-- `HttpApi` wired to the endpoints that already exist, with clear TODOs for the missing ones.
+- `HttpApi` wired to the real endpoints, with TODOs for email and Google login only.
 
 Switch with one flag: `USE_MOCK` (default `true`). `docs/BACKEND_NEEDS.md` lists every endpoint
 and field the app expects (what, not how).
@@ -65,7 +65,7 @@ and field the app expects (what, not how).
 - Splash (logo loads); 3-card "how the circle works" intro (first launch only); "Who are you
   today?" with two big cards: "I want to give" and "I need help".
 - Notifications inbox; Public ledger for donors and the start screen only (entries: amount,
-  category, time, short hash, chain verified badge; no money-in total or balance); Help & FAQ; Privacy & terms; Settings (appearance Light/Dark/System,
+  category, time, short hash, chain verified badge; never a name or nickname; no money-in total or balance); Help & FAQ; Privacy & terms; Settings (appearance Light/Dark/System,
   notifications); No internet, error and empty states for every list; Sign out; Delete
   account (with confirm).
 
@@ -89,7 +89,8 @@ and field the app expects (what, not how).
 - Pledges: list, create, detail. Campaigns: list, detail (goal progress), give to campaign.
 - Impact: my total, families helped, breakdown by category (simple chart), circle stats (the
   circle's total donated comes from the donor-only `GET /stats/donated`),
-  recognition levels/badges, option to show nickname on the ledger, share my impact.
+  recognition levels/badges, option to show nickname and gift total on the web
+  leaderboard (never on the ledger), share my impact.
 - Me: nickname, email, receipts, monthly giving, settings, help, sign out.
 
 ### I need help
@@ -102,7 +103,7 @@ and field the app expects (what, not how).
   School, Health. No ledger link or circle-wide figure on any "I need help" screen.
 - Ask for Food: choose bundle (food or hygiene), household size, choose pickup locker ->
   review.
-- Ask for Power: KPLC meter number, amount -> review.
+- Ask for Power: KPLC meter number, amount, meter or bill photo -> review.
 - Ask for School: school name, admission number, amount, fee statement photo -> review.
 - Ask for Health: hospital name, invoice number, amount, bill photo -> review.
 - Review and submit -> Sent (tick).

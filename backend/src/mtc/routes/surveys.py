@@ -7,9 +7,10 @@ import logging
 from typing import Literal
 
 import asyncpg
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from mtc.auth.requester import require_requester
 from mtc.db.main import get_conn
 from mtc.db.rls import requester_rls_scope
 from mtc.surveys.basket import (
@@ -27,12 +28,6 @@ INTAKE_ALLOWED_STATUSES = ("verified", "pending_check", "pending_evidence")
 FOLLOWUP_ALLOWED_STATUSES = ("collected",)
 
 MIN_AGGREGATE_BUCKET = 5  # k-anonymity threshold
-
-
-def _require_token(x_token: str = Header(..., alias="X-Token")) -> str:
-    if not x_token or len(x_token) < 8:
-        raise HTTPException(401, "Invalid token")
-    return x_token
 
 
 def _hash_ip(request: Request) -> str | None:
@@ -73,7 +68,7 @@ class FollowupBody(BaseModel):
 async def submit_intake(
     body: IntakeBody,
     request: Request,
-    token: str = Depends(_require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Submit or revise the intake survey for an approved request."""
@@ -190,7 +185,7 @@ async def submit_intake(
 async def submit_followup(
     survey_id: str,
     body: FollowupBody,
-    token: str = Depends(_require_token),
+    token: str = Depends(require_requester),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Submit the post-collection followup (would you give back?)."""
@@ -232,7 +227,7 @@ async def submit_followup(
 
 @router.get("/status")
 async def survey_status(
-    token: str = Depends(_require_token),
+    token: str = Depends(require_requester),
     request_id: str | None = None,
     conn: asyncpg.Connection = Depends(get_conn),
 ):

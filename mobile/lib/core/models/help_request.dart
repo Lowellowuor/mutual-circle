@@ -29,12 +29,14 @@ enum RequestStatus {
     declined || withdrawn => 1,
   };
 
-  /// Maps backend statuses to the app's simpler journey.
-  static RequestStatus fromApi(String? v) => switch (v) {
+  /// Maps backend statuses to the app's simpler journey. A food bundle
+  /// ([bundle]) is ready to collect as soon as it is verified.
+  static RequestStatus fromApi(String? v, {bool bundle = false}) => switch (v) {
+    'verified' when bundle => ready,
     'submitted' || 'pending' || 'pending_evidence' => sent,
     'pending_check' || 'flagged' || 'in_review' => checking,
-    'verified' || 'approved' || 'submitted_to_partner' => approved,
-    'voucher_issued' || 'ready' || 'dispatched' => ready,
+    'verified' || 'approved' || 'submitted_to_partner' || 'disbursing' => approved,
+    'voucher_issued' || 'reserved' || 'ready' || 'dispatched' => ready,
     'fulfilled' || 'paid' => paid,
     'collected' => collected,
     'rejected' || 'declined' => declined,
@@ -51,6 +53,10 @@ enum FoodBundle {
   final String label;
   final String contents;
   final IconData icon;
+
+  /// Also understands the names the web portal uses, such as "Hygiene Kit".
+  static FoodBundle fromApi(String? v) =>
+      (v ?? '').toLowerCase().contains('hygiene') ? hygiene : food;
 }
 
 @immutable
@@ -177,9 +183,9 @@ class CategoryLimit {
   final int remaining;
 }
 
-/// KSh the person has actually been helped with: the sum of their own
-/// requests that were paid or fulfilled. Requests still being sent, checked,
-/// approved or waiting for pickup, and declined or withdrawn ones, do not
-/// count. Pass only the signed-in person's own requests.
+/// KSh from the paid or fulfilled ones among [ownRequests]. Requests still
+/// being sent, checked, approved or waiting for pickup, and declined or
+/// withdrawn ones, do not count. The backend applies the same rule over every
+/// request the person ever made (`Api.getHelpedTotal`).
 int helpedTotal(Iterable<HelpRequest> ownRequests) =>
     ownRequests.where((r) => r.status.isDone).fold(0, (sum, r) => sum + (r.amount ?? 0));

@@ -1,143 +1,122 @@
 # What the mobile app needs from the backend
 
-This lists every endpoint and field the app uses: **what**, not how. The app talks to the
-backend through `lib/core/api/http_api.dart`; every missing piece is marked `TODO(backend)`
-there. Until these exist, the app runs on sample data (`USE_MOCK=true`, the default).
+Every screen now has a real endpoint, except donor sign-in with email or Google. Run the app
+with `USE_MOCK=false` and an `API_BASE_URL`, and no sample data is used. `USE_MOCK=true` (the
+default) keeps the demo mode.
 
-Conventions the app assumes:
+The app talks to the backend through `lib/core/api/http_api.dart`. The full API reference is
+`../docs/api.md`.
 
-- Money is sent and received in **cents** (`*_pence` fields, KSh x 100), like today.
-- Times are ISO 8601 strings.
-- Errors use FastAPI's `{"detail": "..."}`. Short `detail` strings (up to 140 chars) are shown
-  to the user, so they must never contain tokens, phone numbers or codes.
-- `401` means "session no longer valid": the app clears it and returns to sign-in.
-- `429` means a limit was hit; `detail` (or `detail.reason`) is shown.
-- Write endpoints accept an `Idempotency-Key` header (already true for donations, swap, pool).
+## Still needed
+
+| What | Why | Needed |
+|---|---|---|
+| Donor email sign-in | The button shows "Coming soon" | `POST /auth/donor/email/start` `{nickname, email}`, `POST /auth/donor/email/verify` `{email, code}` -> a donor session. `GET /donations/profile` then also returns `email`. |
+| Donor Google sign-in | The button shows "Coming soon" | `POST /auth/donor/google/start` -> `{url, state}`, `POST /auth/donor/google/finish` `{state}` -> a donor session and `needs_nickname` |
+| KPLC units | The token screen can show "21.4 kWh"; the row is hidden without it | `kplc_units` on requests. The staff confirmation form records only the token, so finance would have to enter the units too. |
+
+## Decisions for the team
+
+Nothing here is broken. Each one is a choice about rules, wording or content, so nothing was
+changed. The recommendation is a starting point.
+
+| Decision | Today | Recommendation |
+|---|---|---|
+| **Daily limits** | A person can send 25 requests and ask for KSh 100,000 of bills a day (`MAX_REQUESTS_PER_DAY`, `MAX_VALUE_PENCE_PER_DAY` in `rate_limit/counter.py`). The app shows these real limits. The demo mode shows KSh 2,000 for power, 20,000 for school and 15,000 for health. | Lower them before launch: 3 requests a day, and a limit per bill type like the demo amounts. A limit per type needs a small backend change. |
+| **Nicknames in public** | The ledger shows amount, category and time, never a name or nickname, and the app says so. A nickname shows only on the web leaderboard, with the donor's total, if the donor turned on "Join the leaderboard". Gifts given anonymously are left out. The app has no leaderboard screen. Rule 4.6 says public recognition must be totals only, with nothing about single gifts. | Keep names off the ledger. If the leaderboard matters to donors, add it to the app too. |
+| **M-PESA and bank monthly gifts** | Only cards can be charged again without the donor, so M-PESA and bank donors get a reminder each month. The Monthly screen says "Next reminder" for them. | Keep the reminder. Also say so on the Give screen when "monthly" is turned on. |
+| **Failed monthly charges** | We try again after 3 days and pause the gift after 3 failures in a row. The donor is told each time. | Keep. |
+| **Refunds** | `POST /payments/refund` checks the payment but refuses to refund (`501`); engineering does it by hand. The app shows a gift with status `refunded` as "Refunded". | Finance and engineering agree the ledger reversal first, then automate it. Until then, whoever refunds by hand also sets the gift to `refunded`. |
+| **Lockers and helplines** | The three lockers in the `lockers` table have placeholder addresses and opening hours. The helpline numbers have not been checked by the team. | Do not launch without this: confirm each locker with its partner, and call every helpline number. |
+| **How long a bundle is held** | 7 days, then it is released and the person can ask again. | Keep, and agree it with the locker partners. |
+| **Asking again after deleting an account** | Deleting an account erases everything, including the 7-day wait between bundles. A person could delete, join again and ask for another bundle straight away. | Accept it at launch and watch for it. Remembering a deleted phone, even as a hash, weakens the promise to erase everything, so get privacy advice first. |
+| **"Families helped"** | Families the whole circle has helped since the donor's first gift, because gifts are pooled. | Keep, but change the label to "Families helped together". |
+| **Donor sign-in with email or Google** | Both buttons say "Coming soon". | Launch with phone sign-in. Add email before Google: it needs no outside account. |
+| **Web portal sessions** | The web portal still uses the older 16-character token, which is the same on every device. It now ends 30 days after the last sign-in. | Move the web portal to `session_token`, which the app already uses, then remove the older token. |
+
+## Conventions
+
+- Money is in **cents** (`*_pence`, KSh x 100). Times are ISO 8601.
+- Errors are `{"ok": false, "reason": "...", "status": 409}`. If there is a `message`, the app
+  shows that; otherwise it shows `reason` when it is 140 characters or less. Validation errors
+  (with `errors`) show "Please check what you entered." None of these texts may contain tokens,
+  phone numbers or codes.
+- `401` on a signed-in call means the session ended: the app clears it and returns to sign-in.
+  On sign-in calls it means a wrong or expired code.
+- `429` shows the text, and the wait from `Retry-After` if it is sent.
+- Writes send an `Idempotency-Key`. Sending a request again after a lost reply uses the same key.
 - HTTPS only.
 
-Legend: **Exists** = already in `../backend`, **Change** = exists but needs fields,
-**New** = does not exist yet.
+## Available now
 
-## 1. Sessions
+### Sessions
 
-Donors and people asking for help both sign in with a phone number and a 6-digit SMS code,
-using the same two screens. The app never builds or sends a donor hash of its own.
-
-| Who | Header the app sends | Where it comes from |
+| Who | Header | From |
 |---|---|---|
 | Donor | `X-Donor-Session: <session_token>` | `POST /donor-auth/otp/verify` |
-| Person asking for help | `X-Token: <token>` | `POST /tokens/otp/verify` |
+| Person asking for help | `X-Token: <session_token>` | `POST /tokens/otp/verify` |
 
-The session is kept only in `flutter_secure_storage`.
+Both are opaque, last 30 days, are kept only in `flutter_secure_storage`, and stop working on the
+server at sign-out. The app never sends an identifier that it made up itself.
 
-| Endpoint | Status | Body | Returns |
-|---|---|---|---|
-| `POST /donor-auth/otp/request` | **Exists** | `phone` (`+2547XXXXXXXX` or `+2541XXXXXXXX`) | `{ok, expires_in_seconds}`. 429 if asked again within 60 s or more than 5 times an hour. |
-| `POST /donor-auth/otp/verify` | **Exists** | `phone`, `code` | `{session_token, expires_at}`. 401 wrong or expired code; 429 after 5 wrong tries. |
-| `POST /donor-auth/logout` | **Exists** | none (`X-Donor-Session`) | Revokes the donor session. Called by Me > Sign out before storage is cleared. |
-| `POST /tokens/otp/request` | **Exists** | `phone` | `{ok, expires_in_seconds}` |
-| `POST /tokens/otp/verify` | **Exists** | `phone`, `code` | `{token}`. 401 wrong or expired code; 429 after 5 wrong tries. |
-| `POST /auth/donor/email/start`, `/verify` | **New** | `nickname`, `email` / `email`, `code` | Email sign-in. Until it exists the button shows "Coming soon" (`USE_MOCK=false`). |
-| `POST /auth/donor/google/start`, `/finish` | **New** | none / `state` | `{url, state}` / `{token, needs_nickname}`. Until it exists the button shows "Coming soon". |
-| Revoke a requester token | **New** | | Requester tokens are derived from the phone, so sign-out can only forget them on the device. |
-| `DELETE /me` | **New** | none | 204. Deletes the account and personal data. Ledger rows stay (they never hold identity). |
+| Endpoint | Used for |
+|---|---|
+| `POST /donor-auth/otp/request`, `/verify` | Donor sign-in by SMS code |
+| `POST /tokens/otp/request`, `/verify` | Requester sign-in by SMS code |
+| `POST /donor-auth/logout`, `POST /tokens/logout` | Sign out: revoke on the server, then clear storage |
+| `DELETE /donors/me`, `DELETE /me` | Delete account. Requesters get `409` while a request is in progress. |
 
-How the app shows code errors: a wrong code says so and lets you retry; "expired" in the 401
-`detail` offers "Resend code" at once; a 429 shows the wait (from `Retry-After` if sent, else 60 s
-for "Please wait…", about an hour for "…in an hour") and pauses the keypad. A `Retry-After`
-header on these 429s would make the wait exact.
+### Donor
 
-The donor nickname typed on the phone screen is saved with `POST /donations/profile`
-(`display_name`) after sign-in. People asking for help have no nickname on the backend yet
-(see `GET /me`).
+| Endpoint | Used for |
+|---|---|
+| `GET`, `POST /donations/profile` | Nickname, "Join the leaderboard" (`opt_in_ledger`; it never affects the ledger) |
+| `GET /donors/me/home`, `GET /stats/week` | Home |
+| `GET /donors/me/impact`, `GET /stats/impact`, `GET /stats/donated` | Impact. Levels are worked out in the app from the donor's total; badges come from the server. |
+| `POST /donations` (`category` or `campaign_id`, `monthly`), `POST /donations/{id}/pay`, `GET /payments/verify/{reference}` | Give. The app opens the checkout URL and then checks the payment; it never has a Paystack key. |
+| `GET /donations/mine` | Receipts |
+| `GET`, `PATCH`, `DELETE /donors/me/monthly` | Monthly giving. `automatic: false` means M-PESA or bank: the donor gets a reminder instead of a charge. |
+| `GET /pledges/mine`, `POST /pledges` | Pledges |
+| `GET /donors/me/campaigns` | Campaigns with live progress |
+| `GET /donors/me/notifications`, `PATCH /donors/me/notifications/read-all` | Notifications |
 
-`POST /tokens` (exists) issues a requester token with no code. The app never uses it.
+"Families helped" counts the families the circle has helped since the donor's first paid gift.
+Gifts are pooled and never traced to a person.
 
-## 2. Donor profile
+### People asking for help
 
-| Endpoint | Status | Needs |
-|---|---|---|
-| `GET /donations/profile` | **Change** | Add `email` (the app shows it masked: `k•••@gmail.com`). Keep `display_name` (= nickname) and `opt_in_ledger`. |
-| `POST /donations/profile` | **Exists** | `display_name`, `opt_in_ledger`. Used for the nickname and "show my nickname on the ledger". |
+Only the person's own figures. No ledger link and no circle-wide figure.
 
-## 3. Donor home and impact
+| Endpoint | Used for |
+|---|---|
+| `GET /me`, `PATCH /me` `{nickname}` | Profile. The phone comes back masked only. |
+| `POST /me/registration` | `area`, `household_size` (1-20), `main_need`, `consent: true` |
+| `GET /me/helped` | "You've been helped with", over all their requests |
+| `GET /me/limits` | Your limits, as the server enforces them |
+| `POST /me/phone/start`, `/verify` | Change phone, with a code sent to the new number. A wrong or expired code is `400`. |
+| `GET /lockers` | Pickup lockers |
+| `POST /requests/swap` | Food: `bundle_category` (`food`, `hygiene`), `locker_id`, `locker_location` (name), `household_size` |
+| `POST /requests/pool`, `POST /requests/pool/{id}/evidence` | Power, school and health, and their photo. The app always sends a photo: without one, a bill under KSh 5,000 never reaches staff. |
+| `GET /requests/mine` (latest 30), `GET /requests/{id}` | Requests, with `timeline`, `kplc_token`, `decline_reason`, `pickup_id` |
+| `GET /pickups/mine` | PIN, QR code and time left. Bundles are held for 7 days; `pin` is null once collected. |
+| `GET /notifications/mine`, `PATCH /notifications/read-all` | Notifications, with `title` and `kind` |
 
-| Endpoint | Status | Returns |
-|---|---|---|
-| `GET /donors/me/home` | **New** (optional) | `given_this_year_pence`, `families_helped`, `active_pledges`. Today the app adds these up from `/donations/mine` and `/pledges/mine`; `families_helped` shows 0 until this exists. |
-| `GET /stats/week` | **New** | `given_pence`, `families_helped`, `tokens_sent`, `bundles_collected` for the last 7 days ("The circle this week", donors only). Falls back to `GET /stats/impact` counts and the donor-only `GET /stats/donated` total (all time). |
-| `GET /stats/impact` | **Exists** | Public outcome counts only: `bundles_delivered`, `utility_meters_paid`, `student_terms_paid`. It has no money-in total. |
-| `GET /stats/donated` | **Exists** | Donor session (or audit staff) only: `total_donated_pence`, `gift_count`, `donor_count`. The Impact screen's circle total and donor count come from here. No session gives 401. |
-| `GET /donors/me/impact` | **New** | `total_pence`, `families_helped`, `by_category` (`{utility, school_fee, hospital_invoice, swap_bundle}` in pence), `level` (`name`, `next`, `progress` 0-1, `to_next_pence`), `badges` (`title`, `description`, `earned`). Today the app computes totals from receipts and uses built-in levels. |
+How backend statuses show in the app:
 
-## 4. Giving and Paystack
+| Backend | App |
+|---|---|
+| `submitted`, `pending`, `pending_evidence` | Sent |
+| `pending_check`, `flagged`, `in_review` | Checking |
+| `verified` (bills), `approved`, `submitted_to_partner`, `disbursing` | Approved |
+| `verified` (food), `reserved`, `voucher_issued`, `ready`, `dispatched` | Ready to collect |
+| `fulfilled`, `paid` | Paid |
+| `collected` | Collected |
+| `rejected`, `declined` | Declined |
+| `withdrawn` | Withdrawn |
 
-| Endpoint | Status | Needs |
-|---|---|---|
-| `POST /donations` | **Change** | Also accept `category` (`utility`/`school_fee`/`hospital_invoice`/`swap_bundle`, or null = anywhere), `campaign_id` (or null) and `monthly` (bool). |
-| `POST /donations/{id}/pay` | **Exists** | Returns `authorization_url` (https) and `reference`. The app opens the URL in an in-app browser. |
-| `GET /payments/verify/{reference}` | **Exists** | `status` (`paid`, `failed`, anything else = still pending), `amount_pence`. The app polls this every 3 s for up to 2 minutes, and again whenever it comes back to the foreground. |
-| `GET /donations/mine` | **Change** | Add `reference` (Paystack reference shown on the receipt), `category`, `campaign_id`, `campaign_title`, `monthly`. |
+### Both
 
-Paystack's `callback_url` can stay on the web return page; the app does not need a deep link.
-No Paystack keys are ever sent to the app.
-
-## 5. Monthly giving (all **New**)
-
-| Endpoint | Body | Returns |
-|---|---|---|
-| `GET /donors/me/monthly` | | `amount_pence`, `category`, `campaign_id`, `next_charge_at`, `paused`, or `404` if none. |
-| `PATCH /donors/me/monthly` | `amount_pence?`, `paused?` | same object |
-| `DELETE /donors/me/monthly` | | 204 |
-
-Creating a plan happens through `POST /donations` with `monthly: true` (Paystack subscription or
-authorisation reuse is a backend choice).
-
-## 6. Pledges and campaigns
-
-| Endpoint | Status | Needs |
-|---|---|---|
-| `GET /pledges/mine`, `POST /pledges` | **Exists** | `type`, `description`, `locality`, `max_value_pence`, `status` (`awaiting_match`, `matched`, `settled`), `created_at`. |
-| `GET /campaigns` | **Change** | Add `category` per campaign (for its icon). Other fields as today. |
-
-## 7. People asking for help
-
-These screens show only the person's own figures. "You've been helped with KSh X" on Home is
-added up in the app from their own `GET /requests/mine` (statuses `paid`, `fulfilled`,
-`collected`). No ledger link and no circle-wide figure is shown to them.
-
-| Endpoint | Status | Needs |
-|---|---|---|
-| `GET /me` | **New** | `nickname`, `phone_masked` or `phone_last9`, `registered` (bool), `area`, `household_size`, `main_need`. |
-| `POST /me/registration` | **New** | `area` (Nairobi area name), `household_size` (1-20), `main_need` (category), `consent` (must be true). Returns the `/me` object. The app also calls `POST /requests/household` (exists). |
-| `GET /me/limits` | **New** | `limits: [{category, min_pence, max_pence, frequency ("Once a week"), remaining}]`. |
-| `POST /me/phone/start` | **New** | `phone`. Texts a code to the new number. |
-| `POST /me/phone/verify` | **New** | `phone`, `code`. Returns the `/me` object. |
-| `GET /lockers` | **New** | `lockers: [{id, name, area, address, hours}]` (Chui locker sites). |
-| `POST /requests/swap` | **Exists** | `bundle_category` (`food` or `hygiene`), `locker_location` (locker `id`). |
-| `POST /requests/pool` | **Change** | Today: `category`, `hashed_object_id` (meter / admission / invoice number), `amount_pence`. Add `institution` (school or hospital name). The school pattern `^[A-Z0-9]{6,10}$` rejects common admission numbers like `ADM-4471` or `4471/2024`; please allow `-` and `/` and 3-20 characters. |
-| `POST /requests/pool/{id}/evidence` | **Exists** | Multipart `file` (bill or fee statement photo). |
-| `GET /requests/mine` | **Change** | Add `title`/`institution`, `timeline: [{status, at}]`, `kplc_token`, `kplc_units`, `decline_reason`, `pickup_id`. |
-| `GET /requests/{id}` | **New** | One request with the same fields. |
-| `GET /pickups/mine` | **New** | `pickups: [{id, request_id, locker: {id, name, area, address, hours}, bundle ("food"/"hygiene"), pin, qr_payload, expires_at, collected}]`. |
-
-Status values the app understands (mapped to Sent / Checking / Approved / Paid / Ready):
-`submitted`, `pending`, `pending_evidence` -> Sent; `pending_check`, `flagged`, `in_review` ->
-Checking; `verified`, `approved`, `submitted_to_partner` -> Approved; `voucher_issued`, `ready`,
-`dispatched` -> Ready; `fulfilled`, `paid` -> Paid; `collected`; `rejected`/`declined`;
-`withdrawn`.
-
-## 8. Shared
-
-| Endpoint | Status | Needs |
-|---|---|---|
-| `GET /ledger/public?limit=` | **Exists** | `entry_count`, `chain_ok`, `last_entries[]` (`amount_pence`, `category`, `created_at`, `entry_hash_prefix`). No money-in total or balance. Optional: `display_name` on entries where the donor opted in. Shown on donor screens only. |
-| `GET /notifications/mine` | **Change** | Accept donor sessions too. Add `title` and `kind` (`payment`, `request`, `pickup`, `token`, `circle`). |
-| `PATCH /notifications/read-all` | **Exists** | |
-| `GET /helplines` | **Exists** | `name`, `number`, `sub`, `category`. The app lists `crisis`, `mental_health` and `emergency` categories first. |
-
-## 9. Helplines in demo data
-
-The demo data includes Kenyan support lines (999, Kenya Red Cross 1199, Befrienders Kenya,
-Niskize, 1195 gender violence line, Childline 116). The programme team should verify them and
-load the verified list into the `helplines` table before launch.
+| Endpoint | Used for |
+|---|---|
+| `GET /ledger/public` | Public ledger, on donor screens only |
+| `GET /helplines` | Helplines: `crisis`, `mental_health` and `emergency` first |

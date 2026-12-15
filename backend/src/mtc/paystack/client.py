@@ -156,6 +156,40 @@ async def verify_transaction(reference: str) -> dict[str, Any]:
     return _unwrap(resp, "verify")
 
 
+async def charge_authorization(
+    *,
+    authorization_code: str,
+    email: str,
+    amount_minor: int,
+    reference: str,
+    currency: str,
+) -> dict[str, Any]:
+    """Charge a card the donor already approved for monthly giving.
+
+    The reply is not proof of payment: callers must verify the reference.
+    """
+    if amount_minor <= 0:
+        raise ValueError(f"amount_minor must be > 0, got {amount_minor}")
+    try:
+        async with _client() as client:
+            resp = await client.post(
+                "/transaction/charge_authorization",
+                json={
+                    "authorization_code": authorization_code,
+                    "email": email,
+                    "amount": amount_minor,
+                    "currency": currency,
+                    "reference": reference,
+                },
+                headers=_headers(),
+            )
+    except httpx.HTTPError as exc:
+        raise PaystackError(
+            f"Paystack charge: network error ({type(exc).__name__})"
+        ) from exc
+    return _unwrap(resp, "charge")
+
+
 async def create_transfer_recipient(
     *,
     name: str,

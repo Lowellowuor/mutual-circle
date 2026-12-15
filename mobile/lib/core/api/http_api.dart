@@ -12,7 +12,6 @@ import '../models/giving.dart';
 import '../models/help_request.dart';
 import '../models/stats.dart';
 import 'api.dart';
-import 'mock_data.dart';
 
 /// How a request uses the stored session.
 enum _Auth {
@@ -28,9 +27,9 @@ enum _Auth {
 
 /// Talks to the Mutual Circle FastAPI backend.
 ///
-/// Endpoints that already exist are wired up. Endpoints the backend does
-/// not have yet are marked `TODO(backend)` and listed in
-/// docs/BACKEND_NEEDS.md. Nothing here logs request or response bodies,
+/// Every screen is served by a real endpoint except donor email and Google
+/// sign-in, marked `TODO(backend)` and listed in docs/BACKEND_NEEDS.md.
+/// Nothing here logs request or response bodies,
 /// phone numbers, codes or tokens.
 ///
 /// Sessions: donors send the opaque session from `/donor-auth/otp/verify`
@@ -54,7 +53,10 @@ class HttpApi implements Api {
   bool get isDemo => false;
 
   @override
-  void useSession(Session? session) => _session = session;
+  void useSession(Session? session) {
+    if (session == null) _awaitingPhoto.clear();
+    _session = session;
+  }
 
   // ------------------------------------------------------------------
   // Plumbing
@@ -63,6 +65,7 @@ class HttpApi implements Api {
   Map<String, String> _headers({
     bool json = true,
     bool idempotent = false,
+    String? idempotencyKey,
     _Auth auth = _Auth.session,
   }) {
     final s = auth == _Auth.none ? null : _session;
@@ -71,7 +74,7 @@ class HttpApi implements Api {
       if (json) 'Content-Type': 'application/json',
       if (s != null && s.role == Role.donor) 'X-Donor-Session': s.token,
       if (s != null && s.role == Role.requester) 'X-Token': s.token,
-      if (idempotent) 'Idempotency-Key': _idempotencyKey(),
+      if (idempotent) 'Idempotency-Key': idempotencyKey ?? _idempotencyKey(),
     };
   }
 
@@ -93,10 +96,13 @@ class HttpApi implements Api {
     Object? body,
     Map<String, String>? query,
     bool idempotent = false,
+    String? idempotencyKey,
     _Auth auth = _Auth.session,
   }) async {
     final req = http.Request(method, _uri(path, query))
-      ..headers.addAll(_headers(idempotent: idempotent, auth: auth));
+      ..headers.addAll(
+        _headers(idempotent: idempotent, idempotencyKey: idempotencyKey, auth: auth),
+      );
     if (body != null) req.body = jsonEncode(body);
     return _run(req, expireOn401: auth == _Auth.session);
   }
@@ -141,6 +147,10 @@ class HttpApi implements Api {
         throw ApiException(ApiErrorKind.conflict, detail);
       case 422 || 400:
         throw ApiException(ApiErrorKind.invalid, detail);
+      case 413:
+        throw const ApiException(ApiErrorKind.invalid, 'That photo is too big. Try another one.');
+      case 415:
+        throw const ApiException(ApiErrorKind.invalid, 'Use a JPEG or PNG photo.');
       case 429:
         final wait = int.tryParse(res.headers['retry-after'] ?? '');
         throw ApiException(
@@ -155,13 +165,16 @@ class HttpApi implements Api {
     }
   }
 
-  /// Short, user-safe message from a FastAPI error body, if there is one.
+  /// Short, user-safe message from the backend's error body
+  /// (`{ok: false, reason, message?, status}`), if there is one.
   static String? _detail(http.Response res) {
     try {
-      final j = jsonDecode(res.body);
-      final d = j is Map ? j['detail'] : null;
-      if (d is String && d.length <= 140) return d;
-      if (d is Map && d['reason'] is String) return d['reason'] as String;
+      final j = jsonDecode(utf8.decode(res.bodyBytes));
+      // Field errors are written for developers, not for people.
+      if (j is! Map || j['errors'] != null) return null;
+      for (final d in [j['message'], j['reason'], j['detail']]) {
+        if (d is String && d.isNotEmpty && d.length <= 140) return d;
+      }
     } on FormatException {
       return null;
     }
@@ -169,6 +182,7 @@ class HttpApi implements Api {
   }
 
   static int _ksh(Object? pence) => ((pence as num?) ?? 0) ~/ 100;
+  static int _int(Object? v) => (v as num?)?.toInt() ?? 0;
   static int _pence(int ksh) => ksh * 100;
   static int? _penceOrNull(int? ksh) => ksh == null ? null : ksh * 100;
   static DateTime _date(Object? v) => DateTime.tryParse(v as String? ?? '') ?? DateTime.now();
@@ -191,7 +205,11 @@ class HttpApi implements Api {
   static ApiException _otpError(ApiException e) {
     final d = (e.detail ?? '').toLowerCase();
     switch (e.kind) {
-      case ApiErrorKind.unauthorized:
+      // A wrong code is a 401 when signing in and a 400 when changing phone,
+      // where a 401 means the session ended.
+      case ApiErrorKind.invalid when !d.contains('code'):
+        return e;
+      case ApiErrorKind.unauthorized || ApiErrorKind.invalid:
         return d.contains('expired')
             ? const ApiException(
                 ApiErrorKind.codeExpired,
@@ -249,11 +267,17 @@ class HttpApi implements Api {
     }
   }
 
-  Future<Map<String, dynamic>> _otp(String path, Map<String, String> body) async {
+  Future<Map<String, dynamic>> _otp(
+    String path,
+    Map<String, String> body, {
+    _Auth auth = _Auth.none,
+  }) async {
     try {
-      final j = await _send('POST', path, body: body, auth: _Auth.none);
+      final j = await _send('POST', path, body: body, auth: auth);
       return j is Map<String, dynamic> ? j : const {};
     } on ApiException catch (e) {
+      // On a signed-in call a 401 is about the session, not the code.
+      if (auth == _Auth.session && e.kind == ApiErrorKind.unauthorized) rethrow;
       throw _otpError(e);
     }
   }
@@ -268,14 +292,14 @@ class HttpApi implements Api {
   // Auth: donor
   // ------------------------------------------------------------------
 
-  // Exists: POST /donor-auth/otp/request {phone} -> {ok, expires_in_seconds}
+  // POST /donor-auth/otp/request {phone} -> {ok, expires_in_seconds}
   @override
   Future<void> donorStartPhone({required String nickname, required String phone}) async {
     // The nickname is saved on the profile after the code is checked.
     await _otp('/donor-auth/otp/request', {'phone': '+254$phone'});
   }
 
-  // Exists: POST /donor-auth/otp/verify {phone, code} -> {session_token, expires_at}
+  // POST /donor-auth/otp/verify {phone, code} -> {session_token, expires_at}
   @override
   Future<Session> donorVerifyPhone({required String phone, required String code}) async {
     final j = await _otp('/donor-auth/otp/verify', {'phone': '+254$phone', 'code': code});
@@ -326,65 +350,82 @@ class HttpApi implements Api {
   // Auth: requester
   // ------------------------------------------------------------------
 
-  // Exists: POST /tokens/otp/request {phone} -> {ok, expires_in_seconds}
-  // (The backend keeps no nickname for people asking for help yet; see GET /me.)
+  // POST /tokens/otp/request {phone} -> {ok, expires_in_seconds}
   @override
   Future<void> requesterStartPhone({required String nickname, required String phone}) async {
+    // The nickname is saved on the profile after the code is checked.
     await _otp('/tokens/otp/request', {'phone': '+254$phone'});
   }
 
-  // Exists: POST /tokens/otp/verify {phone, code} -> {token}
+  // POST /tokens/otp/verify {phone, code} -> {token, session_token, expires_at}.
+  // The app uses the session token: it ends after 30 days or at sign-out.
   // (POST /tokens hands out a token with no code; the app never uses it.)
   @override
   Future<Session> requesterVerifyPhone({required String phone, required String code}) async {
     final j = await _otp('/tokens/otp/verify', {'phone': '+254$phone', 'code': code});
-    return Session(token: _tokenFrom(j, 'token'), role: Role.requester);
+    return Session(token: _tokenFrom(j, 'session_token'), role: Role.requester);
   }
 
-  // TODO(backend): POST /me/phone/start {phone} -> 204
+  // PATCH /me {nickname} -> requester profile
+  @override
+  Future<RequesterProfile> requesterSetNickname(String nickname) async =>
+      _requesterFrom(_map(await _send('PATCH', '/me', body: {'nickname': nickname})));
+
+  // POST /me/phone/start {phone} -> {ok, expires_in_seconds}
   @override
   Future<void> requesterChangePhoneStart(String phone) async {
-    await _send('POST', '/me/phone/start', body: {'phone': '+254$phone'});
+    await _otp('/me/phone/start', {'phone': '+254$phone'}, auth: _Auth.session);
   }
 
-  // TODO(backend): POST /me/phone/verify {phone, code} -> requester profile
+  // POST /me/phone/verify {phone, code} -> requester profile
   @override
   Future<RequesterProfile> requesterChangePhoneVerify({
     required String phone,
     required String code,
-  }) async {
-    final j = _map(
-      await _send('POST', '/me/phone/verify', body: {'phone': '+254$phone', 'code': code}),
-    );
-    return _requesterFrom(j);
-  }
+  }) async => _requesterFrom(
+    await _otp('/me/phone/verify', {
+      'phone': '+254$phone',
+      'code': code,
+    }, auth: _Auth.session),
+  );
 
-  // Donors: POST /donor-auth/logout (X-Donor-Session) revokes the session.
-  // TODO(backend): a revoke route for requester X-Tokens. They are derived
-  // from the phone number today, so there is nothing to revoke server-side;
-  // the app forgets the token.
+  // POST /donor-auth/logout or POST /tokens/logout: the session stops working
+  // on the server.
   @override
   Future<void> signOut() async {
-    final s = _session;
-    if (s == null || s.role != Role.donor) return;
+    final role = _session?.role;
+    if (role == null) return;
     try {
-      await _send('POST', '/donor-auth/logout', auth: _Auth.revoke);
+      await _send(
+        'POST',
+        role == Role.donor ? '/donor-auth/logout' : '/tokens/logout',
+        auth: _Auth.revoke,
+      );
     } on ApiException {
       // Offline or already revoked: signing out locally still succeeds.
     }
   }
 
-  // TODO(backend): DELETE /me -> 204 (deletes the account and its personal data)
+  // DELETE /donors/me or DELETE /me (409 while a request is in progress)
   @override
   Future<void> deleteAccount() async {
-    await _send('DELETE', '/me');
+    final donor = _session?.role == Role.donor;
+    try {
+      await _send('DELETE', donor ? '/donors/me' : '/me');
+    } on ApiException catch (e) {
+      if (donor || e.kind != ApiErrorKind.conflict) rethrow;
+      throw const ApiException(
+        ApiErrorKind.conflict,
+        'You have a request in progress. You can delete your account when it is finished.',
+      );
+    }
   }
 
   // ------------------------------------------------------------------
   // Donor
   // ------------------------------------------------------------------
 
-  // Exists: GET /donations/profile. TODO(backend): add `email` to the response.
+  // GET /donations/profile. `email` stays empty until email sign-in exists.
   @override
   Future<DonorProfile> getDonorProfile() async {
     final j = _map(await _send('GET', '/donations/profile'));
@@ -395,7 +436,7 @@ class HttpApi implements Api {
     );
   }
 
-  // Exists: POST /donations/profile
+  // POST /donations/profile
   @override
   Future<DonorProfile> setShowOnLedger(bool show) async {
     final current = await getDonorProfile();
@@ -409,27 +450,19 @@ class HttpApi implements Api {
     return current.copyWith(showOnLedger: j['opt_in_ledger'] == true);
   }
 
-  // TODO(backend): GET /donors/me/home -> {given_this_year_pence, families_helped, active_pledges}
-  // Falls back to adding up /donations/mine and /pledges/mine.
+  // GET /donors/me/home -> {given_this_year_pence, families_helped, active_pledges}
   @override
   Future<DonorHome> getDonorHome() async {
-    final week = await getCircleWeek();
-    final receipts = await listReceipts();
-    final pledges = await listPledges();
-    final year = DateTime.now().year;
-    final given = receipts
-        .where((r) => r.status == PaymentStatus.paid && r.createdAt.year == year)
-        .fold(0, (a, r) => a + r.amount);
+    final j = _map(await _send('GET', '/donors/me/home'));
     return DonorHome(
-      givenThisYear: given,
-      familiesHelped: 0,
-      activePledges: pledges.where((p) => p.isActive).length,
-      week: week,
+      givenThisYear: _ksh(j['given_this_year_pence']),
+      familiesHelped: _int(j['families_helped']),
+      activePledges: _int(j['active_pledges']),
+      week: await getCircleWeek(),
     );
   }
 
-  // Exists: POST /donations then POST /donations/{id}/pay.
-  // TODO(backend): accept `category`, `campaign_id` and `monthly` on POST /donations.
+  // POST /donations {.., category | campaign_id, monthly} then POST /donations/{id}/pay.
   @override
   Future<CheckoutSession> startGift({
     required int amount,
@@ -460,7 +493,7 @@ class HttpApi implements Api {
     return CheckoutSession(reference: pay['reference'] as String, checkoutUrl: url, amount: amount);
   }
 
-  // Exists: GET /payments/verify/{reference}
+  // GET /payments/verify/{reference}
   @override
   Future<PaymentResult> verifyPayment(String reference) async {
     final j = _map(await _send('GET', '/payments/verify/${Uri.encodeComponent(reference)}'));
@@ -472,7 +505,7 @@ class HttpApi implements Api {
     return PaymentResult(reference: reference, status: status, amount: _ksh(j['amount_pence']));
   }
 
-  // Exists: GET /donations/mine. TODO(backend): add reference, category, campaign, monthly.
+  // GET /donations/mine
   @override
   Future<List<Receipt>> listReceipts() async {
     final rows = _list(await _send('GET', '/donations/mine'), 'donations');
@@ -488,7 +521,8 @@ class HttpApi implements Api {
           createdAt: _date(r['created_at']),
           status: switch (r['status']) {
             'paid' => PaymentStatus.paid,
-            'failed' => PaymentStatus.failed,
+            'failed' || 'payment_failed' => PaymentStatus.failed,
+            'refunded' => PaymentStatus.refunded,
             _ => PaymentStatus.pending,
           },
           anonymous: r['is_anonymous'] != false,
@@ -509,24 +543,27 @@ class HttpApi implements Api {
     return const GiveTarget.anywhere();
   }
 
-  // TODO(backend): GET /donors/me/monthly -> {amount_pence, category, campaign_id, next_charge_at, paused} | 404
+  MonthlyPlan _planFrom(Map<String, dynamic> j) => MonthlyPlan(
+    amount: _ksh(j['amount_pence']),
+    target: _targetFrom(j),
+    nextCharge: _date(j['next_charge_at']),
+    paused: j['paused'] == true,
+    automatic: j['automatic'] != false,
+  );
+
+  // GET /donors/me/monthly
+  //   -> {amount_pence, category, campaign_id, next_charge_at, paused, automatic} | 404
   @override
   Future<MonthlyPlan?> getMonthlyPlan() async {
     try {
-      final j = _map(await _send('GET', '/donors/me/monthly'));
-      return MonthlyPlan(
-        amount: _ksh(j['amount_pence']),
-        target: _targetFrom(j),
-        nextCharge: _date(j['next_charge_at']),
-        paused: j['paused'] == true,
-      );
+      return _planFrom(_map(await _send('GET', '/donors/me/monthly')));
     } on ApiException catch (e) {
       if (e.kind == ApiErrorKind.notFound) return null;
       rethrow;
     }
   }
 
-  // TODO(backend): PATCH /donors/me/monthly {amount_pence?, paused?}
+  // PATCH /donors/me/monthly {amount_pence?, paused?}
   @override
   Future<MonthlyPlan> updateMonthlyPlan({int? amount, bool? paused}) async {
     final j = _map(
@@ -536,21 +573,16 @@ class HttpApi implements Api {
         body: {'amount_pence': ?_penceOrNull(amount), 'paused': ?paused},
       ),
     );
-    return MonthlyPlan(
-      amount: _ksh(j['amount_pence']),
-      target: _targetFrom(j),
-      nextCharge: _date(j['next_charge_at']),
-      paused: j['paused'] == true,
-    );
+    return _planFrom(j);
   }
 
-  // TODO(backend): DELETE /donors/me/monthly
+  // DELETE /donors/me/monthly
   @override
   Future<void> cancelMonthlyPlan() async {
     await _send('DELETE', '/donors/me/monthly');
   }
 
-  // Exists: GET /pledges/mine
+  // GET /pledges/mine
   @override
   Future<List<Pledge>> listPledges() async {
     final rows = _list(await _send('GET', '/pledges/mine'), 'pledges');
@@ -567,7 +599,7 @@ class HttpApi implements Api {
     maxValue: r['max_value_pence'] == null ? null : _ksh(r['max_value_pence']),
   );
 
-  // Exists: POST /pledges
+  // POST /pledges
   @override
   Future<Pledge> createPledge({
     required PledgeType type,
@@ -590,10 +622,10 @@ class HttpApi implements Api {
     return _pledgeFrom(j);
   }
 
-  // Exists: GET /campaigns. TODO(backend): add `category` to each campaign.
+  // GET /donors/me/campaigns: like the public GET /campaigns, with live progress.
   @override
   Future<List<Campaign>> listCampaigns() async {
-    final rows = _list(await _send('GET', '/campaigns'), 'campaigns');
+    final rows = _list(await _send('GET', '/donors/me/campaigns'), 'campaigns');
     return [
       for (final r in rows)
         Campaign(
@@ -611,35 +643,34 @@ class HttpApi implements Api {
     ];
   }
 
-  // TODO(backend): GET /donors/me/impact -> {total_pence, families_helped,
-  //   by_category: {utility: pence, ...}, level, badges}
+  // GET /donors/me/impact -> {total_pence, families_helped, by_category, badges}.
   // Circle counts come from public GET /stats/impact. The total donated
   // comes only from GET /stats/donated, which needs the donor session.
   @override
   Future<Impact> getImpact() async {
+    final mine = _map(await _send('GET', '/donors/me/impact'));
     final circle = _map(await _send('GET', '/stats/impact'));
     final donated = _map(await _send('GET', '/stats/donated'));
-    final receipts = await listReceipts();
-    final paid = receipts.where((r) => r.status == PaymentStatus.paid);
-    final total = paid.fold(0, (a, r) => a + r.amount);
-    final byCat = <HelpCategory, int>{for (final c in HelpCategory.values) c: 0};
-    for (final r in paid) {
-      final c = r.target.category;
-      if (c != null) byCat[c] = byCat[c]! + r.amount;
-    }
-    final families =
-        ((circle['bundles_delivered'] as num?) ?? 0) +
-        ((circle['utility_meters_paid'] as num?) ?? 0) +
-        ((circle['student_terms_paid'] as num?) ?? 0);
+    final byCategory = _map(mine['by_category']);
+    final badges = _map(mine['badges']);
+    final total = _ksh(mine['total_pence']);
     return Impact(
       myTotal: total,
-      familiesHelped: 0,
-      byCategory: byCat,
+      familiesHelped: _int(mine['families_helped']),
+      byCategory: {for (final c in HelpCategory.values) c: _ksh(byCategory[c.apiName])},
       circleTotal: _ksh(donated['total_donated_pence']),
-      circleFamilies: families.toInt(),
-      circleDonors: (donated['donor_count'] as num?)?.toInt() ?? 0,
-      level: MockData.level(total),
-      badges: MockData.badges(total),
+      circleFamilies:
+          _int(circle['bundles_delivered']) +
+          _int(circle['utility_meters_paid']) +
+          _int(circle['student_terms_paid']),
+      circleDonors: _int(donated['donor_count']),
+      level: RecognitionLevel.forTotal(total),
+      badges: ImpactBadge.all(
+        firstGift: badges['first_gift'] == true,
+        monthlyGiver: badges['monthly_giver'] == true,
+        schoolFriend: badges['school_friend'] == true,
+        circleKeeper: badges['circle_keeper'] == true,
+      ),
     );
   }
 
@@ -649,23 +680,25 @@ class HttpApi implements Api {
 
   RequesterProfile _requesterFrom(Map<String, dynamic> j) => RequesterProfile(
     nickname: j['nickname'] as String? ?? '',
-    phoneLocal: (j['phone_last9'] ?? j['phone_masked'] ?? '') as String,
+    phoneLocal: _visibleDigits(j['phone_masked'] as String? ?? ''),
     registered: j['registered'] == true,
     area: j['area'] as String?,
     householdSize: (j['household_size'] as num?)?.toInt(),
     mainNeed: HelpCategory.fromApi(j['main_need'] as String?),
   );
 
-  // TODO(backend): GET /me -> {nickname, phone_masked, registered, area, household_size, main_need}
+  /// "+254 712 ••• 678" -> "712678": all the app ever knows of the number.
+  static String _visibleDigits(String masked) =>
+      masked.replaceFirst('+254', '').replaceAll(RegExp(r'\D'), '');
+
+  // GET /me -> {nickname, phone_masked, registered, area, household_size, main_need}
   @override
   Future<RequesterProfile> getRequesterProfile() async =>
       _requesterFrom(_map(await _send('GET', '/me')));
 
-  // Household size: POST /requests/household exists.
-  // TODO(backend): POST /me/registration {area, household_size, main_need, consent}
+  // POST /me/registration {area, household_size, main_need, consent} -> profile
   @override
   Future<RequesterProfile> submitRegistration(Registration r) async {
-    await _send('POST', '/requests/household', body: {'household_size': r.householdSize});
     final j = _map(
       await _send(
         'POST',
@@ -681,7 +714,12 @@ class HttpApi implements Api {
     return _requesterFrom(j);
   }
 
-  // TODO(backend): GET /me/limits -> {limits: [{category, min_pence, max_pence, frequency, remaining}]}
+  // GET /me/helped -> {helped_total_pence, request_count}
+  @override
+  Future<int> getHelpedTotal() async =>
+      _ksh(_map(await _send('GET', '/me/helped'))['helped_total_pence']);
+
+  // GET /me/limits -> {limits: [{category, min_pence, max_pence, frequency, remaining}]}
   @override
   Future<List<CategoryLimit>> getLimits() async {
     final rows = _list(await _send('GET', '/me/limits'), 'limits');
@@ -698,156 +736,181 @@ class HttpApi implements Api {
     ];
   }
 
-  // TODO(backend): GET /lockers -> {lockers: [{id, name, area, address, hours}]}
+  static Locker _lockerFrom(Map<dynamic, dynamic> r) => Locker(
+    id: r['id'] as String? ?? '',
+    name: r['name'] as String? ?? '',
+    area: r['area'] as String? ?? '',
+    address: r['address'] as String? ?? '',
+    hours: r['hours'] as String? ?? '',
+  );
+
+  // GET /lockers -> {lockers: [{id, name, area, address, hours}]}
   @override
-  Future<List<Locker>> listLockers() async {
-    final rows = _list(await _send('GET', '/lockers'), 'lockers');
-    return [
-      for (final r in rows)
-        Locker(
-          id: r['id'] as String,
-          name: r['name'] as String? ?? '',
-          area: r['area'] as String? ?? '',
-          address: r['address'] as String? ?? '',
-          hours: r['hours'] as String? ?? '',
-        ),
-    ];
+  Future<List<Locker>> listLockers() async => [
+    for (final r in _list(await _send('GET', '/lockers'), 'lockers')) _lockerFrom(r),
+  ];
+
+  /// Bills already sent whose photo did not arrive. Sending the same bill
+  /// again, even with another photo, only sends the photo: the backend takes
+  /// each bill once.
+  final _awaitingPhoto = <(HelpCategory, String, int?), HelpRequest>{};
+
+  /// One key per draft, so trying again after a lost reply cannot send the
+  /// request twice.
+  final _draftKeys = Expando<String>();
+
+  Future<HelpRequest> _sendDraft(RequestDraft d, String path, Map<String, Object> body) async {
+    final key = _draftKeys[d] ??= _idempotencyKey();
+    final j = await _send('POST', path, idempotent: true, idempotencyKey: key, body: body);
+    _draftKeys[d] = null;
+    return _requestFrom(_map(j));
   }
 
-  // Exists: POST /requests/swap, POST /requests/pool, POST /requests/pool/{id}/evidence.
+  // POST /requests/swap, or POST /requests/pool then POST /requests/pool/{id}/evidence.
   @override
   Future<HelpRequest> submitRequest(RequestDraft d) async {
     if (d.category == HelpCategory.food) {
-      final j = _map(
-        await _send(
-          'POST',
-          '/requests/swap',
-          idempotent: true,
-          body: {
-            'bundle_category': d.bundle?.name ?? 'food',
-            'locker_location': d.locker?.id ?? '',
-          },
-        ),
-      );
-      return _requestFrom(j);
+      return _sendDraft(d, '/requests/swap', {
+        'bundle_category': d.bundle?.name ?? 'food',
+        'locker_location': d.locker?.name ?? '',
+        'locker_id': ?d.locker?.id,
+        'household_size': ?d.householdSize,
+      });
     }
-    final objectId = switch (d.category) {
-      HelpCategory.power => d.meter ?? '',
-      _ => (d.reference ?? '').toUpperCase(),
-    };
-    final j = _map(
-      await _send(
-        'POST',
-        '/requests/pool',
-        idempotent: true,
-        body: {
-          'category': d.category.apiName,
-          'hashed_object_id': objectId,
-          'amount_pence': _pence(d.amount ?? 0),
-          // TODO(backend): store the school / hospital name.
-          'institution': d.institution,
-        },
-      ),
-    );
-    final created = _requestFrom(j);
+    final bill = (d.category, _objectId(d), d.amount);
+    final waiting = _awaitingPhoto[bill];
+    final created = waiting ?? await _sendBillOnce(d);
     final photo = d.photoPath;
-    if (photo != null && j['status'] == 'pending_evidence') {
-      final up = http.MultipartRequest('POST', _uri('/requests/pool/${created.id}/evidence'))
+    if (photo != null) {
+      _awaitingPhoto[bill] = created;
+      final up = http.MultipartRequest(
+        'POST',
+        _uri('/requests/pool/${Uri.encodeComponent(created.id)}/evidence'),
+      );
+      up
         ..headers.addAll(_headers(json: false))
         ..files.add(await http.MultipartFile.fromPath('file', photo));
-      await _run(up);
+      try {
+        await _run(up);
+      } on ApiException catch (e) {
+        // On a second try this means the first photo did arrive, and only the
+        // reply was lost.
+        if (waiting == null || e.kind != ApiErrorKind.conflict) rethrow;
+      }
+      _awaitingPhoto.remove(bill);
     }
     return created;
   }
 
+  /// Sends the bill. If the backend already has it and is still waiting for its
+  /// photo (the app was closed before the photo went), returns that request.
+  Future<HelpRequest> _sendBillOnce(RequestDraft d) async {
+    try {
+      return await _sendBill(d);
+    } on ApiException catch (e) {
+      if (e.kind != ApiErrorKind.rateLimited || d.photoPath == null) rethrow;
+      for (final r in _list(await _send('GET', '/requests/mine'), 'requests')) {
+        if (r['status'] == 'pending_evidence' &&
+            r['category'] == d.category.apiName &&
+            r['object_id_display'] == _objectId(d) &&
+            r['amount_pence'] == _pence(d.amount ?? 0)) {
+          return _requestFrom(r);
+        }
+      }
+      rethrow;
+    }
+  }
+
+  /// What the bill is for: the meter, admission or invoice number.
+  static String _objectId(RequestDraft d) => d.category == HelpCategory.power
+      ? d.meter ?? ''
+      : (d.reference ?? '').toUpperCase();
+
+  Future<HelpRequest> _sendBill(RequestDraft d) => _sendDraft(d, '/requests/pool', {
+    'category': d.category.apiName,
+    'hashed_object_id': _objectId(d),
+    'amount_pence': _pence(d.amount ?? 0),
+    'institution': ?d.institution,
+  });
+
   HelpRequest _requestFrom(Map<String, dynamic> r) {
-    final status = RequestStatus.fromApi(r['status'] as String?);
-    final created = _date(r['created_at']);
-    final cat =
+    final swap = r['type'] == 'swap';
+    final category =
         HelpCategory.fromApi(r['category'] as String?) ??
-        (r['type'] == 'swap' ? HelpCategory.food : HelpCategory.power);
+        (swap ? HelpCategory.food : HelpCategory.power);
     final meta = r['metadata'] is Map<String, dynamic>
         ? r['metadata'] as Map<String, dynamic>
-        : null;
-    final timeline = r['timeline'] is List
-        ? [
-            for (final t in (r['timeline'] as List).whereType<Map<String, dynamic>>())
-              TimelineStep(
-                status: RequestStatus.fromApi(t['status'] as String?),
-                at: DateTime.tryParse(t['at'] as String? ?? ''),
-              ),
-          ]
-        : [
-            // TODO(backend): return `timeline` with a timestamp per step.
-            for (var i = 0; i <= status.step; i++)
-              TimelineStep(
-                status: [
-                  RequestStatus.sent,
-                  RequestStatus.checking,
-                  RequestStatus.approved,
-                  status,
-                ][i],
-                at: i == 0 ? created : null,
-              ),
-          ];
+        : const <String, dynamic>{};
+    final created = _date(r['created_at']);
+    final timeline = {RequestStatus.sent: created};
+    if (r['timeline'] case final List<dynamic> steps) {
+      for (final t in steps.whereType<Map<String, dynamic>>()) {
+        final at = DateTime.tryParse(t['at'] as String? ?? '');
+        final status = RequestStatus.fromApi(t['status'] as String?, bundle: swap);
+        // Several backend steps can be one step here: keep the first time.
+        if (at != null) timeline.putIfAbsent(status, () => at);
+      }
+    }
     return HelpRequest(
       id: r['id'] as String,
-      category: cat,
-      status: status,
+      category: category,
+      status: RequestStatus.fromApi(r['status'] as String?, bundle: swap),
       createdAt: created,
-      amount: r['amount_pence'] == null ? null : _ksh(r['amount_pence']),
-      title: (r['title'] ?? r['institution'] ?? meta?['institution']) as String?,
-      reference: (r['object_id_display'] ?? r['locker_location']) as String?,
+      amount: r['amount_pence'] == null || swap ? null : _ksh(r['amount_pence']),
+      title: switch (category) {
+        HelpCategory.food => FoodBundle.fromApi(
+          (r['bundle_category'] ?? meta['bundle']) as String?,
+        ).label,
+        HelpCategory.power => 'KPLC tokens',
+        _ => r['institution'] as String?,
+      },
+      reference: (swap ? r['locker_location'] ?? meta['location'] : r['object_id_display'])
+          as String?,
       token: r['kplc_token'] as String?,
-      units: r['kplc_units'] as String?,
       declineReason: r['decline_reason'] as String?,
       pickupId: r['pickup_id'] as String?,
-      timeline: timeline,
+      timeline: [
+        for (final e in timeline.entries) TimelineStep(status: e.key, at: e.value),
+      ],
     );
   }
 
-  // Exists: GET /requests/mine
+  // GET /requests/mine
   @override
   Future<List<HelpRequest>> listRequests() async {
     final rows = _list(await _send('GET', '/requests/mine'), 'requests');
     return [for (final r in rows) _requestFrom(r)];
   }
 
-  // TODO(backend): GET /requests/{id} (with timeline, kplc_token, decline_reason).
+  // GET /requests/{id}: the same fields as the list.
   @override
   Future<HelpRequest> getRequest(String id) async =>
       _requestFrom(_map(await _send('GET', '/requests/${Uri.encodeComponent(id)}')));
 
-  // TODO(backend): GET /pickups/mine -> {pickups: [{id, request_id, locker, bundle, pin, qr_payload, expires_at, collected}]}
+  /// Shown in place of a PIN that has been used: the backend stops sending it.
+  static const _usedPin = '••••••';
+
+  // GET /pickups/mine -> {pickups: [{id, request_id, locker, bundle, pin, qr_payload, expires_at, collected}]}
   @override
-  Future<List<Pickup>> listPickups() async {
-    final rows = _list(await _send('GET', '/pickups/mine'), 'pickups');
-    return [
-      for (final r in rows)
-        Pickup(
-          id: r['id'] as String,
-          requestId: r['request_id'] as String? ?? '',
-          locker: Locker(
-            id: (r['locker'] as Map?)?['id'] as String? ?? '',
-            name: (r['locker'] as Map?)?['name'] as String? ?? '',
-            area: (r['locker'] as Map?)?['area'] as String? ?? '',
-            address: (r['locker'] as Map?)?['address'] as String? ?? '',
-            hours: (r['locker'] as Map?)?['hours'] as String? ?? '',
-          ),
-          bundle: r['bundle'] == 'hygiene' ? FoodBundle.hygiene : FoodBundle.food,
-          pin: r['pin'] as String? ?? '',
-          qrData: r['qr_payload'] as String? ?? '',
-          expiresAt: _date(r['expires_at']),
-          collected: r['collected'] == true,
-        ),
-    ];
-  }
+  Future<List<Pickup>> listPickups() async => [
+    for (final r in _list(await _send('GET', '/pickups/mine'), 'pickups'))
+      Pickup(
+        id: r['id'] as String,
+        requestId: r['request_id'] as String? ?? '',
+        locker: _lockerFrom(r['locker'] as Map? ?? const {}),
+        bundle: FoodBundle.fromApi(r['bundle'] as String?),
+        pin: r['pin'] as String? ?? _usedPin,
+        qrData: r['qr_payload'] as String? ?? '',
+        expiresAt: _date(r['expires_at']),
+        collected: r['collected'] == true,
+      ),
+  ];
 
   // ------------------------------------------------------------------
   // Shared
   // ------------------------------------------------------------------
 
-  // Exists: GET /ledger/public
+  // GET /ledger/public
   @override
   Future<LedgerPage> getLedger({int limit = 50}) async {
     final j = _map(await _send('GET', '/ledger/public', query: {'limit': '${min(limit, 100)}'}));
@@ -862,82 +925,51 @@ class HttpApi implements Api {
             category: HelpCategory.fromApi(e['category'] as String?),
             createdAt: _date(e['created_at']),
             hashPrefix: (e['entry_hash_prefix'] as String? ?? '').replaceAll('…', ''),
-            nickname: e['display_name'] as String?,
           ),
       ],
     );
   }
 
-  // Exists in part: GET /stats/impact (all time counts) and, for donors,
-  // GET /stats/donated (all time total). Only donor screens use this.
-  // TODO(backend): GET /stats/week -> {given_pence, families_helped, tokens_sent, bundles_collected}
+  // GET /stats/week -> {given_pence, families_helped, tokens_sent, bundles_collected}.
+  // Donor session only, like every money-in figure.
   @override
   Future<CircleWeek> getCircleWeek() async {
-    try {
-      final j = _map(await _send('GET', '/stats/week'));
-      return CircleWeek(
-        given: _ksh(j['given_pence']),
-        familiesHelped: (j['families_helped'] as num?)?.toInt() ?? 0,
-        tokensSent: (j['tokens_sent'] as num?)?.toInt() ?? 0,
-        bundlesCollected: (j['bundles_collected'] as num?)?.toInt() ?? 0,
-      );
-    } on ApiException catch (e) {
-      if (e.kind != ApiErrorKind.notFound) rethrow;
-      final j = _map(await _send('GET', '/stats/impact'));
-      final tokens = (j['utility_meters_paid'] as num?)?.toInt() ?? 0;
-      final bundles = (j['bundles_delivered'] as num?)?.toInt() ?? 0;
-      final students = (j['student_terms_paid'] as num?)?.toInt() ?? 0;
-      final donated = _session?.role == Role.donor
-          ? _map(await _send('GET', '/stats/donated'))
-          : const <String, dynamic>{};
-      return CircleWeek(
-        given: _ksh(donated['total_donated_pence']),
-        familiesHelped: tokens + bundles + students,
-        tokensSent: tokens,
-        bundlesCollected: bundles,
-      );
-    }
+    final j = _map(await _send('GET', '/stats/week'));
+    return CircleWeek(
+      given: _ksh(j['given_pence']),
+      familiesHelped: _int(j['families_helped']),
+      tokensSent: _int(j['tokens_sent']),
+      bundlesCollected: _int(j['bundles_collected']),
+    );
   }
 
-  // Exists for requesters: GET /notifications/mine.
-  // TODO(backend): accept donor sessions; add `title` and `kind` to each item.
+  String get _inbox => _session?.role == Role.donor ? '/donors/me/notifications' : '/notifications';
+
+  // GET /donors/me/notifications or GET /notifications/mine
   @override
   Future<List<AppNotification>> listNotifications() async {
-    final rows = _list(await _send('GET', '/notifications/mine'), 'notifications');
+    final path = _session?.role == Role.donor ? _inbox : '$_inbox/mine';
     return [
-      for (final r in rows)
+      for (final r in _list(await _send('GET', path), 'notifications'))
         AppNotification(
           id: r['id'] as String,
-          title: r['title'] as String? ?? _titleFor(r['template'] as String?),
+          title: r['title'] as String? ?? 'Update from Mutual Circle',
           body: r['content'] as String? ?? '',
           createdAt: _date(r['created_at']),
-          kind: switch (r['kind'] ?? r['template']) {
-            'collected' || 'pin_issued' || 'pickup' => NotificationKind.pickup,
-            'kplc_token' || 'token' => NotificationKind.token,
-            'payment' => NotificationKind.payment,
-            'circle' => NotificationKind.circle,
-            _ => NotificationKind.request,
-          },
+          kind:
+              NotificationKind.values.asNameMap()[r['kind']] ?? NotificationKind.request,
           read: r['read_at'] != null,
         ),
     ];
   }
 
-  static String _titleFor(String? template) => switch (template) {
-    'collected' => 'Collected',
-    'pin_issued' => 'Your bundle is ready',
-    'kplc_token' => 'Your token is here',
-    'rejected' => 'About your request',
-    _ => 'Update on your request',
-  };
-
-  // Exists: PATCH /notifications/read-all
+  // PATCH /donors/me/notifications/read-all or PATCH /notifications/read-all
   @override
   Future<void> markAllNotificationsRead() async {
-    await _send('PATCH', '/notifications/read-all');
+    await _send('PATCH', '$_inbox/read-all');
   }
 
-  // Exists: GET /helplines
+  // GET /helplines
   @override
   Future<List<Helpline>> listHelplines() async {
     final rows = _list(await _send('GET', '/helplines'), 'helplines');

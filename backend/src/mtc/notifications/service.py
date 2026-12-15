@@ -27,7 +27,7 @@ from mtc.outbox.store import enqueue_outbox
 logger = logging.getLogger(__name__)
 
 TEMPLATES = {
-    "swap_submitted": "Mutual Circle: Bundle reserved at {location}. PIN: {pin}. Collect anytime.",
+    "swap_submitted": "Mutual Circle: Bundle reserved at {location}. PIN: {pin}. Collect it within 7 days.",
     "pool_submitted": "Mutual Circle: Request received. Ref: {ref}. We will notify you when verified.",
     "pool_pending": "Mutual Circle: Your bill requires extra verification. We will update you within 24 hours. Ref: {ref}.",
     "verified": "Mutual Circle: Verified. Ref: {ref}. Payment queued.",
@@ -36,8 +36,52 @@ TEMPLATES = {
     "collected": "Mutual Circle: Bundle collected. Thank you.",
     "pool_collected": "Mutual Circle: Your bill was paid at {partner}. Ref: {ref}. Thank you.",
     "pool_fulfilled": "Mutual Circle: Payment confirmed by {partner}. Ref: {ref}. Thank you.",
+    "phone_changed": "Mutual Circle: The phone number on your account was changed. If this was not you, contact us straight away.",
+    "pickup_expired": "Mutual Circle: Your bundle at {location} was not collected in time, so we released it. You can ask again.",
     "evidence_rejected": "Mutual Circle: Your request {ref} could not be verified. Reason: {reason}. Please try again with a clearer photo.",
 }
+
+
+# template -> (title, kind) for the app's inbox.
+_TITLES = {
+    "swap_submitted": ("Your bundle is ready", "pickup"),
+    "pool_submitted": ("We got your request", "request"),
+    "pool_pending": ("We are checking your request", "request"),
+    "verified": ("Your request is approved", "request"),
+    "dispatched": ("Payment sent", "payment"),
+    "withdrawn": ("Request withdrawn", "request"),
+    "collected": ("Bundle collected", "pickup"),
+    "pool_collected": ("Your bill is paid", "payment"),
+    "pool_fulfilled": ("Your bill is paid", "payment"),
+    "phone_changed": ("Your phone number changed", "request"),
+    "pickup_expired": ("Your bundle was released", "pickup"),
+    "evidence_rejected": ("We could not approve this", "request"),
+}
+
+
+def title_and_kind(template_key: str) -> tuple[str, str]:
+    return _TITLES.get(template_key, ("Update from Mutual Circle", "request"))
+
+
+async def _keep_decline_reason(
+    conn: asyncpg.Connection, request_id: str, reason: object
+) -> None:
+    """Keep the reason on the request, so the person can still read it there.
+
+    Done here so that every way staff can turn a request down is covered.
+    """
+    try:
+        await conn.execute(
+            """UPDATE requests
+               SET metadata = COALESCE(metadata, '{}'::jsonb)
+                              || jsonb_build_object('decline_reason', $2::text)
+               WHERE id = $1 AND status = 'rejected'
+                 AND NOT jsonb_exists(COALESCE(metadata, '{}'::jsonb), 'decline_reason')""",
+            request_id,
+            str(reason),
+        )
+    except asyncpg.PostgresError as exc:
+        logger.error("Decline reason not saved for %s: %s", request_id, type(exc).__name__)
 
 
 async def notify(
@@ -68,6 +112,10 @@ async def notify(
     if template is None:
         logger.warning("Unknown notification template: %s", template_key)
         return
+
+    reason = (context or {}).get("reason")
+    if template_key == "evidence_rejected" and request_id and reason:
+        await _keep_decline_reason(conn, request_id, reason)
 
     # Auto-resolve hash -> raw display value.
     # Callers pass `context={"ref": hashed_object_id}` (the HMAC hash,

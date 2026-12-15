@@ -156,6 +156,6 @@ Revoked sessions are rejected on the next request. If the PIN may be compromised
 
 ## 10. Backup and restore
 
-- Enable point-in-time recovery on the database provider, and take a manual `pg_dump` before every migration or manual write.
+- Enable point-in-time recovery on the database provider. Also schedule `backend/scripts/backup.sh`, and run it before every migration or manual write. It needs `DATABASE_URL_BACKUP`, a separate role: see [deploy.md](./deploy.md#backups).
 - Restore into a scratch database first and run `alembic current` to confirm the revision. Do not stamp backwards on a live database.
 - After a restore, call `GET /ledger/public` and confirm `chain_ok`, then compare the head with the latest published anchor.
