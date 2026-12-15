@@ -23,7 +23,7 @@ Six kinds of user interact with Mutual Circle. Each has separate credentials, a 
 
 **Who:** A person giving to the shared pool, or pledging goods or service credit.
 
-**Auth:** `X-Donor-Hash`, a client-generated identifier kept in the browser. It is not verified server-side.
+**Auth:** `X-Donor-Session`, issued after SMS code sign-in (`/donor-auth/otp/*`) and checked server-side. Donors (and `audit` staff) can read the total donated via `GET /stats/donated`; public pages never show it.
 
 **Can do:** give to the pool (`POST /donations`) and pay through Paystack; view own history; opt in to the leaderboard with a display name; create and pay pledges; view pledges and any linked request reference; read the public ledger.
 

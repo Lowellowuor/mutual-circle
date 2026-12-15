@@ -20,8 +20,10 @@ real names. English only.
 ## Backend
 
 The FastAPI backend (`../backend`) already has Paystack payment initialise/verify, the public
-ledger (`GET /ledger/public`) and request routes. Donor email/Google login, requester phone +
-SMS login, nicknames, campaigns, pledges and category giving may not exist yet.
+ledger (`GET /ledger/public`), request routes, and SMS code sign-in for donors
+(`/donor-auth/otp/*`, session in `X-Donor-Session`) and for people asking for help
+(`/tokens/otp/*`, token in `X-Token`). Donor email/Google login, requester nicknames and
+category giving do not exist yet.
 
 The app therefore has a data layer:
 
@@ -62,16 +64,20 @@ and field the app expects (what, not how).
 
 - Splash (logo loads); 3-card "how the circle works" intro (first launch only); "Who are you
   today?" with two big cards: "I want to give" and "I need help".
-- Notifications inbox; Public ledger (entries: amount, category, time, short hash, chain
-  verified badge); Help & FAQ; Privacy & terms; Settings (appearance Light/Dark/System,
+- Notifications inbox; Public ledger for donors and the start screen only (entries: amount,
+  category, time, short hash, chain verified badge; no money-in total or balance); Help & FAQ; Privacy & terms; Settings (appearance Light/Dark/System,
   notifications); No internet, error and empty states for every list; Sign out; Delete
   account (with confirm).
 
 ### Donor
 
-- "Join the circle." with "Continue with email" and "Continue with Google" -> Email details
-  (nickname + email, "Not your real name.") -> 6-digit email code. Google -> pick nickname.
-- Code screen: 6 boxes, glass number keypad, auto-advance, paste support, resend countdown.
+- "Join the circle." with "Continue with phone" first (green pill, phone icon) -> the same
+  nickname + Kenya flag/+254 screen and 6-digit SMS code screen as "I need help". Below it,
+  glass "Continue with email" and "Continue with Google"; with the real backend
+  (`USE_MOCK=false`) these show a "Coming soon" toast until the backend supports them.
+- Code screen: 6 boxes, glass number keypad, auto-advance, paste support, resend countdown
+  (60 s). Wrong code: try again. Expired code: "Resend code" at once. Too many tries (429):
+  shows the wait and pauses the keypad.
 - Home: greeting with nickname, "Given this year" card with Give now, families helped, active
   pledges, "The circle this week".
 - Give: big editable amount, chips 500 / 1,000 / 2,500 / Custom, "Where it goes" (Anywhere in
@@ -81,7 +87,8 @@ and field the app expects (what, not how).
   (tick, share) or Failed (try again). "Secure checkout by Paystack".
 - Receipts list and receipt detail; Manage monthly giving (change amount, pause, cancel).
 - Pledges: list, create, detail. Campaigns: list, detail (goal progress), give to campaign.
-- Impact: my total, families helped, breakdown by category (simple chart), circle stats,
+- Impact: my total, families helped, breakdown by category (simple chart), circle stats (the
+  circle's total donated comes from the donor-only `GET /stats/donated`),
   recognition levels/badges, option to show nickname on the ledger, share my impact.
 - Me: nickname, email, receipts, monthly giving, settings, help, sign out.
 
@@ -90,8 +97,9 @@ and field the app expects (what, not how).
 - Sign in: nickname + phone number with Kenya flag and +254 -> 6-digit SMS code (same code
   screen) -> short registration questions, one per screen (area in Nairobi, household size,
   main need, consent) -> "Your limits" (what they can ask for and how often).
-- Home: greeting, current request status card, "Ask for help" tiles: Food, Power, School,
-  Health.
+- Home: greeting, current request status card, "You've been helped with KSh X" glass card
+  (counts up; only their own paid or fulfilled requests), "Ask for help" tiles: Food, Power,
+  School, Health. No ledger link or circle-wide figure on any "I need help" screen.
 - Ask for Food: choose bundle (food or hygiene), household size, choose pickup locker ->
   review.
 - Ask for Power: KPLC meter number, amount -> review.

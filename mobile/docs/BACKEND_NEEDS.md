@@ -18,25 +18,40 @@ Conventions the app assumes:
 Legend: **Exists** = already in `../backend`, **Change** = exists but needs fields,
 **New** = does not exist yet.
 
-## 1. Sessions (all **New**)
+## 1. Sessions
 
-One session token per signed-in person, sent as `Authorization: Bearer <token>`.
-Until the old routes read that header, the app also sends the same token as `X-Donor-Hash`
-(donors) or `X-Token` (people asking for help).
+Donors and people asking for help both sign in with a phone number and a 6-digit SMS code,
+using the same two screens. The app never builds or sends a donor hash of its own.
 
-| Endpoint | Body | Returns |
+| Who | Header the app sends | Where it comes from |
 |---|---|---|
-| `POST /auth/donor/email/start` | `nickname`, `email` | 204. Emails a 6-digit code (expires ~10 min, rate limited). |
-| `POST /auth/donor/email/verify` | `email`, `code` | `{token}` |
-| `POST /auth/donor/google/start` | none | `{url, state}`. `url` is the https Google consent page; `state` ties the result to this device. |
-| `POST /auth/donor/google/finish` | `state` | `202` while waiting, then `{token, needs_nickname}` once Google redirected back to the backend. |
-| `POST /auth/requester/sms/start` | `nickname`, `phone` (`+2547XXXXXXXX` or `+2541XXXXXXXX`) | 204. Texts a 6-digit code. |
-| `POST /auth/requester/sms/verify` | `phone`, `code` | `{token}` |
-| `POST /auth/sign-out` | none | 204, revokes the token. |
-| `DELETE /me` | none | 204. Deletes the account and personal data (nickname, email or phone, history). Ledger rows stay (they never hold identity). |
+| Donor | `X-Donor-Session: <session_token>` | `POST /donor-auth/otp/verify` |
+| Person asking for help | `X-Token: <token>` | `POST /tokens/otp/verify` |
 
-Note: `POST /tokens` (exists) issues a requester token for any phone **without** a code. The app
-does not use it, because that would skip the SMS check.
+The session is kept only in `flutter_secure_storage`.
+
+| Endpoint | Status | Body | Returns |
+|---|---|---|---|
+| `POST /donor-auth/otp/request` | **Exists** | `phone` (`+2547XXXXXXXX` or `+2541XXXXXXXX`) | `{ok, expires_in_seconds}`. 429 if asked again within 60 s or more than 5 times an hour. |
+| `POST /donor-auth/otp/verify` | **Exists** | `phone`, `code` | `{session_token, expires_at}`. 401 wrong or expired code; 429 after 5 wrong tries. |
+| `POST /donor-auth/logout` | **Exists** | none (`X-Donor-Session`) | Revokes the donor session. Called by Me > Sign out before storage is cleared. |
+| `POST /tokens/otp/request` | **Exists** | `phone` | `{ok, expires_in_seconds}` |
+| `POST /tokens/otp/verify` | **Exists** | `phone`, `code` | `{token}`. 401 wrong or expired code; 429 after 5 wrong tries. |
+| `POST /auth/donor/email/start`, `/verify` | **New** | `nickname`, `email` / `email`, `code` | Email sign-in. Until it exists the button shows "Coming soon" (`USE_MOCK=false`). |
+| `POST /auth/donor/google/start`, `/finish` | **New** | none / `state` | `{url, state}` / `{token, needs_nickname}`. Until it exists the button shows "Coming soon". |
+| Revoke a requester token | **New** | | Requester tokens are derived from the phone, so sign-out can only forget them on the device. |
+| `DELETE /me` | **New** | none | 204. Deletes the account and personal data. Ledger rows stay (they never hold identity). |
+
+How the app shows code errors: a wrong code says so and lets you retry; "expired" in the 401
+`detail` offers "Resend code" at once; a 429 shows the wait (from `Retry-After` if sent, else 60 s
+for "Please wait…", about an hour for "…in an hour") and pauses the keypad. A `Retry-After`
+header on these 429s would make the wait exact.
+
+The donor nickname typed on the phone screen is saved with `POST /donations/profile`
+(`display_name`) after sign-in. People asking for help have no nickname on the backend yet
+(see `GET /me`).
+
+`POST /tokens` (exists) issues a requester token with no code. The app never uses it.
 
 ## 2. Donor profile
 
@@ -50,8 +65,9 @@ does not use it, because that would skip the SMS check.
 | Endpoint | Status | Returns |
 |---|---|---|
 | `GET /donors/me/home` | **New** (optional) | `given_this_year_pence`, `families_helped`, `active_pledges`. Today the app adds these up from `/donations/mine` and `/pledges/mine`; `families_helped` shows 0 until this exists. |
-| `GET /stats/week` | **New** | `given_pence`, `families_helped`, `tokens_sent`, `bundles_collected` for the last 7 days ("The circle this week"). Falls back to `GET /stats/impact` (all time). |
-| `GET /stats/impact` | **Change** | Add `donor_count` (people giving). |
+| `GET /stats/week` | **New** | `given_pence`, `families_helped`, `tokens_sent`, `bundles_collected` for the last 7 days ("The circle this week", donors only). Falls back to `GET /stats/impact` counts and the donor-only `GET /stats/donated` total (all time). |
+| `GET /stats/impact` | **Exists** | Public outcome counts only: `bundles_delivered`, `utility_meters_paid`, `student_terms_paid`. It has no money-in total. |
+| `GET /stats/donated` | **Exists** | Donor session (or audit staff) only: `total_donated_pence`, `gift_count`, `donor_count`. The Impact screen's circle total and donor count come from here. No session gives 401. |
 | `GET /donors/me/impact` | **New** | `total_pence`, `families_helped`, `by_category` (`{utility, school_fee, hospital_invoice, swap_bundle}` in pence), `level` (`name`, `next`, `progress` 0-1, `to_next_pence`), `badges` (`title`, `description`, `earned`). Today the app computes totals from receipts and uses built-in levels. |
 
 ## 4. Giving and Paystack
@@ -86,6 +102,10 @@ authorisation reuse is a backend choice).
 
 ## 7. People asking for help
 
+These screens show only the person's own figures. "You've been helped with KSh X" on Home is
+added up in the app from their own `GET /requests/mine` (statuses `paid`, `fulfilled`,
+`collected`). No ledger link and no circle-wide figure is shown to them.
+
 | Endpoint | Status | Needs |
 |---|---|---|
 | `GET /me` | **New** | `nickname`, `phone_masked` or `phone_last9`, `registered` (bool), `area`, `household_size`, `main_need`. |
@@ -111,7 +131,7 @@ Checking; `verified`, `approved`, `submitted_to_partner` -> Approved; `voucher_i
 
 | Endpoint | Status | Needs |
 |---|---|---|
-| `GET /ledger/public?limit=` | **Exists** | `total_pooled_pence`, `entry_count`, `chain_ok`, `last_entries[]` (`amount_pence`, `category`, `created_at`, `entry_hash_prefix`). Optional: `display_name` on entries where the donor opted in. |
+| `GET /ledger/public?limit=` | **Exists** | `entry_count`, `chain_ok`, `last_entries[]` (`amount_pence`, `category`, `created_at`, `entry_hash_prefix`). No money-in total or balance. Optional: `display_name` on entries where the donor opted in. Shown on donor screens only. |
 | `GET /notifications/mine` | **Change** | Accept donor sessions too. Add `title` and `kind` (`payment`, `request`, `pickup`, `token`, `circle`). |
 | `PATCH /notifications/read-all` | **Exists** | |
 | `GET /helplines` | **Exists** | `name`, `number`, `sub`, `category`. The app lists `crisis`, `mental_health` and `emergency` categories first. |

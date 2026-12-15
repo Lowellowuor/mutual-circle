@@ -17,12 +17,29 @@ import '../../widgets/toast.dart';
 import '../start/launch.dart';
 import 'donor_email_screen.dart';
 import 'donor_nickname_screen.dart';
+import 'donor_phone_screen.dart';
 
-/// "Join the circle." Email or Google.
+/// "Join the circle." Phone first (the backend's donor sign-in), then email
+/// and Google. The backend has no email or Google sign-in yet, so outside
+/// demo mode those two show a "Coming soon" toast.
 class DonorJoinScreen extends StatelessWidget {
   const DonorJoinScreen({super.key});
 
+  /// True when email and Google can actually sign someone in.
+  static bool _otherSignInReady(BuildContext context) => context.api.isDemo;
+
+  static void _comingSoon(BuildContext context) => showToast(context, 'Coming soon');
+
+  void _email(BuildContext context) {
+    if (!_otherSignInReady(context)) return _comingSoon(context);
+    context.push(const DonorEmailScreen());
+  }
+
   Future<bool> _google(BuildContext context) async {
+    if (!_otherSignInReady(context)) {
+      _comingSoon(context);
+      return false;
+    }
     final api = context.api;
     final start = await api.donorGoogleStart();
     if (!context.mounted) return false;
@@ -97,12 +114,21 @@ class DonorJoinScreen extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           AppButton(
-            label: 'Continue with email',
-            icon: Icons.mail_outline_rounded,
-            onTap: () => context.push(const DonorEmailScreen()),
+            key: const ValueKey('join-phone'),
+            label: 'Continue with phone',
+            icon: Icons.phone_iphone_rounded,
+            onTap: () => context.push(const DonorPhoneScreen()),
           ),
           const SizedBox(height: 12),
           AppButton.secondary(
+            key: const ValueKey('join-email'),
+            label: 'Continue with email',
+            icon: Icons.mail_outline_rounded,
+            onTap: () => _email(context),
+          ),
+          const SizedBox(height: 12),
+          AppButton.secondary(
+            key: const ValueKey('join-google'),
             label: 'Continue with Google',
             icon: Icons.g_mobiledata_rounded,
             onAsync: () => _google(context),

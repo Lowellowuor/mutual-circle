@@ -176,3 +176,10 @@ class CategoryLimit {
   /// How many more times this period.
   final int remaining;
 }
+
+/// KSh the person has actually been helped with: the sum of their own
+/// requests that were paid or fulfilled. Requests still being sent, checked,
+/// approved or waiting for pickup, and declined or withdrawn ones, do not
+/// count. Pass only the signed-in person's own requests.
+int helpedTotal(Iterable<HelpRequest> ownRequests) =>
+    ownRequests.where((r) => r.status.isDone).fold(0, (sum, r) => sum + (r.amount ?? 0));

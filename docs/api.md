@@ -36,11 +36,14 @@ curl $BASE/requests/mine -H "X-Token: a1b2c3d4e5f6a7b8"
 
 | Method and path | Purpose |
 | :--- | :--- |
-| `POST /tokens` | Derive a requester token from a phone number (the phone is stored encrypted for SMS delivery) |
-| `GET /stats/impact`, `GET /stats/distribution` | Aggregate impact figures |
+| `POST /tokens/otp/request`, `POST /tokens/otp/verify` | Requester SMS sign-in: text a 6-digit code to `{"phone"}`, then exchange `{"phone", "code"}` for `{"token"}` (the `X-Token`) |
+| `POST /tokens` | Derive a requester token from a phone number with no code (disabled in production and when `OTP_REQUIRED`) |
+| `POST /donor-auth/otp/request`, `POST /donor-auth/otp/verify` | Donor SMS sign-in: text a 6-digit code, then exchange `{"phone", "code"}` for `{"session_token", "expires_at"}` (the `X-Donor-Session`) |
+| `GET /stats/impact` | Outcome counts only: `bundles_delivered`, `utility_meters_paid`, `student_terms_paid` |
+| `GET /stats/distribution` | Money paid **out**, split by payout category |
 | `GET /campaigns`, `GET /opportunities`, `GET /helplines` | Informational lists |
 | `GET /partners/public` | Public partner directory |
-| `GET /ledger/public`, `GET /ledger/public.csv` | Public ledger summary with live chain check, and CSV export |
+| `GET /ledger/public`, `GET /ledger/public.csv` | Public payout ledger: entries, `entry_count`, live chain check, latest anchor, and CSV export |
 | `GET /ledger/head`, `GET /ledger/anchors` | Current chain head and signed anchors |
 | `GET /surveys/aggregate`, `GET /surveys/basket-preview`, `GET /surveys/evaluate` | k-anonymised survey aggregates and basket preview |
 | `GET /health`, `GET /ready`, `GET /metrics` | Operational endpoints (unversioned) |
@@ -65,10 +68,16 @@ curl $BASE/requests/mine -H "X-Token: a1b2c3d4e5f6a7b8"
 | `POST /surveys/intake`, `POST /surveys/{id}/followup`, `GET /surveys/status` | Intake questionnaire |
 | `GET /privacy/export`, `POST /privacy/erase` | Data-subject access and erasure (ODPC) |
 
-### Donor (`X-Donor-Hash`)
+**Money-in visibility.** No public route returns the total donated in or any pool balance (available, held or committed). That figure is only served by `GET /stats/donated` to a signed-in donor or audit staff.
+
+### Donor (`X-Donor-Session`)
+
+The session comes from `POST /donor-auth/otp/verify` and lasts 30 days. A missing, expired or revoked session gets `401`.
 
 | Method and path | Purpose |
 | :--- | :--- |
+| `POST /donor-auth/logout` | Revoke the current session |
+| `GET /stats/donated` | Total donated into the circle (paid gifts only): `total_donated_pence`, `gift_count`, `donor_count`. Also accepts an `audit` staff session (`Authorization: Bearer`); other staff roles get `403`. Sent with `Cache-Control: private, no-store`. |
 | `POST /donations` | Give to the pool. Body: `amount_pence`, `is_anonymous` (default true), `opt_in_ledger` |
 | `GET /donations/mine`, `GET /donations/leaderboard` | History and leaderboard |
 | `GET`/`POST /donations/profile` | Leaderboard display name and opt-in |
@@ -129,7 +138,7 @@ Donations and pledges are paid through Paystack hosted checkout. Paystack is use
 
 **`POST /donations/{id}/pay`, `POST /pledges/{id}/pay`**
 
-- Auth `X-Donor-Hash`; optional `Idempotency-Key`; IP-throttled.
+- Auth `X-Donor-Session`; optional `Idempotency-Key`; IP-throttled.
 - Optional body `{"email": "..."}` is passed to Paystack and never stored (otherwise a placeholder address is used).
 - Saves a pending payment with a unique `reference`, then returns `{"ok": true, "reference": "mc-don-...", "authorization_url": "https://checkout.paystack.com/..."}`. Redirect the browser to `authorization_url`.
 - The amount comes from the donation (`amount_pence`) or pledge (`max_value_pence`), never from the request body.
@@ -143,7 +152,7 @@ Donations and pledges are paid through Paystack hosted checkout. Paystack is use
 
 **`GET /payments/verify/{reference}`**
 
-- Auth `X-Donor-Hash`; `404` for anyone else's reference. Used by the frontend return page `/donor/payment-return`.
+- Auth `X-Donor-Session`; `404` for anyone else's reference. Used by the frontend return page `/donor/payment-return`.
 - Returns `{"reference", "status": "pending|paid|failed|abandoned", "kind": "donation|pledge", "target_id", "amount_pence", "currency"}`.
 
 **State.** `paystack_payments.status`: `pending` → `paid` | `failed` | `abandoned` (a late success still moves `failed` or `abandoned` to `paid`). Targets: `donor_contributions.status` and `pledges.payment_status` go `unpaid` → `pending_payment` → `paid` | `payment_failed`. A pledge's match `status` is never changed by payment. A confirmed payment posts to the ledger (`DR CASH`, `CR DONATIONS_IN`).

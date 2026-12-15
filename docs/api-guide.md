@@ -23,8 +23,8 @@ npx openapi-typescript http://127.0.0.1:8000/openapi.json -o src/types/api.d.ts
 
 | Caller | Credential | Header(s) |
 | :--- | :--- | :--- |
-| Requester | 16-hex token from `POST /tokens` | `X-Token` |
-| Donor | Client-generated identifier | `X-Donor-Hash` |
+| Requester | 16-hex token from `POST /tokens/otp/verify` (SMS code) | `X-Token` |
+| Donor | Opaque session from `POST /donor-auth/otp/verify` (SMS code) | `X-Donor-Session` |
 | Staff (`enrolment`, `fulfilment`, `audit`) | JWT from `POST /staff/login` (8-hour session) | `Authorization: Bearer <jwt>` |
 | Partner | Per-request HMAC signature (recommended) or legacy signed key | `X-Partner-Id`, `X-Key-Id`, `X-Timestamp`, `X-Nonce`, `X-Signature`, or `X-Partner-Key` |
 | Paystack webhook | HMAC-SHA512 of the raw body | `X-Paystack-Signature` |
@@ -84,9 +84,10 @@ Breaches return `429`.
 
 **Donor**
 
-1. `POST /donations` (or `/pledges`) with `X-Donor-Hash`.
-2. `POST /donations/{id}/pay` returns a Paystack `authorization_url`; redirect the browser there.
-3. After checkout, call `GET /payments/verify/{reference}` from the return page.
+1. Sign in: `POST /donor-auth/otp/request`, then `POST /donor-auth/otp/verify` for the session.
+2. `POST /donations` (or `/pledges`) with `X-Donor-Session`.
+3. `POST /donations/{id}/pay` returns a Paystack `authorization_url`; redirect the browser there.
+4. After checkout, call `GET /payments/verify/{reference}` from the return page.
 
 ## Webhooks you receive or expose
 

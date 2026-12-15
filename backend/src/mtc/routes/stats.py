@@ -1,25 +1,49 @@
-"""Public aggregate stats — driven entirely by database state.
+"""Aggregate stats — driven entirely by database state.
 
 Every number here is computed from real tables. If the ledger is empty,
 returns zeros. If donations exist, sums reflect them. No mocks.
+
+Visibility rule: public responses never carry money donated in or any
+pool balance (available, held or committed). The total donated is only
+returned by ``GET /stats/donated`` to a signed-in donor or audit staff.
 """
 
 import asyncpg
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 
+from mtc.auth.deps import get_current_session, require_role
+from mtc.auth.donor import require_donor_session
 from mtc.db.main import get_conn
 
 router = APIRouter(prefix="/stats", tags=["stats"])
 
+# Staff role allowed to read money-in totals (financial oversight).
+DONATED_TOTAL_STAFF_ROLE = "audit"
+
+
+async def require_donor_or_staff(
+    x_donor_session: str | None = Header(None, alias="X-Donor-Session"),
+    authorization: str | None = Header(None, alias="Authorization"),
+    conn: asyncpg.Connection = Depends(get_conn),
+) -> str:
+    """A valid donor session, or an audit staff session. Anything else is 401/403.
+
+    Reuses the existing donor and staff checks so expiry, revocation and the
+    production MFA rule behave exactly as on every other protected route.
+    """
+    if x_donor_session:
+        await require_donor_session(x_donor_session=x_donor_session, conn=conn)
+        return "donor"
+    if authorization:
+        session = await get_current_session(authorization=authorization, conn=conn)
+        await require_role(DONATED_TOTAL_STAFF_ROLE)(session=session)
+        return "staff"
+    raise HTTPException(401, "Sign in as a donor or staff member to see this figure")
+
 
 @router.get("/impact")
 async def impact_stats(conn: asyncpg.Connection = Depends(get_conn)):
-    total_pooled = (
-        await conn.fetchval(
-            "SELECT COALESCE(SUM(amount_pence), 0) FROM donor_contributions"
-        )
-        or 0
-    )
+    """Public outcome counts only. No money-in or balance figures."""
     bundles = (
         await conn.fetchval(
             "SELECT COUNT(*) FROM requests WHERE type = 'swap' AND status IN ('collected', 'verified')"
@@ -39,15 +63,37 @@ async def impact_stats(conn: asyncpg.Connection = Depends(get_conn)):
         or 0
     )
     return {
-        "total_pooled_pence": int(total_pooled),
         "bundles_delivered": int(bundles),
         "utility_meters_paid": int(utility_meters),
         "student_terms_paid": int(students),
     }
 
 
+@router.get("/donated")
+async def donated_stats(
+    response: Response,
+    _viewer: str = Depends(require_donor_or_staff),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Total money donated into the circle (paid gifts only). Donors and audit staff only."""
+    row = await conn.fetchrow(
+        """SELECT COALESCE(SUM(amount_pence), 0)::bigint AS total,
+                  COUNT(*)::bigint AS gifts,
+                  COUNT(DISTINCT donor_hash)::bigint AS donors
+           FROM donor_contributions
+           WHERE status = 'paid'"""
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return {
+        "total_donated_pence": int(row["total"]) if row else 0,
+        "gift_count": int(row["gifts"]) if row else 0,
+        "donor_count": int(row["donors"]) if row else 0,
+    }
+
+
 @router.get("/distribution")
 async def distribution_stats(conn: asyncpg.Connection = Depends(get_conn)):
+    """Public split of money paid OUT by category (payout ledger categories only)."""
     rows = await conn.fetch(
         """
         SELECT category, COUNT(*) AS cnt, SUM(amount_pence) AS total

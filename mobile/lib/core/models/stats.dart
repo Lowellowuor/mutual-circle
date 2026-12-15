@@ -83,6 +83,8 @@ class Impact {
   final int myTotal;
   final int familiesHelped;
   final Map<HelpCategory, int> byCategory;
+  /// Total donated into the circle. Donor-only: read from the signed-in
+  /// `GET /stats/donated`, never from a public route.
   final int circleTotal;
   final int circleFamilies;
   final int circleDonors;
@@ -114,13 +116,12 @@ class LedgerEntry {
 @immutable
 class LedgerPage {
   const LedgerPage({
-    required this.totalPooled,
     required this.entryCount,
     required this.chainOk,
     required this.entries,
   });
 
-  final int totalPooled;
+  /// The public ledger carries no money-in total or balance, only entries.
   final int entryCount;
   final bool chainOk;
   final List<LedgerEntry> entries;

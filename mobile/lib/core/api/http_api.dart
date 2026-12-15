@@ -14,11 +14,29 @@ import '../models/stats.dart';
 import 'api.dart';
 import 'mock_data.dart';
 
+/// How a request uses the stored session.
+enum _Auth {
+  /// Sends the session header; a 401 means the session ended.
+  session,
+
+  /// Sign-in calls: no session header; a 401 is about the code, not a session.
+  none,
+
+  /// Logout: sends the session header, but a 401 must not trigger "session ended".
+  revoke,
+}
+
 /// Talks to the Mutual Circle FastAPI backend.
 ///
 /// Endpoints that already exist are wired up. Endpoints the backend does
 /// not have yet are marked `TODO(backend)` and listed in
-/// docs/BACKEND_NEEDS.md. Nothing here logs request or response bodies.
+/// docs/BACKEND_NEEDS.md. Nothing here logs request or response bodies,
+/// phone numbers, codes or tokens.
+///
+/// Sessions: donors send the opaque session from `/donor-auth/otp/verify`
+/// as `X-Donor-Session`; people asking for help send the token from
+/// `/tokens/otp/verify` as `X-Token`. The app never builds or sends any
+/// donor hash of its own.
 class HttpApi implements Api {
   HttpApi({Uri? baseUri, http.Client? client, this.onUnauthorized})
     : _base = baseUri ?? AppConfig.baseUri(),
@@ -42,14 +60,16 @@ class HttpApi implements Api {
   // Plumbing
   // ------------------------------------------------------------------
 
-  Map<String, String> _headers({bool json = true, bool idempotent = false}) {
-    final s = _session;
+  Map<String, String> _headers({
+    bool json = true,
+    bool idempotent = false,
+    _Auth auth = _Auth.session,
+  }) {
+    final s = auth == _Auth.none ? null : _session;
     return {
       'Accept': 'application/json',
       if (json) 'Content-Type': 'application/json',
-      if (s != null) 'Authorization': 'Bearer ${s.token}',
-      // Existing routes still read these legacy headers. Same token.
-      if (s != null && s.role == Role.donor) 'X-Donor-Hash': s.token,
+      if (s != null && s.role == Role.donor) 'X-Donor-Session': s.token,
       if (s != null && s.role == Role.requester) 'X-Token': s.token,
       if (idempotent) 'Idempotency-Key': _idempotencyKey(),
     };
@@ -73,14 +93,15 @@ class HttpApi implements Api {
     Object? body,
     Map<String, String>? query,
     bool idempotent = false,
+    _Auth auth = _Auth.session,
   }) async {
     final req = http.Request(method, _uri(path, query))
-      ..headers.addAll(_headers(idempotent: idempotent));
+      ..headers.addAll(_headers(idempotent: idempotent, auth: auth));
     if (body != null) req.body = jsonEncode(body);
-    return _run(req);
+    return _run(req, expireOn401: auth == _Auth.session);
   }
 
-  Future<dynamic> _run(http.BaseRequest req) async {
+  Future<dynamic> _run(http.BaseRequest req, {bool expireOn401 = true}) async {
     final http.Response res;
     try {
       res = await http.Response.fromStream(
@@ -107,6 +128,7 @@ class HttpApi implements Api {
     final detail = _detail(res);
     switch (code) {
       case 401:
+        if (!expireOn401) throw ApiException(ApiErrorKind.unauthorized, detail ?? '');
         onUnauthorized?.call();
         throw const ApiException(ApiErrorKind.unauthorized);
       case 403:
@@ -120,7 +142,14 @@ class HttpApi implements Api {
       case 422 || 400:
         throw ApiException(ApiErrorKind.invalid, detail);
       case 429:
-        throw ApiException(ApiErrorKind.rateLimited, detail);
+        final wait = int.tryParse(res.headers['retry-after'] ?? '');
+        throw ApiException(
+          ApiErrorKind.rateLimited,
+          detail,
+          wait == null || wait <= 0 ? null : Duration(seconds: wait),
+        );
+      case 502 || 503:
+        throw const ApiException(ApiErrorKind.server);
       default:
         throw ApiException(code >= 500 ? ApiErrorKind.server : ApiErrorKind.unknown);
     }
@@ -154,44 +183,127 @@ class HttpApi implements Api {
   }
 
   // ------------------------------------------------------------------
+  // Sign-in codes (shared by donors and people asking for help)
+  // ------------------------------------------------------------------
+
+  /// Turns the backend's OTP errors into friendly, safe messages.
+  /// Never echoes the phone number or the code.
+  static ApiException _otpError(ApiException e) {
+    final d = (e.detail ?? '').toLowerCase();
+    switch (e.kind) {
+      case ApiErrorKind.unauthorized:
+        return d.contains('expired')
+            ? const ApiException(
+                ApiErrorKind.codeExpired,
+                'That code has expired. Tap "Resend code" for a new one.',
+              )
+            : const ApiException(
+                ApiErrorKind.invalid,
+                'That code is not right. Check the SMS and try again.',
+              );
+      case ApiErrorKind.rateLimited:
+        if (d.contains('daily')) {
+          return ApiException(
+            ApiErrorKind.rateLimited,
+            'Too many tries from this network today. Please try again tomorrow.',
+            e.retryAfter,
+          );
+        }
+        if (d.contains('attempts')) {
+          return ApiException(
+            ApiErrorKind.rateLimited,
+            'Too many wrong tries, so that code is locked. Ask for a new code.',
+            e.retryAfter,
+          );
+        }
+        if (d.contains('wait')) {
+          final wait = e.retryAfter ?? const Duration(seconds: 60);
+          return ApiException(
+            ApiErrorKind.rateLimited,
+            'Please wait ${waitText(wait)} before asking for another code.',
+            wait,
+          );
+        }
+        if (d.contains('hour')) {
+          final wait = e.retryAfter ?? const Duration(hours: 1);
+          return ApiException(
+            ApiErrorKind.rateLimited,
+            'Too many codes asked for. Try again in ${waitText(wait)}.',
+            wait,
+          );
+        }
+        return ApiException(
+          ApiErrorKind.rateLimited,
+          e.retryAfter == null
+              ? 'Too many tries. Please wait a little and try again.'
+              : 'Too many tries. Try again in ${waitText(e.retryAfter!)}.',
+          e.retryAfter,
+        );
+      case ApiErrorKind.server:
+        return const ApiException(
+          ApiErrorKind.server,
+          'We could not send the code just now. Try again in a minute.',
+        );
+      default:
+        return e;
+    }
+  }
+
+  Future<Map<String, dynamic>> _otp(String path, Map<String, String> body) async {
+    try {
+      final j = await _send('POST', path, body: body, auth: _Auth.none);
+      return j is Map<String, dynamic> ? j : const {};
+    } on ApiException catch (e) {
+      throw _otpError(e);
+    }
+  }
+
+  static String _tokenFrom(Map<String, dynamic> j, String key) {
+    final t = j[key];
+    if (t is! String || t.isEmpty) throw const ApiException(ApiErrorKind.server);
+    return t;
+  }
+
+  // ------------------------------------------------------------------
   // Auth: donor
   // ------------------------------------------------------------------
 
-  // TODO(backend): POST /auth/donor/email/start {nickname, email} -> 204
+  // Exists: POST /donor-auth/otp/request {phone} -> {ok, expires_in_seconds}
   @override
-  Future<void> donorStartEmail({required String nickname, required String email}) async {
-    await _send('POST', '/auth/donor/email/start', body: {'nickname': nickname, 'email': email});
+  Future<void> donorStartPhone({required String nickname, required String phone}) async {
+    // The nickname is saved on the profile after the code is checked.
+    await _otp('/donor-auth/otp/request', {'phone': '+254$phone'});
   }
+
+  // Exists: POST /donor-auth/otp/verify {phone, code} -> {session_token, expires_at}
+  @override
+  Future<Session> donorVerifyPhone({required String phone, required String code}) async {
+    final j = await _otp('/donor-auth/otp/verify', {'phone': '+254$phone', 'code': code});
+    return Session(token: _tokenFrom(j, 'session_token'), role: Role.donor);
+  }
+
+  // TODO(backend): POST /auth/donor/email/start {nickname, email} -> 204.
+  // The backend has no email sign-in yet; the screen shows "Coming soon".
+  @override
+  Future<void> donorStartEmail({required String nickname, required String email}) async =>
+      throw const ApiException(ApiErrorKind.notAvailable);
 
   // TODO(backend): POST /auth/donor/email/verify {email, code} -> {token}
   @override
-  Future<Session> donorVerifyEmail({required String email, required String code}) async {
-    final j = _map(
-      await _send('POST', '/auth/donor/email/verify', body: {'email': email, 'code': code}),
-    );
-    return Session(token: j['token'] as String, role: Role.donor);
-  }
+  Future<Session> donorVerifyEmail({required String email, required String code}) async =>
+      throw const ApiException(ApiErrorKind.notAvailable);
 
-  // TODO(backend): POST /auth/donor/google/start -> {url, state}
+  // TODO(backend): POST /auth/donor/google/start -> {url, state}.
+  // The backend has no Google sign-in yet; the screen shows "Coming soon".
   @override
-  Future<GoogleSignInStart> donorGoogleStart() async {
-    final j = _map(await _send('POST', '/auth/donor/google/start'));
-    final url = Uri.parse(j['url'] as String);
-    if (url.scheme != 'https') throw const ApiException(ApiErrorKind.server);
-    return GoogleSignInStart(url: url, state: j['state'] as String);
-  }
+  Future<GoogleSignInStart> donorGoogleStart() async =>
+      throw const ApiException(ApiErrorKind.notAvailable);
 
   // TODO(backend): POST /auth/donor/google/finish {state}
   //   -> 200 {token, needs_nickname} once Google has redirected back, 202 while waiting.
   @override
-  Future<GoogleSignInResult?> donorGoogleFinish(String state) async {
-    final j = await _send('POST', '/auth/donor/google/finish', body: {'state': state});
-    if (j is! Map<String, dynamic> || j['token'] is! String) return null;
-    return GoogleSignInResult(
-      session: Session(token: j['token'] as String, role: Role.donor),
-      needsNickname: j['needs_nickname'] == true,
-    );
-  }
+  Future<GoogleSignInResult?> donorGoogleFinish(String state) async =>
+      throw const ApiException(ApiErrorKind.notAvailable);
 
   @override
   Future<DonorProfile> donorSetNickname(String nickname) async {
@@ -214,29 +326,19 @@ class HttpApi implements Api {
   // Auth: requester
   // ------------------------------------------------------------------
 
-  // TODO(backend): POST /auth/requester/sms/start {nickname, phone: "+2547..."} -> 204
+  // Exists: POST /tokens/otp/request {phone} -> {ok, expires_in_seconds}
+  // (The backend keeps no nickname for people asking for help yet; see GET /me.)
   @override
   Future<void> requesterStartPhone({required String nickname, required String phone}) async {
-    await _send(
-      'POST',
-      '/auth/requester/sms/start',
-      body: {'nickname': nickname, 'phone': '+254$phone'},
-    );
+    await _otp('/tokens/otp/request', {'phone': '+254$phone'});
   }
 
-  // TODO(backend): POST /auth/requester/sms/verify {phone, code} -> {token}
-  // (Today POST /tokens hands out a token for any phone with no code; the
-  // app does not use it because it skips the SMS check.)
+  // Exists: POST /tokens/otp/verify {phone, code} -> {token}
+  // (POST /tokens hands out a token with no code; the app never uses it.)
   @override
   Future<Session> requesterVerifyPhone({required String phone, required String code}) async {
-    final j = _map(
-      await _send(
-        'POST',
-        '/auth/requester/sms/verify',
-        body: {'phone': '+254$phone', 'code': code},
-      ),
-    );
-    return Session(token: j['token'] as String, role: Role.requester);
+    final j = await _otp('/tokens/otp/verify', {'phone': '+254$phone', 'code': code});
+    return Session(token: _tokenFrom(j, 'token'), role: Role.requester);
   }
 
   // TODO(backend): POST /me/phone/start {phone} -> 204
@@ -257,13 +359,18 @@ class HttpApi implements Api {
     return _requesterFrom(j);
   }
 
-  // TODO(backend): POST /auth/sign-out -> 204 (revokes the session)
+  // Donors: POST /donor-auth/logout (X-Donor-Session) revokes the session.
+  // TODO(backend): a revoke route for requester X-Tokens. They are derived
+  // from the phone number today, so there is nothing to revoke server-side;
+  // the app forgets the token.
   @override
   Future<void> signOut() async {
+    final s = _session;
+    if (s == null || s.role != Role.donor) return;
     try {
-      await _send('POST', '/auth/sign-out');
+      await _send('POST', '/donor-auth/logout', auth: _Auth.revoke);
     } on ApiException {
-      // Signing out locally always succeeds.
+      // Offline or already revoked: signing out locally still succeeds.
     }
   }
 
@@ -506,10 +613,12 @@ class HttpApi implements Api {
 
   // TODO(backend): GET /donors/me/impact -> {total_pence, families_helped,
   //   by_category: {utility: pence, ...}, level, badges}
-  // Circle-wide numbers come from GET /stats/impact (exists).
+  // Circle counts come from public GET /stats/impact. The total donated
+  // comes only from GET /stats/donated, which needs the donor session.
   @override
   Future<Impact> getImpact() async {
     final circle = _map(await _send('GET', '/stats/impact'));
+    final donated = _map(await _send('GET', '/stats/donated'));
     final receipts = await listReceipts();
     final paid = receipts.where((r) => r.status == PaymentStatus.paid);
     final total = paid.fold(0, (a, r) => a + r.amount);
@@ -526,9 +635,9 @@ class HttpApi implements Api {
       myTotal: total,
       familiesHelped: 0,
       byCategory: byCat,
-      circleTotal: _ksh(circle['total_pooled_pence']),
+      circleTotal: _ksh(donated['total_donated_pence']),
       circleFamilies: families.toInt(),
-      circleDonors: (circle['donor_count'] as num?)?.toInt() ?? 0,
+      circleDonors: (donated['donor_count'] as num?)?.toInt() ?? 0,
       level: MockData.level(total),
       badges: MockData.badges(total),
     );
@@ -743,7 +852,6 @@ class HttpApi implements Api {
   Future<LedgerPage> getLedger({int limit = 50}) async {
     final j = _map(await _send('GET', '/ledger/public', query: {'limit': '${min(limit, 100)}'}));
     return LedgerPage(
-      totalPooled: _ksh(j['total_pooled_pence']),
       entryCount: (j['entry_count'] as num?)?.toInt() ?? 0,
       chainOk: j['chain_ok'] == true,
       entries: [
@@ -760,7 +868,8 @@ class HttpApi implements Api {
     );
   }
 
-  // Exists in part: GET /stats/impact (all time).
+  // Exists in part: GET /stats/impact (all time counts) and, for donors,
+  // GET /stats/donated (all time total). Only donor screens use this.
   // TODO(backend): GET /stats/week -> {given_pence, families_helped, tokens_sent, bundles_collected}
   @override
   Future<CircleWeek> getCircleWeek() async {
@@ -778,8 +887,11 @@ class HttpApi implements Api {
       final tokens = (j['utility_meters_paid'] as num?)?.toInt() ?? 0;
       final bundles = (j['bundles_delivered'] as num?)?.toInt() ?? 0;
       final students = (j['student_terms_paid'] as num?)?.toInt() ?? 0;
+      final donated = _session?.role == Role.donor
+          ? _map(await _send('GET', '/stats/donated'))
+          : const <String, dynamic>{};
       return CircleWeek(
-        given: _ksh(j['total_pooled_pence']),
+        given: _ksh(donated['total_donated_pence']),
         familiesHelped: tokens + bundles + students,
         tokensSent: tokens,
         bundlesCollected: bundles,

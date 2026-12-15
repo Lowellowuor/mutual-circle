@@ -30,7 +30,11 @@ async def public_ledger(
     offset: int = Query(0, ge=0, le=100_000),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    """Return paginated public ledger entries + aggregate stats + latest signed anchor (30s TTL cached)."""
+    """Return paginated public ledger entries + entry count + latest signed anchor (30s TTL cached).
+
+    No money-in total or pool balance is returned here; the total donated is
+    only available to donors and audit staff via ``GET /stats/donated``.
+    """
     cache_key = (limit, offset)
     now_mono = time.monotonic()
     with _cache_lock:
@@ -38,11 +42,9 @@ async def public_ledger(
         if cached and (now_mono - cached[0]) < _CACHE_TTL_SECONDS:
             return cached[1]
 
-    agg = await conn.fetchrow(
-        "SELECT COALESCE(SUM(amount_pence), 0)::bigint AS total_pence, COUNT(*)::bigint AS entry_count FROM ledger_entries"
+    entry_count = int(
+        await conn.fetchval("SELECT COUNT(*)::bigint FROM ledger_entries") or 0
     )
-    total_pence = int(agg["total_pence"]) if agg else 0
-    entry_count = int(agg["entry_count"]) if agg else 0
 
     rows = await conn.fetch(
         """SELECT id, object_hash, category, amount_pence, settled_by_hash,
@@ -86,7 +88,6 @@ async def public_ledger(
     )
 
     payload: dict[str, Any] = {
-        "total_pooled_pence": total_pence,
         "entry_count": entry_count,
         "limit": limit,
         "offset": offset,

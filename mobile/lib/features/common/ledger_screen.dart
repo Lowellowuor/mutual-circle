@@ -85,17 +85,17 @@ class _Summary extends StatelessWidget {
         children: [
           ChainBadge(ok: page.chainOk),
           const SizedBox(height: 16),
-          Text('Paid out so far', style: context.text.bodyMedium),
+          Text('Entries on the ledger', style: context.text.bodyMedium),
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: CountUp(
-              value: page.totalPooled,
-              format: Fmt.ksh,
+              value: page.entryCount,
+              format: Fmt.number,
               style: context.text.displayMedium,
             ),
           ),
-          Text('${Fmt.number(page.entryCount)} entries', style: context.text.bodyMedium),
+          Text('Each one hashed onto the chain', style: context.text.bodyMedium),
         ],
       ),
     );

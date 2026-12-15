@@ -64,6 +64,21 @@ class MockApi implements Api {
   // ---------------- Auth ----------------
 
   @override
+  Future<void> donorStartPhone({required String nickname, required String phone}) async {
+    await _wait();
+    _pendingNickname = nickname.trim();
+  }
+
+  @override
+  Future<Session> donorVerifyPhone({required String phone, required String code}) async {
+    await _wait();
+    _checkCode(code);
+    _donor ??= DonorProfile(nickname: _pendingNickname ?? '', email: '', memberSince: _now);
+    _token = 'demo-donor-${_rand.nextInt(99999)}';
+    return Session(token: _token!, role: Role.donor);
+  }
+
+  @override
   Future<void> donorStartEmail({required String nickname, required String email}) async {
     await _wait();
     _pendingNickname = nickname.trim();
@@ -567,7 +582,7 @@ class MockApi implements Api {
   Future<LedgerPage> getLedger({int limit = 50}) async {
     await _wait();
     final entries = MockData.ledger(_now).take(limit).toList();
-    return LedgerPage(totalPooled: 4812300, entryCount: 6241, chainOk: true, entries: entries);
+    return LedgerPage(entryCount: 6241, chainOk: true, entries: entries);
   }
 
   @override

@@ -8,7 +8,7 @@ import { DonorLeaders } from './DonorLeaders';
 import { DonorSettings } from './DonorSettings';
 import { PledgeFlow } from './PledgeFlow';
 import { DonorActivityModal } from './DonorActivityModal';
-import { getDonorLeaderboard, getDonorProfile, updateDonorProfile, getImpactStats, getDistribution, getPublicPartners, getPublicLedger, downloadPublicLedgerCsv, requestDonorOtp, verifyDonorOtp } from '../../lib/apiClient';
+import { getDonorLeaderboard, getDonorProfile, updateDonorProfile, getImpactStats, getDonatedTotal, getDistribution, getPublicPartners, getPublicLedger, downloadPublicLedgerCsv, requestDonorOtp, verifyDonorOtp } from '../../lib/apiClient';
 import {
   HeartHandshake, ShieldCheck, Check, Home, Wallet, Package, TrendingUp,
   MapPin, Zap, ChevronRight, Clock, Eye, EyeOff, RotateCcw, Lock, Trophy, Edit2, Settings,
@@ -51,7 +51,7 @@ export const DonorView: React.FC = () => {
   const channelBtnClass = (target: 'web' | 'sms') =>
     'px-2 py-0.5 rounded text-[9px] font-mono uppercase font-bold transition-colors ' +
     (channel === target ? 'bg-[#1F6B4A] text-white' : 'bg-[#FAF8F4] text-[#111111]/40 border border-[#111111]/15');
-  const [impactStats, setImpactStats] = useState<{ total_pooled_pence: number; bundles_delivered: number; utility_meters_paid: number; student_terms_paid: number } | null>(null);
+  const [impactStats, setImpactStats] = useState<{ bundles_delivered: number; utility_meters_paid: number; student_terms_paid: number } | null>(null);
   const [distribution, setDistribution] = useState<{ category: string; label: string; count: number; total_pence: number; percentage: number }[]>([]);
   const [leaderboard, setLeaderboard] = useState<{ display_name: string; total_pence: number; gift_count: number }[]>([]);
   const [myProfile, setMyProfile] = useState<{ display_name: string; opt_in_ledger: boolean; has_profile: boolean } | null>(null);
@@ -62,7 +62,9 @@ export const DonorView: React.FC = () => {
   const [dismissedClosures, setDismissedClosures] = useState<Set<string>>(new Set());
   const [publicPartners, setPublicPartners] = useState<{ id: string; name: string; type: string; region: string }[]>([]);
   const [selectedActivity, setSelectedActivity] = useState<any | null>(null);
-  const [ledgerData, setLedgerData] = useState<{ total_pooled_pence: number; entry_count: number; chain_ok: boolean; broken_at: { index: number; reason: string } | null; last_entries: any[] } | null>(null);
+  // Total donated in: only fetched with a donor session, hidden otherwise.
+  const [donatedTotalPence, setDonatedTotalPence] = useState<number | null>(null);
+  const [ledgerData, setLedgerData] = useState<{ entry_count: number; chain_ok: boolean; broken_at: { index: number; reason: string } | null; last_entries: any[] } | null>(null);
   const [ledgerLoading, setLedgerLoading] = useState(false);
   const [impactDelta, setImpactDelta] = useState<{ bundles: number; utilities: number; terms: number } | null | undefined>(undefined);
 
@@ -135,6 +137,15 @@ export const DonorView: React.FC = () => {
       if (dist) setDistribution(dist.by_category);
     })();
   }, [donorHash, donorContributions.length]);
+
+  useEffect(() => {
+    if (!donorSession) { setDonatedTotalPence(null); return; }
+    let cancelled = false;
+    getDonatedTotal(donorSession)
+      .then(r => { if (!cancelled) setDonatedTotalPence(r ? r.total_donated_pence : null); })
+      .catch(() => { if (!cancelled) setDonatedTotalPence(null); });
+    return () => { cancelled = true; };
+  }, [donorSession, donorContributions.length]);
 
   const saveProfile = async () => {
     setProfileSaving(true);
@@ -366,10 +377,12 @@ export const DonorView: React.FC = () => {
                   </div>
                 </div>
               )}
-              <div className="p-3 bg-[#FAF8F4] border border-[#111111]/10 rounded-xl">
-                <div className="text-[9px] font-mono uppercase text-[#111111]/50">Total pooled</div>
-                <div className="text-lg font-mono font-bold text-[#1F6B4A]">KES {(ledgerData.total_pooled_pence / 100).toLocaleString()}</div>
-              </div>
+              {donatedTotalPence !== null && (
+                <div className="p-3 bg-[#FAF8F4] border border-[#111111]/10 rounded-xl">
+                  <div className="text-[9px] font-mono uppercase text-[#111111]/50">Total pooled</div>
+                  <div className="text-lg font-mono font-bold text-[#1F6B4A]">KES {(donatedTotalPence / 100).toLocaleString()}</div>
+                </div>
+              )}
               <div>
                 <div className="text-[9px] font-mono uppercase text-[#111111]/50 mb-1.5">Recent entries</div>
                 <div className="space-y-1.5">
@@ -491,7 +504,7 @@ export const DonorView: React.FC = () => {
         <div><h2 className="font-serif text-xl font-bold text-[#111111]">Impact</h2><p className="text-[12px] text-[#111111]/50 mt-0.5">Aggregate. Never individual.</p></div>
         <div className="grid grid-cols-2 gap-2">
           {[
-            { label: 'Total Pooled', value: impactStats ? 'KES ' + (impactStats.total_pooled_pence / 100).toLocaleString() : '—', sub: 'Committed' },
+            ...(donatedTotalPence !== null ? [{ label: 'Total Pooled', value: 'KES ' + (donatedTotalPence / 100).toLocaleString(), sub: 'Donated in' }] : []),
             { label: 'Bundles', value: impactStats ? impactStats.bundles_delivered.toLocaleString() : '—', sub: 'Food & hygiene' },
             { label: 'Utility Meters', value: impactStats ? impactStats.utility_meters_paid.toLocaleString() : '—', sub: 'Power & water' },
             { label: 'Students', value: impactStats ? impactStats.student_terms_paid.toLocaleString() : '—', sub: 'Term fees' },

@@ -8,7 +8,6 @@ import '../../../widgets/tab_shell.dart';
 import '../../../widgets/tiles.dart';
 import '../../common/help_screen.dart';
 import '../../common/helplines_screen.dart';
-import '../../common/ledger_screen.dart';
 import '../../common/me_header.dart';
 import '../../common/notifications_screen.dart';
 import '../../common/settings_screen.dart';
@@ -16,6 +15,8 @@ import '../../common/sign_out.dart';
 import '../limits_screen.dart';
 import 'change_phone_screen.dart';
 
+/// Me tab for people asking for help. Shows only their own things: no
+/// public ledger link and no circle-wide figures.
 class RequesterMeScreen extends StatelessWidget {
   const RequesterMeScreen({super.key});
 
@@ -42,11 +43,6 @@ class RequesterMeScreen extends StatelessWidget {
         icon: Icons.phone_in_talk_outlined,
         title: 'Helplines',
         onTap: () => context.push(const HelplinesScreen()),
-      ),
-      GlassTile(
-        icon: Icons.verified_outlined,
-        title: 'Public ledger',
-        onTap: () => context.push(const LedgerScreen()),
       ),
       GlassTile(
         icon: Icons.tune_rounded,

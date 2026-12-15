@@ -18,12 +18,19 @@ abstract interface class Api {
 
   // ---------------- Auth: donor ----------------
 
-  /// Sends a 6-digit code to [email].
+  /// Texts a 6-digit sign-in code to +254[phone] (9 local digits).
+  Future<void> donorStartPhone({required String nickname, required String phone});
+
+  /// Checks the SMS code and returns the donor session.
+  Future<Session> donorVerifyPhone({required String phone, required String code});
+
+  /// Sends a 6-digit code to [email]. Demo only until the backend has email sign-in.
   Future<void> donorStartEmail({required String nickname, required String email});
 
   Future<Session> donorVerifyEmail({required String email, required String code});
 
   /// Starts Google sign-in. The app opens the returned URL in an in-app browser.
+  /// Demo only until the backend has Google sign-in.
   Future<GoogleSignInStart> donorGoogleStart();
 
   /// Called when the browser closes. Returns null if sign-in did not finish.
@@ -47,6 +54,7 @@ abstract interface class Api {
 
   // ---------------- Account ----------------
 
+  /// Revokes the session on the backend where it supports that. Never throws.
   Future<void> signOut();
 
   Future<void> deleteAccount();

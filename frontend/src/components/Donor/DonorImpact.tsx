@@ -5,7 +5,6 @@ import { DonutChart } from '../ui/DonutChart';
 import { BarChart } from '../ui/BarChart';
 
 interface ImpactStats {
-  total_pooled_pence: number;
   bundles_delivered: number;
   utility_meters_paid: number;
   student_terms_paid: number;

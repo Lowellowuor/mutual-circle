@@ -25,7 +25,8 @@ function handleUnauthorized(path: string): void {
   const isDonorEndpoint =
     path === '/donations' || path.startsWith('/donations/') ||
     path === '/pledges' || path.startsWith('/pledges/') ||
-    path.startsWith('/payments/verify/');
+    path.startsWith('/payments/verify/') ||
+    path === '/stats/donated';
   if (isDonorEndpoint) {
     onDonorSessionExpired?.();
     return;
@@ -333,8 +334,14 @@ export const getHelplines = () =>
   );
 
 export const getImpactStats = () =>
-  call<{ total_pooled_pence: number; bundles_delivered: number; utility_meters_paid: number; student_terms_paid: number }>(
+  call<{ bundles_delivered: number; utility_meters_paid: number; student_terms_paid: number }>(
     '/stats/impact',
+  );
+
+// Total donated in (paid gifts). Signed-in donors only; never shown on public pages.
+export const getDonatedTotal = (donorSession: string) =>
+  call<{ total_donated_pence: number; gift_count: number; donor_count: number }>(
+    '/stats/donated', { headers: { 'X-Donor-Session': donorSession } },
   );
 
 export const getDistribution = () =>
@@ -363,7 +370,6 @@ export const markAllNotificationsRead = (token: string) =>
 
 export const getPublicLedger = (limit = 20) =>
   call<{
-    total_pooled_pence: number;
     entry_count: number;
     chain_ok: boolean;
     broken_at: { index: number; reason: string } | null;

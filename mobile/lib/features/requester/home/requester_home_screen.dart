@@ -21,6 +21,8 @@ import '../limits_screen.dart';
 import '../requests/request_status_screen.dart';
 import '../requests/status_style.dart';
 
+/// Home for people asking for help. Every figure here comes from the
+/// person's own requests; nothing circle- or platform-wide is shown.
 class RequesterHomeScreen extends StatelessWidget {
   const RequesterHomeScreen({super.key});
 
@@ -43,10 +45,15 @@ class RequesterHomeScreen extends StatelessWidget {
       skeleton: const SkeletonList(count: 2, header: true),
       builder: (context, list, reload) {
         final current = list.where((r) => r.status.isOpen).firstOrNull ?? list.firstOrNull;
+        final helped = helpedTotal(list);
         return [
           FadeUp(
             child: _CurrentCard(request: current, onReturn: reload),
           ),
+          if (helped > 0) ...[
+            const SizedBox(height: 14),
+            FadeUp(index: 1, child: HelpedCard(total: helped)),
+          ],
           const FadeUp(index: 1, child: SectionLabel('Ask for help')),
           FadeUp(index: 2, child: _AskGrid(onReturn: reload)),
           const SizedBox(height: 14),
@@ -245,6 +252,56 @@ class _AskGrid extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// "You've been helped with KSh X": the sum of the person's own requests
+/// that were paid or fulfilled. Counts up when it appears.
+class HelpedCard extends StatelessWidget {
+  const HelpedCard({super.key, required this.total});
+
+  /// KSh, from [helpedTotal] over the person's own requests.
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: "You've been helped with ${Fmt.ksh(total)}",
+      excludeSemantics: true,
+      child: GlassCard(
+        key: const ValueKey('helped-card'),
+        radius: 32,
+        padding: const EdgeInsets.all(24),
+        child: Row(
+          children: [
+            const IconBubble(
+              Icons.volunteer_activism_outlined,
+              size: 52,
+              color: AppColors.accent,
+              iconColor: AppColors.ink,
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("You've been helped with", style: context.text.bodyMedium),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: CountUp(
+                      value: total,
+                      format: Fmt.ksh,
+                      style: context.text.headlineMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

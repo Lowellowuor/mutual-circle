@@ -34,6 +34,7 @@ async def test_openapi_schema_exposes_v1_routes_and_security_schemes(client):
         "/api/v1/fulfilment/queue",
         "/api/v1/privacy/export",
         "/api/v1/privacy/erase",
+        "/api/v1/stats/donated",
     ):
         assert expected in paths, f"Missing versioned route in OpenAPI: {expected}"
 
@@ -44,6 +45,12 @@ async def test_v1_routes_parity_and_uniform_error_envelope(client):
     r_legacy = await client.get("/stats/impact")
     assert r_v1.status_code == r_legacy.status_code == 200
     assert r_v1.json() == r_legacy.json()
+    # Public impact stats carry outcome counts only: no money-in or balance figure.
+    assert "total_pooled_pence" not in r_legacy.json()
+
+    donated_v1 = await client.get("/api/v1/stats/donated")
+    donated_legacy = await client.get("/stats/donated")
+    assert donated_v1.status_code == donated_legacy.status_code == 401
 
     unauth = await client.get("/api/v1/requests/mine", headers={"X-Token": "invalid"})
     assert unauth.status_code == 401

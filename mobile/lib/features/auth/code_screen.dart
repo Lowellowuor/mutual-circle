@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/app_state.dart';
 import '../../app/routes.dart';
 import '../../app/theme/app_theme.dart';
+import '../../app/theme/colors.dart';
 import '../../core/api/api.dart';
 import '../../core/api/mock_data.dart';
+import '../../core/format/format.dart';
 import '../../core/haptics.dart';
 import '../../widgets/animated_tick.dart';
 import '../../widgets/app_scaffold.dart';
@@ -19,6 +21,10 @@ import '../../widgets/toast.dart';
 
 /// 6-digit code entry with a glass keypad, paste and a resend countdown.
 /// Used for the email code, the SMS code and changing phone.
+///
+/// Handles the backend's answers kindly: a wrong code shakes and lets you try
+/// again; an expired code offers "Resend code" straight away; a lockout (429)
+/// shows how long to wait and pauses the keypad until then.
 class CodeScreen extends StatefulWidget {
   const CodeScreen({
     super.key,
@@ -41,9 +47,13 @@ class CodeScreen extends StatefulWidget {
   State<CodeScreen> createState() => _CodeScreenState();
 }
 
+enum _Block { none, expired, locked }
+
 class _CodeScreenState extends State<CodeScreen> {
   static const _len = 6;
-  static const _resendAfter = 30;
+
+  /// Matches the backend's resend cooldown.
+  static const _resendAfter = 60;
 
   String _code = '';
   bool _error = false;
@@ -51,6 +61,15 @@ class _CodeScreenState extends State<CodeScreen> {
   bool _ok = false;
   int _wait = _resendAfter;
   Timer? _timer;
+
+  /// Seconds left on a lockout during which no code can be checked.
+  int _lock = 0;
+  Timer? _lockTimer;
+
+  /// The current code can no longer be used: a new one is needed.
+  _Block _block = _Block.none;
+
+  bool get _inputOff => _busy || _ok || _lock > 0 || _block != _Block.none;
 
   @override
   void initState() {
@@ -61,12 +80,13 @@ class _CodeScreenState extends State<CodeScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _lockTimer?.cancel();
     super.dispose();
   }
 
-  void _startTimer() {
+  void _startTimer([int seconds = _resendAfter]) {
     _timer?.cancel();
-    setState(() => _wait = _resendAfter);
+    setState(() => _wait = seconds);
     _timer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) return;
       setState(() => _wait--);
@@ -74,8 +94,18 @@ class _CodeScreenState extends State<CodeScreen> {
     });
   }
 
+  void _startLock(Duration d) {
+    _lockTimer?.cancel();
+    setState(() => _lock = d.inSeconds.clamp(1, 24 * 3600));
+    _lockTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return;
+      setState(() => _lock--);
+      if (_lock <= 0) t.cancel();
+    });
+  }
+
   void _digit(String d) {
-    if (_busy || _ok || _code.length >= _len) return;
+    if (_inputOff || _code.length >= _len) return;
     setState(() {
       _error = false;
       _code += d;
@@ -84,7 +114,7 @@ class _CodeScreenState extends State<CodeScreen> {
   }
 
   void _back() {
-    if (_busy || _ok || _code.isEmpty) return;
+    if (_inputOff || _code.isEmpty) return;
     setState(() {
       _error = false;
       _code = _code.substring(0, _code.length - 1);
@@ -92,6 +122,7 @@ class _CodeScreenState extends State<CodeScreen> {
   }
 
   Future<void> _paste() async {
+    if (_inputOff) return;
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final digits = (data?.text ?? '').replaceAll(RegExp(r'\D'), '');
     if (!mounted) return;
@@ -107,7 +138,7 @@ class _CodeScreenState extends State<CodeScreen> {
   }
 
   void _fill(String code) {
-    if (_busy || _ok) return;
+    if (_inputOff) return;
     setState(() => _code = code);
     unawaited(_verify());
   }
@@ -131,11 +162,27 @@ class _CodeScreenState extends State<CodeScreen> {
       }
     } catch (e) {
       if (!mounted) return;
+      final kind = e is ApiException ? e.kind : null;
       setState(() {
         _busy = false;
         _code = '';
-        _error = e is ApiException && e.kind == ApiErrorKind.invalid;
+        _error = kind == ApiErrorKind.invalid;
+        if (kind == ApiErrorKind.codeExpired) _block = _Block.expired;
       });
+      if (kind == ApiErrorKind.codeExpired) {
+        // A new code can be asked for straight away.
+        _timer?.cancel();
+        setState(() => _wait = 0);
+      } else if (e is ApiException && kind == ApiErrorKind.rateLimited) {
+        final wait = e.retryAfter;
+        if (wait != null) {
+          _startLock(wait);
+          if (wait.inSeconds > _wait) _startTimer(wait.inSeconds);
+        } else {
+          // Too many wrong tries: this code is spent. Resend when allowed.
+          setState(() => _block = _Block.locked);
+        }
+      }
       showError(context, e);
     }
   }
@@ -144,10 +191,21 @@ class _CodeScreenState extends State<CodeScreen> {
     try {
       await widget.onResend();
       if (!mounted) return;
+      _lockTimer?.cancel();
+      setState(() {
+        _block = _Block.none;
+        _lock = 0;
+        _error = false;
+        _code = '';
+      });
       _startTimer();
       showToast(context, 'New code sent.', kind: ToastKind.success);
     } catch (e) {
-      if (mounted) showError(context, e);
+      if (!mounted) return;
+      if (e is ApiException && e.kind == ApiErrorKind.rateLimited && e.retryAfter != null) {
+        _startTimer(e.retryAfter!.inSeconds);
+      }
+      showError(context, e);
     }
   }
 
@@ -186,7 +244,10 @@ class _CodeScreenState extends State<CodeScreen> {
                   child: _wait > 0
                       ? Padding(
                           padding: const EdgeInsets.all(10),
-                          child: Text('Resend code in ${_wait}s', style: context.text.bodyMedium),
+                          child: Text(
+                            'Resend code in ${Fmt.countdown(Duration(seconds: _wait))}',
+                            style: context.text.bodyMedium,
+                          ),
                         )
                       : LinkButton(label: 'Resend code', onTap: _resend),
                 ),
@@ -205,6 +266,29 @@ class _CodeScreenState extends State<CodeScreen> {
         dimension: 22,
         child: CircularProgressIndicator(strokeWidth: 2.4),
       );
+    }
+    if (_lock > 0) {
+      return StatusPill(
+        label: 'Too many tries. Try again in ${Fmt.countdown(Duration(seconds: _lock))}',
+        icon: Icons.lock_clock_outlined,
+        color: AppColors.danger,
+      );
+    }
+    switch (_block) {
+      case _Block.expired:
+        return const StatusPill(
+          label: 'Code expired. Ask for a new one.',
+          icon: Icons.timer_off_outlined,
+          color: AppColors.danger,
+        );
+      case _Block.locked:
+        return const StatusPill(
+          label: 'Code locked. Ask for a new one.',
+          icon: Icons.lock_outline_rounded,
+          color: AppColors.danger,
+        );
+      case _Block.none:
+        break;
     }
     if (demo) {
       return GestureDetector(

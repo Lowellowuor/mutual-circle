@@ -178,11 +178,7 @@ export const ArchitectureView: React.FC = () => {
                 {ledgerData.chain_ok ? 'Chain verified' : 'Chain broken'}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-3 pt-2 mt-2 border-t border-tile">
-              <div>
-                <div className="text-xs font-mono uppercase text-ink/50">Total pooled</div>
-                <div className="font-mono text-sm font-bold text-ink">KES {(ledgerData.total_pooled_pence / 100).toLocaleString()}</div>
-              </div>
+            <div className="grid grid-cols-1 gap-3 pt-2 mt-2 border-t border-tile">
               <div>
                 <div className="text-xs font-mono uppercase text-ink/50">Settled entries</div>
                 <div className="font-mono text-sm font-bold text-ink">{ledgerData.entry_count}</div>
