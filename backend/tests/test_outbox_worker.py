@@ -12,7 +12,13 @@ from mtc.db.main import get_pool
 from mtc.notifications.service import notify
 from mtc.outbox.store import enqueue_outbox
 from mtc.tokens.hmac import issue_token
+from mtc.workers.failures import failures
 from mtc.workers.outbox_worker import process_outbox_batch, run_maintenance_jobs
+
+
+@pytest.fixture(autouse=True)
+def _no_earlier_failures():
+    failures._reported.clear()
 
 
 @pytest_asyncio.fixture
@@ -136,7 +142,7 @@ async def test_worker_recovers_from_transient_sms_failure(clean_p5):
 
 
 @pytest.mark.asyncio
-async def test_outbox_exponential_backoff_and_dead_letter(clean_p5):
+async def test_outbox_exponential_backoff_and_dead_letter(clean_p5, caplog):
     pool = await get_pool()
     async with pool.acquire() as conn:
         oid = await enqueue_outbox(
@@ -149,7 +155,7 @@ async def test_outbox_exponential_backoff_and_dead_letter(clean_p5):
         assert oid is not None
 
         async def always_fail(_conn, _payload):
-            raise RuntimeError("downstream 503")
+            raise RuntimeError("downstream 503 for +254712000001")
 
         handlers = {"failing_topic": always_fail}
 
@@ -163,6 +169,7 @@ async def test_outbox_exponential_backoff_and_dead_letter(clean_p5):
         assert row1["status"] == "pending"
         assert row1["attempts"] == 1
         assert row1["in_future"] is True
+        assert "Worker job" not in caplog.text  # it will try again
 
         # Make due immediately for attempt 2 -> reaches max_attempts=2 -> dead_letter
         await conn.execute(
@@ -177,6 +184,48 @@ async def test_outbox_exponential_backoff_and_dead_letter(clean_p5):
         assert row2["status"] == "dead_letter"
         assert row2["attempts"] == 2
         assert "downstream 503" in row2["last_error"]
+        [log] = [r for r in caplog.records if "Worker job failed" in r.message]
+        assert log.levelname == "ERROR"  # so Sentry gets it
+        assert "failing_topic" in log.message
+        assert "254712000001" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_an_sms_outage_is_one_report_not_one_per_message(clean_p5, caplog):
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+
+        async def send(*names: str) -> None:
+            for name in names:
+                await enqueue_outbox(
+                    conn,
+                    idempotency_key=f"test:outage-{name}",
+                    topic="sms",
+                    payload={"works": name.startswith("ok")},
+                    max_attempts=1,
+                )
+
+            async def handler(_conn, payload):
+                if not payload["works"]:
+                    raise RuntimeError("provider is down")
+
+            await process_outbox_batch(conn, handlers={"sms": handler})
+
+        def reports() -> int:
+            return sum(r.levelname == "ERROR" for r in caplog.records)
+
+        await send("a", "b", "c")
+        await send("d")
+        assert reports() == 1
+        assert "still failing: sending sms (RuntimeError), 3 times since" in caplog.text
+        await send("ok-1", "e")  # some get through, some do not: not over yet
+        assert reports() == 1
+        await send("ok-2")
+        await send("f")
+        assert reports() == 2
+        assert await conn.fetchval(
+            "SELECT COUNT(*) FROM outbox WHERE status = 'dead_letter'"
+        ) == 6
 
 
 @pytest.mark.asyncio

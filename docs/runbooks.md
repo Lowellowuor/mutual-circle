@@ -151,8 +151,9 @@ Revoked sessions are rejected on the next request. If the PIN may be compromised
 **Symptoms:** SMS (PINs, KPLC tokens, notifications) not arriving; `mtc_outbox_queue_depth{status="pending"}` growing; `job_runs` stale.
 
 1. Confirm the worker process or container is running (`worker` process on Fly, the `worker` line in the Procfile, or the compose `worker` service).
-2. Run one cycle by hand to see the error: `python scripts/run_worker.py --once`.
-3. Once healthy, `pending` rows drain on their own. Check for `dead_letter` rows afterwards (runbook 1).
+2. Read its log. The worker keeps running when a job or the database fails, and tries again every cycle. The first failure is logged as `Worker job failed` with the traceback, then as `Worker job still failing: ..., N times since HH:MM UTC` for an hour, and `Worker job works again` once it recovers.
+3. Run one cycle by hand to see the error: `python scripts/run_worker.py --once`. It exits with 1 if anything failed.
+4. Once healthy, `pending` rows drain on their own. Check for `dead_letter` rows afterwards (runbook 1).
 
 ## 10. Backup and restore
 

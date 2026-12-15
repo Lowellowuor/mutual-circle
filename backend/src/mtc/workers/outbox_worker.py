@@ -12,6 +12,7 @@ import asyncpg
 from mtc.channel.registry_default import get_default_registry
 from mtc.config import settings
 from mtc.outbox.dispatcher import dispatch_outbox_row
+from mtc.workers.failures import failures
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,16 @@ DEFAULT_HANDLERS: dict[str, HandlerFn] = {
 }
 
 
+def _given_up(outbox_id: int, topic: str, error: str, attempts: int) -> None:
+    # Not the error text: it can repeat the phone number. It is in last_error.
+    failures.failed(
+        f"sending {topic}",
+        error,
+        detail=f"Gave up after {attempts} attempts, outbox id {outbox_id}. "
+        "See last_error in the outbox table.",
+    )
+
+
 def _backoff_seconds(attempts: int) -> int:
     # Exponential backoff: 30s, 60s, 120s, 240s, capped at 3600s
     return min(30 * (2 ** max(attempts - 1, 0)), 3600)
@@ -123,6 +134,8 @@ async def process_outbox_batch(
     delivered = 0
     retried = 0
     dead_letter = 0
+    sent_topics: set[str] = set()
+    failed_topics: set[str] = set()
 
     for row in rows:
         oid = row["id"]
@@ -147,6 +160,8 @@ async def process_outbox_batch(
                 next_attempt,
                 f"No handler registered for topic {topic!r}",
             )
+            _given_up(oid, topic, "NoHandler", next_attempt)
+            failed_topics.add(topic)
             dead_letter += 1
             continue
 
@@ -154,6 +169,7 @@ async def process_outbox_batch(
             await handler(conn, payload)
         except Exception as exc:
             err_msg = f"{type(exc).__name__}: {exc}"[:500]
+            failed_topics.add(topic)
             if next_attempt >= max_attempts:
                 await conn.execute(
                     """UPDATE outbox
@@ -163,6 +179,7 @@ async def process_outbox_batch(
                     next_attempt,
                     err_msg,
                 )
+                _given_up(oid, topic, type(exc).__name__, next_attempt)
                 dead_letter += 1
             else:
                 delay = _backoff_seconds(next_attempt)
@@ -191,6 +208,11 @@ async def process_outbox_batch(
                 next_attempt,
             )
             delivered += 1
+            sent_topics.add(topic)
+
+    # A topic works again when messages went out and none of them failed.
+    for topic in sent_topics - failed_topics:
+        failures.worked(f"sending {topic}")
 
     return {
         "claimed": len(rows),

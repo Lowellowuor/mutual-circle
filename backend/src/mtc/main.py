@@ -14,6 +14,7 @@ from mtc.config import settings
 from mtc.db.main import close_pool, get_pool, health_check
 from mtc.observability.metrics import RequestObservabilityMiddleware
 from mtc.observability.metrics import router as observability_router
+from mtc.observability.sentry import start_if_configured
 from mtc.routes.admin import router as admin_router
 from mtc.routes.admin_partners import router as admin_partners_router
 from mtc.routes.admin_payouts import router as admin_payouts_router
@@ -53,6 +54,9 @@ from mtc.routes.whatsapp_webhook import router as whatsapp_router
 
 logging.basicConfig(level=settings.log_level.upper())
 logger = logging.getLogger(__name__)
+
+# Before the app is created, so Sentry can hook into it.
+start_if_configured(logger)
 
 
 _REQUIRED_SECRETS = (
@@ -206,21 +210,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     ):
         cors_headers["Access-Control-Allow-Origin"] = origin
         cors_headers["Access-Control-Allow-Credentials"] = "true"
+    # Sentry, when it is on, reports this from the log.
     logger.exception(
         "Unhandled exception on %s %s: %s",
         request.method,
         request.url.path,
         type(exc).__name__,
     )
-    try:
-        import os as _os_sentry
-
-        if _os_sentry.getenv("SENTRY_DSN"):
-            import sentry_sdk as _sentry_sdk
-
-            _sentry_sdk.capture_exception(exc)
-    except Exception:
-        pass
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error", "path": request.url.path},

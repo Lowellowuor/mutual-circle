@@ -55,6 +55,7 @@ python -c "import secrets; print(secrets.token_hex(32))"
 | `PARTNER_HMAC_KEY` | prod | Legacy signed partner keys |
 | `CHUI_WEBHOOK_SECRET` | prod | Compared with the `X-Webhook-Secret` header |
 | `METRICS_TOKEN` | prod | Bearer token for `GET /metrics` |
+| `SENTRY_DSN` | | Sends API and worker errors to Sentry, including messages the worker gives up on; empty means off. The worker reports the same job failing with the same error once an hour at most. Set it on both processes. Request bodies, headers, query strings, phone numbers, codes and tokens are never sent. If Sentry cannot start, the process still runs and logs a warning |
 | `PAYSTACK_SECRET_KEY` | prod | `sk_test_...` locally, `sk_live_...` in production; also verifies webhook signatures |
 | `PAYSTACK_WEBHOOK_SECRET` | | Optional override for webhook signature checks; empty means `PAYSTACK_SECRET_KEY` |
 | `AT_API_KEY` | prod | Africa's Talking |

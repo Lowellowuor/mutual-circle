@@ -11,6 +11,7 @@ pydantic==2.14.2
 pydantic-settings==2.16.2
 PyJWT==2.15.1
 python-multipart==0.0.32
+sentry-sdk[fastapi]==2.78.0
 SQLAlchemy==2.1.6
 uvicorn==0.54.0
 twilio>=9.0.0

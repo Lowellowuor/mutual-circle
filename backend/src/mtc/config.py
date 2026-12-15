@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     at_allowed_ips: str = ""
     otp_required: bool = False
     metrics_token: str = ""
+    # Optional error reports (see mtc.observability.sentry). Empty = off.
+    sentry_dsn: str = ""
     # Tier 2 photo evidence (R.U.T.H §4.3 fallback path)
     evidence_storage_dir: str = "uploads/evidence"
     evidence_max_size_mb: int = 5
