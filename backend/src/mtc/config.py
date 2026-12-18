@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     at_sender_id: str = ""
     at_webhook_secret: str = ""
     at_allowed_ips: str = ""
+    # Your own reverse proxies: comma-separated IPs or CIDR ranges. Only they may
+    # say who the visitor is, with X-Forwarded-For. Empty: use the direct peer.
+    trusted_proxies: str = ""
     otp_required: bool = False
     metrics_token: str = ""
     # Optional error reports (see mtc.observability.sentry). Empty = off.
@@ -61,12 +64,21 @@ class Settings(BaseSettings):
     evidence_max_size_mb: int = 5
     evidence_retention_days: int = 30
 
+    # Legacy shared staff logins. Read only in development and test.
     staff_enrol_id: str = ""
     staff_enrol_pin_hash: str = ""
     staff_fulf_id: str = ""
     staff_fulf_pin_hash: str = ""
     staff_audit_id: str = ""
     staff_audit_pin_hash: str = ""
+
+    # --- Staff console ---
+    # Where the console is served, e.g. https://console.example.org. The only
+    # origin whose browser pages may call staff routes. Comma-separate several.
+    console_origin: str = ""
+    # Payouts above this amount need a finance or admin approver. KES 5,000,
+    # the same line as Tier 3 verification.
+    payout_second_approver_threshold_pence: int = 500_000
 
     # --- Twilio WhatsApp ---
     twilio_account_sid: str = ""
@@ -87,5 +99,17 @@ class Settings(BaseSettings):
     evidence_s3_secret_key: str = ""
     evidence_s3_region: str = "auto"
     evidence_signed_url_ttl: int = 300
+
+    def legacy_staff_logins_allowed(self) -> bool:
+        return self.environment.strip().lower() in ("development", "test")
+
+    def console_origins(self) -> list[str]:
+        origins = [
+            o.strip().rstrip("/") for o in self.console_origin.split(",") if o.strip()
+        ]
+        if not origins and self.legacy_staff_logins_allowed():
+            return ["http://localhost:5180"]
+        return origins
+
 
 settings = Settings()

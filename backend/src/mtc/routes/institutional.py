@@ -18,6 +18,7 @@ staff can trigger a payment. Requesters cannot.
 import hashlib
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import asyncpg
@@ -25,17 +26,25 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from mtc.audit.log import append_audit
-from mtc.auth.deps import require_role
+from mtc.auth.deps import require_any_role, require_role
 from mtc.config import settings
 from mtc.crypto import decrypt_phone
 from mtc.db.main import get_conn
 from mtc.ledger.append import DuplicateObjectError
 from mtc.ledger.post import post_transaction
-from mtc.payouts.approval import has_valid_approval
+from mtc.payouts.approval import (
+    APPROVER_ROLES,
+    ApprovalError,
+    approved_recipient,
+    cancel_if_changed,
+)
+from mtc.payouts.recipient import shown
 from mtc.paystack.client import (
     PaystackError,
+    PaystackNotConfigured,
     create_transfer_recipient,
     initiate_transfer,
+    verify_transfer,
 )
 from mtc.paystack.liquidity import (
     estimate_paystack_transfer_fee_pence,
@@ -48,6 +57,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/admin", tags=["admin-institutional"])
 require_fulfilment = require_role("fulfilment")
+require_approver = require_any_role(*APPROVER_ROLES)
 
 
 # ─── Schemas ────────────────────────────────────────────────────────────────
@@ -58,8 +68,10 @@ class InstitutionBody(BaseModel):
     type: Literal["utility", "school", "hospital"]
     paybill_number: str | None = Field(None, max_length=20)
     account_number: str | None = Field(None, max_length=40)
-    bank_code: str = Field("MPESA", max_length=32)
-    recipient_type: str = Field("mobile_money", max_length=32)
+    # Left out, these follow from the number given: a paybill is a business
+    # recipient at Paystack, not a personal M-PESA number.
+    bank_code: str | None = Field(None, max_length=32)
+    recipient_type: str | None = Field(None, max_length=32)
 
 
 class ConfirmPaymentBody(BaseModel):
@@ -85,8 +97,10 @@ async def create_institution(
             rcp = await create_transfer_recipient(
                 name=body.name,
                 account_number=target_acct,
-                bank_code=body.bank_code,
-                recipient_type=body.recipient_type,
+                bank_code=body.bank_code
+                or ("MPPAYBILL" if body.paybill_number else "MPESA"),
+                recipient_type=body.recipient_type
+                or ("mobile_money_business" if body.paybill_number else "mobile_money"),
             )
             recipient_code = rcp["recipient_code"]
         except PaystackError as exc:
@@ -104,6 +118,13 @@ async def create_institution(
         body.account_number,
         recipient_code,
     )
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Registered institution {row['name']}",
+        metadata={"institution_id": str(row["id"]), "type": row["type"]},
+    )
     return {
         "id": str(row["id"]),
         "name": row["name"],
@@ -119,7 +140,8 @@ async def list_institutions(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     rows = await conn.fetch(
-        "SELECT id, name, type, paybill_number, account_number, active, created_at "
+        "SELECT id, name, type, paybill_number, account_number, active, created_at, "
+        "paystack_recipient_code IS NOT NULL AS can_transfer "
         "FROM institutions ORDER BY created_at ASC"
     )
     return {
@@ -131,6 +153,7 @@ async def list_institutions(
                 "paybill_number": r["paybill_number"],
                 "account_number": r["account_number"],
                 "active": r["active"],
+                "can_transfer": r["can_transfer"],
                 "created_at": r["created_at"].isoformat(),
             }
             for r in rows
@@ -168,7 +191,7 @@ async def institutional_queue(
                   ip.paid_at, ip.created_at
            FROM institutional_payments ip
            JOIN requests r ON r.id = ip.request_id
-           WHERE ip.status = 'pending'
+           WHERE ip.status IN ('pending', 'processing')
            ORDER BY ip.created_at ASC"""
     )
 
@@ -231,21 +254,7 @@ async def confirm_payment(
 ):
     """Admin enters bank ref + KPLC token. System records payment, sends SMS, fulfils request."""
     payment: Any = None
-    institution_id = (
-        str(body.institution_id) if body.institution_id is not None else None
-    )
-    if institution_id is None:
-        inst = await conn.fetchrow(
-            "SELECT id FROM institutions WHERE type = 'utility' AND active = true "
-            "ORDER BY created_at ASC LIMIT 1"
-        )
-        if not inst:
-            raise HTTPException(
-                409,
-                "No utility institution registered. Create one first via "
-                "POST /admin/institutions with type='utility'.",
-            )
-        institution_id = str(inst["id"])
+    await _refuse_if_changed(conn, request_id, session, body.institution_id)
 
     try:
         async with conn.transaction():
@@ -297,10 +306,11 @@ async def confirm_payment(
                 )
                 raise HTTPException(500, "Phone decryption failed") from exc
 
-            if not await has_valid_approval(
+            recipient = await approved_recipient(
                 conn, request_id, session["staff_id"],
-                request["amount_pence"], str(body.institution_id or ""),
-            ):
+                method="kplc_token", allow_requester=True,
+            )
+            if recipient is None:
                 raise HTTPException(
                     403, "Dual approval required for institutional confirmation"
                 )
@@ -312,13 +322,15 @@ async def confirm_payment(
                    VALUES ($1, $2, $3, 'paid', $4, $5, now())
                    ON CONFLICT (request_id) DO UPDATE SET
                        status = 'paid',
+                       institution_id = EXCLUDED.institution_id,
+                       amount_pence = EXCLUDED.amount_pence,
                        bank_transaction_ref = EXCLUDED.bank_transaction_ref,
                        kplc_token = EXCLUDED.kplc_token,
                        paid_at = now()
                    WHERE institutional_payments.status NOT IN ('processing', 'paid')
                    RETURNING id, paid_at""",
                 request_id,
-                institution_id,
+                recipient["institution_id"],
                 request["amount_pence"],
                 body.bank_transaction_ref,
                 body.kplc_token,
@@ -329,9 +341,12 @@ async def confirm_payment(
                 "UPDATE requests SET status = 'fulfilled', updated_at = now() WHERE id = $1",
                 request_id,
             )
-            obj_hash = hashlib.sha256(
-                f"institutional:{request_id}".encode()
-            ).hexdigest()[:16]
+            # Paid before by transfer and reversed: this is a new movement of
+            # money, so it needs its own ledger entry.
+            entry_key = f"institutional:{request_id}"
+            if existing_pay and existing_pay["status"] == "reversed":
+                entry_key += f":{body.bank_transaction_ref}"
+            obj_hash = hashlib.sha256(entry_key.encode()).hexdigest()[:16]
             settled_hash = hashlib.sha256(
                 body.bank_transaction_ref.encode("utf-8")
             ).hexdigest()[:16]
@@ -349,6 +364,18 @@ async def confirm_payment(
                 )
             except DuplicateObjectError as exc:
                 raise HTTPException(409, "Payment already settled in ledger") from exc
+            await append_audit(
+                conn,
+                actor_role=session["role"],
+                actor_id=session["staff_id"],
+                action=f"Recorded KPLC payment for {request_id}",
+                metadata={
+                    "request_id": request_id,
+                    "amount_pence": request["amount_pence"],
+                    "bank_transaction_ref": body.bank_transaction_ref,
+                    "recipient": shown(recipient),
+                },
+            )
     except (TimeoutError, asyncpg.exceptions.LockNotAvailableError) as exc:
         raise HTTPException(503, "Payment confirmation busy; retry") from exc
     invalidate_public_ledger_cache()
@@ -414,14 +441,179 @@ async def get_payment(
     }
 
 
+async def _refuse_if_changed(
+    conn: asyncpg.Connection, request_id: str, session: dict, institution_id: UUID | None
+) -> None:
+    given = {"institution_id": str(institution_id)} if institution_id else None
+    try:
+        await cancel_if_changed(conn, request_id, session, given=given)
+    except ApprovalError as exc:
+        raise HTTPException(409, exc.reason) from exc
+
+
+# Paystack will not move money for a transfer in one of these states.
+_TRANSFER_ENDED = {"failed", "reversed", "abandoned", "blocked", "rejected"}
+# How long "no record" must last before we believe the transfer never arrived.
+_NO_RECORD_WAIT = timedelta(hours=1)
+
+
+def _was_refused(exc: PaystackError | ValueError) -> bool:
+    """Did Paystack clearly say no, rather than leave us guessing?
+
+    A complaint about the reference may mean it already has the transfer.
+    """
+    if not isinstance(exc, PaystackError) or isinstance(exc, PaystackNotConfigured):
+        return True  # never sent
+    code = exc.status_code or 0
+    return 400 <= code < 500 and code != 408 and "reference" not in str(exc).lower()
+
+
+async def _check_last_attempt(
+    conn: asyncpg.Connection, request_id: str, last_ref: str, session: dict
+) -> tuple[str | None, str]:
+    """Ask Paystack about an attempt we marked failed, before sending again.
+
+    "Failed" can mean the reply never reached us while the money did move.
+    Returns (reference to use, "") when it is safe to send, or (None, status)
+    when the earlier transfer stands and must not be repeated.
+    """
+    try:
+        status = await verify_transfer(last_ref)
+    except PaystackError as exc:
+        raise HTTPException(
+            502,
+            "Paystack could not confirm what happened to the last attempt, "
+            "so nothing was sent. Try again in a few minutes.",
+        ) from exc
+    if status is None:
+        return last_ref, ""
+    if status in _TRANSFER_ENDED:
+        await _clear_unresolved(conn, request_id)
+        return _new_transfer_ref(request_id), ""
+
+    if status == "success":
+        from mtc.routes.payments import settle_transfer
+
+        await settle_transfer(conn, "transfer.success", {"reference": last_ref})
+        outcome = "paid"
+    else:
+        async with conn.transaction():
+            await conn.execute(
+                """UPDATE institutional_payments SET status = 'processing'
+                   WHERE request_id = $1 AND paystack_transfer_ref = $2 AND status = 'failed'""",
+                request_id,
+                last_ref,
+            )
+            await conn.execute(
+                """UPDATE requests SET status = 'disbursing', updated_at = now()
+                   WHERE id = $1 AND status = 'verified'""",
+                request_id,
+            )
+        outcome = "processing"
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Found the earlier transfer for {request_id} at Paystack; sent nothing",
+        target_hash=request_id,
+        metadata={"transfer_ref": last_ref, "paystack_status": status},
+    )
+    return None, outcome
+
+
+async def _clear_unresolved(conn: asyncpg.Connection, request_id: str) -> None:
+    await conn.execute(
+        "UPDATE institutional_payments SET transfer_unresolved_since = NULL WHERE request_id = $1",
+        request_id,
+    )
+
+
+async def resolve_last_transfer(
+    conn: asyncpg.Connection, request_id: str, session: dict
+) -> None:
+    """Before a payout may go to someone else, be sure the last transfer is dead.
+
+    Only matters after a transfer that got no clear answer. Otherwise the first
+    recipient could still be paid while a second one is being approved.
+    """
+    last = await conn.fetchrow(
+        """SELECT paystack_transfer_ref AS ref, transfer_unresolved_since AS since
+           FROM institutional_payments
+           WHERE request_id = $1 AND status = 'failed'
+             AND transfer_unresolved_since IS NOT NULL""",
+        request_id,
+    )
+    if last is None:
+        return
+    safe_ref, outcome = await _check_last_attempt(conn, request_id, last["ref"], session)
+    if safe_ref is None:
+        raise HTTPException(
+            409,
+            "The last transfer had gone through, so this is already paid"
+            if outcome == "paid"
+            else "The last transfer is still on its way, so this cannot change",
+        )
+    if safe_ref != last["ref"]:
+        return  # Paystack says it ended
+    if datetime.now(UTC) - last["since"] < _NO_RECORD_WAIT:
+        raise HTTPException(
+            409,
+            "Paystack has no record of the last transfer yet. Wait an hour before "
+            "changing this, in case it still arrives, or send it again as it is.",
+        )
+    await _clear_unresolved(conn, request_id)
+
+
+def _new_transfer_ref(request_id: str) -> str:
+    return f"mtc-inst-{request_id}-r{uuid.uuid4().hex[:8]}"
+
+
 @router.post("/institutional-payments/{request_id}/disburse")
 async def disburse_institutional_via_paystack(
     request_id: str,
     institution_id: UUID | None = None,
-    session: dict = Depends(require_fulfilment),
+    session: dict = Depends(require_approver),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    """Initiate an automated Paystack B2B Transfer to a registered institution (Paybill/Till/Bank)."""
+    """Initiate an automated Paystack B2B Transfer to the approved institution (Paybill/Till/Bank).
+
+    ``institution_id`` is optional. Naming one that was not approved is refused
+    and cancels the approval.
+    """
+    await _refuse_if_changed(conn, request_id, session, institution_id)
+    transfer_ref = f"mtc-inst-{request_id}"
+    last = await conn.fetchrow(
+        """SELECT ip.status, ip.paystack_transfer_ref AS ref, ip.amount_pence,
+                  ip.transfer_unresolved_since AS unresolved_since
+           FROM institutional_payments ip WHERE ip.request_id = $1""",
+        request_id,
+    )
+    if last and last["ref"] and last["status"] == "reversed":
+        transfer_ref = _new_transfer_ref(request_id)
+    elif last and last["ref"] and last["status"] == "failed":
+        async with conn.transaction():
+            may_send = await approved_recipient(
+                conn, request_id, session["staff_id"], method="transfer"
+            )
+        if may_send is None:
+            raise HTTPException(
+                403, "Dual approval required for institutional disbursement"
+            )
+        # Outside the transaction: it waits on Paystack.
+        safe_ref, outcome = await _check_last_attempt(
+            conn, request_id, last["ref"], session
+        )
+        if safe_ref is None:
+            return {
+                "ok": True,
+                "request_id": request_id,
+                "status": outcome,
+                "already_sent": True,
+                "transfer_reference": last["ref"],
+                "amount_pence": last["amount_pence"],
+            }
+        transfer_ref = safe_ref
+
     async with conn.transaction():
         req = await conn.fetchrow(
             "SELECT id, amount_pence, category, status FROM requests WHERE id = $1 FOR UPDATE",
@@ -438,10 +630,10 @@ async def disburse_institutional_via_paystack(
                 409, f"Request in status '{req['status']}' is not payable"
             )
 
-        if not await has_valid_approval(
-            conn, request_id, session["staff_id"],
-            req["amount_pence"], str(institution_id or ""),
-        ):
+        recipient = await approved_recipient(
+            conn, request_id, session["staff_id"], method="transfer"
+        )
+        if recipient is None:
             raise HTTPException(
                 403, "Dual approval required for institutional disbursement"
             )
@@ -455,35 +647,11 @@ async def disburse_institutional_via_paystack(
                 409,
                 f"Disbursement already '{existing_pay['status']}' for request '{request_id}'",
             )
-
-        if institution_id:
-            inst = await conn.fetchrow(
-                "SELECT id, name, paystack_recipient_code FROM institutions WHERE id = $1 AND active = true",
-                institution_id,
-            )
-        else:
-            inst_type = (
-                "utility"
-                if req["category"] == "utility"
-                else ("school" if req["category"] == "school_fee" else "hospital")
-            )
-            inst = await conn.fetchrow(
-                "SELECT id, name, paystack_recipient_code FROM institutions WHERE type = $1 AND active = true ORDER BY created_at ASC LIMIT 1",
-                inst_type,
-            )
-        if not inst or not inst["paystack_recipient_code"]:
-            raise HTTPException(
-                409, "No active institution with a registered Paystack recipient_code"
-            )
+        if (existing_pay and existing_pay["paystack_transfer_ref"]) != (last and last["ref"]):
+            raise HTTPException(409, "This payout just changed. Reload and look again.")
 
         fee_pence = estimate_paystack_transfer_fee_pence(req["amount_pence"])
         total_outflow = req["amount_pence"] + fee_pence
-        retry_suffix = (
-            f"-r{uuid.uuid4().hex[:8]}"
-            if existing_pay and existing_pay["status"] in ("failed", "reversed")
-            else ""
-        )
-        transfer_ref = f"mtc-inst-{request_id}{retry_suffix}"
 
         liq = await get_available_liquidity_pence(conn)
         if liq["available_pence"] < total_outflow:
@@ -502,23 +670,24 @@ async def disburse_institutional_via_paystack(
                VALUES ($1, $2, $3, $4, 'processing', $5)
                ON CONFLICT (request_id) DO UPDATE SET
                    institution_id = EXCLUDED.institution_id,
+                   amount_pence = EXCLUDED.amount_pence,
                    transfer_fee_pence = EXCLUDED.transfer_fee_pence,
                    status = 'processing',
                    paystack_transfer_ref = EXCLUDED.paystack_transfer_ref""",
             request_id,
-            str(inst["id"]),
+            recipient["institution_id"],
             req["amount_pence"],
             fee_pence,
             transfer_ref,
         )
         await append_audit(
             conn,
-            actor_role=session.get("role") or "fulfilment",
-            actor_id=session.get("sub") or session.get("actor_id"),
+            actor_role=session["role"],
+            actor_id=session["staff_id"],
             action="institutional_disburse_initiated",
             metadata={
                 "request_id": request_id,
-                "institution_id": str(inst["id"]),
+                "recipient": shown(recipient),
                 "amount_pence": req["amount_pence"],
                 "transfer_fee_pence": fee_pence,
                 "transfer_ref": transfer_ref,
@@ -528,15 +697,26 @@ async def disburse_institutional_via_paystack(
     try:
         tx = await initiate_transfer(
             amount_minor=req["amount_pence"],
-            recipient_code=inst["paystack_recipient_code"],
+            recipient_code=recipient["recipient_code"],
             reference=transfer_ref,
             reason=f"Mutual Circle {req['category']} {request_id[:8]}",
+            account_reference=recipient["account_number"]
+            if recipient["paybill_number"]
+            else None,
         )
     except (PaystackError, ValueError) as exc:
+        # A refusal settles only this attempt. If the same reference was already
+        # in doubt, it still is.
+        in_doubt = not _was_refused(exc) or bool(
+            last and last["ref"] == transfer_ref and last["unresolved_since"]
+        )
         async with conn.transaction():
             await conn.execute(
-                "UPDATE institutional_payments SET status = 'failed' WHERE request_id = $1 AND status = 'processing'",
+                """UPDATE institutional_payments
+                   SET status = 'failed', transfer_unresolved_since = CASE WHEN $2 THEN now() END
+                   WHERE request_id = $1 AND status = 'processing'""",
                 request_id,
+                in_doubt,
             )
             await conn.execute(
                 "UPDATE requests SET status = $2, updated_at = now() WHERE id = $1 AND status = 'disbursing'",
@@ -546,7 +726,8 @@ async def disburse_institutional_via_paystack(
         raise HTTPException(502, f"Paystack transfer initiation failed: {exc}") from exc
 
     await conn.execute(
-        "UPDATE institutional_payments SET paystack_transfer_code = $2 WHERE request_id = $1",
+        "UPDATE institutional_payments SET paystack_transfer_code = $2, "
+        "transfer_unresolved_since = NULL WHERE request_id = $1",
         request_id,
         tx.get("transfer_code"),
     )
@@ -554,6 +735,7 @@ async def disburse_institutional_via_paystack(
         "ok": True,
         "request_id": request_id,
         "status": "processing",
+        "already_sent": False,
         "transfer_reference": transfer_ref,
         "transfer_code": tx.get("transfer_code"),
         "amount_pence": req["amount_pence"],

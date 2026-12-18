@@ -246,9 +246,15 @@ async def run_maintenance_jobs(conn: asyncpg.Connection) -> dict[str, Any]:
                WHERE expires_at <= now()
                  AND window_started_at <= now() - interval '1 hour'"""
         )
+        code_limits_res = await conn.execute(
+            "DELETE FROM phone_code_limits WHERE updated_at <= now() - interval '1 day'"
+        )
+        for table in ("token_otp_challenges", "donor_otp_challenges"):
+            await conn.execute(f"DELETE FROM {table} WHERE expires_at <= now()")
         deleted_nonces = int(nonces_res.split()[-1])
         deleted_lockouts = int(lockouts_res.split()[-1])
         deleted_sessions = int(sessions_res.split()[-1])
+        deleted_code_limits = int(code_limits_res.split()[-1])
 
         purged_evidence_files = 0
         evidence_dir = Path(settings.evidence_storage_dir)
@@ -260,7 +266,11 @@ async def run_maintenance_jobs(conn: asyncpg.Connection) -> dict[str, Any]:
                     purged_evidence_files += 1
 
         total_cleaned = (
-            deleted_nonces + deleted_lockouts + deleted_sessions + purged_evidence_files
+            deleted_nonces
+            + deleted_lockouts
+            + deleted_sessions
+            + deleted_code_limits
+            + purged_evidence_files
         )
 
         await conn.execute(
@@ -278,6 +288,7 @@ async def run_maintenance_jobs(conn: asyncpg.Connection) -> dict[str, Any]:
             "deleted_nonces": deleted_nonces,
             "deleted_lockouts": deleted_lockouts,
             "deleted_sessions": deleted_sessions,
+            "deleted_code_limits": deleted_code_limits,
             "purged_evidence_files": purged_evidence_files,
         }
     except Exception as exc:

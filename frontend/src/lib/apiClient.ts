@@ -31,9 +31,7 @@ function handleUnauthorized(path: string): void {
     onDonorSessionExpired?.();
     return;
   }
-  const isPartnerEndpoint = path.startsWith('/partners/');
-  const isDonorAuthEndpoint = path.startsWith('/donor-auth/');
-  if (!isPartnerEndpoint && !isDonorAuthEndpoint) onSessionExpired?.();
+  if (!path.startsWith('/donor-auth/')) onSessionExpired?.();
 }
 
 let backendKnownDown = false;
@@ -150,74 +148,14 @@ export const collectSwap = (token: string, requestId: string, pin: string) =>
 export const listMyVouchers = (token: string) =>
   call<{ vouchers: any[] }>('/requests/vouchers/mine', { headers: { 'X-Token': token } });
 
-export const staffLogin = (role: string, staffId: string, pin: string) =>
-  call<{ session_token: string; expires_at: string; session_id: string }>(
-    '/staff/login', { method: 'POST', body: JSON.stringify({ role, staff_id: staffId, pin }) },
-  );
-
-export const staffLogout = (sessionToken: string) =>
-  call<{ ok: boolean }>('/staff/logout', { method: 'POST', headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const staffSession = (sessionToken: string) =>
-  call<{ role: string; staff_id: string }>('/staff/session', { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const fulfilmentQueue = (sessionToken: string) =>
-  call<{ pool: any[]; swap: any[] }>('/fulfilment/queue', { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const dispatchRequest = (sessionToken: string, requestId: string) =>
-  call<{ request_id: string; receipt: string; status: string }>(
-    `/fulfilment/requests/${requestId}/dispatch`, { method: 'POST', headers: { Authorization: `Bearer ${sessionToken}` } },
-  );
-
-export const issueVoucher = (sessionToken: string, requestId: string, partnerName: string, partnerType: 'retailer' | 'hospital') =>
-  call<{ voucher_id: string; pin: string; partner_name: string; max_value_pence: number; expires_at: string }>(
-    `/fulfilment/requests/${requestId}/voucher`,
-    { method: 'POST', headers: { Authorization: `Bearer ${sessionToken}` }, body: JSON.stringify({ partner_name: partnerName, partner_type: partnerType }) },
-  );
-
-export const auditFlags = (sessionToken: string) =>
-  call<{ flags: any[] }>('/audit/flags', { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const routeFlagToTier4 = (sessionToken: string, flagId: string) =>
-  call<{ id: string; status: string }>(`/audit/flags/${flagId}/route-tier4`, { method: 'POST', headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const clearFlag = (sessionToken: string, flagId: string, note: string) =>
-  call<{ id: string; status: string }>(
-    `/audit/flags/${flagId}/clear`,
-    { method: 'POST', headers: { Authorization: `Bearer ${sessionToken}` }, body: JSON.stringify({ note }) },
-  );
-
-export const ocrQueue = (sessionToken: string) =>
-  call<{ requests: any[] }>('/audit/ocr-queue', { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const completeOcr = (sessionToken: string, requestId: string) =>
-  call<{ request_id: string; status: string }>(`/audit/ocr/${requestId}/complete`, { method: 'POST', headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const auditLog = (sessionToken: string, limit = 100) =>
-  call<{ entries: any[] }>(`/audit/log?limit=${limit}`, { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const redeemVoucher = (sessionToken: string, pin: string, partnerName: string, amountPence: number) =>
-  call<{ ok: boolean; reason?: string; voucher_id?: string }>(
-    '/fulfilment/redeem',
-    {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${sessionToken}` },
-      body: JSON.stringify({ pin, partner_name: partnerName, amount_pence: amountPence }),
-    },
-  );
-
-export const enrolmentMetrics = (sessionToken: string) =>
-  call<{ tokens_today: number; rate_limit_hits_today: number; channels: Record<string, number> }>(
-    '/enrolment/metrics', { headers: { Authorization: `Bearer ${sessionToken}` } },
-  );
 export const listCampaigns = () =>
   call<{ campaigns: any[] }>('/campaigns');
 
 export const requestDonorOtp = (phone: string) =>
-  call<{ ok: boolean; expires_in_seconds: number }>('/donor-auth/otp/request', { method: 'POST', body: JSON.stringify({ phone }) });
+  signIn<{ ok: boolean; expires_in_seconds: number }>('/donor-auth/otp/request', { phone });
 
 export const verifyDonorOtp = (phone: string, code: string) =>
-  call<{ session_token: string; expires_at: string }>('/donor-auth/otp/verify', { method: 'POST', body: JSON.stringify({ phone, code }) });
+  signIn<{ session_token: string; expires_at: string }>('/donor-auth/otp/verify', { phone, code });
 
 export const logoutDonor = (donorSession: string) =>
   call<{ ok: boolean }>('/donor-auth/logout', { method: 'POST', headers: { 'X-Donor-Session': donorSession } });
@@ -246,48 +184,27 @@ export const expressMatchInterest = (token: string, requestId: string, opportuni
     { method: 'POST', headers: { 'X-Token': token }, body: JSON.stringify({ opportunity_id: opportunityId, title }) },
   );
 
-export const listFulfilmentPledges = (sessionToken: string) =>
-  call<{ pledges: any[] }>('/fulfilment/pledges', { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const matchPledge = (sessionToken: string, pledgeId: string, requestId?: string) =>
-  call<{ id: string; status: string }>(`/fulfilment/pledges/${pledgeId}/match`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${sessionToken}` },
-    body: JSON.stringify({ request_id: requestId ??  null }),
-  });
-
-export const listMatchInterests = (sessionToken: string) =>
-  call<{ interests: any[] }>('/fulfilment/match-interests', { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const closeMatchInterest = (sessionToken: string, interestId: string, status: 'contacted' | 'closed') =>
-  call<{ id: string; status: string }>(
-    `/fulfilment/match-interests/${interestId}/close`,
-    { method: 'POST', headers: { Authorization: `Bearer ${sessionToken}` }, body: JSON.stringify({ status }) },
-  );
-
-export const listAllVouchers = (sessionToken: string) =>
-  call<{ vouchers: any[] }>('/fulfilment/vouchers', { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const getDepot = (sessionToken: string) =>
-  call<{ receivedUnits: number; qualityCheckedUnits: number; packedBundles: number; loadedLockerUnits: number }>(
-    '/admin/depot', { headers: { Authorization: `Bearer ${sessionToken}` } },
-  );
-
-export const getLockerStock = (sessionToken: string) =>
-  call<{ stocks: any[] }>('/admin/locker-stock', { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const getDedupItems = (sessionToken: string) =>
-  call<{ items: any[] }>('/admin/dedup', { headers: { Authorization: `Bearer ${sessionToken}` } });
-
-export const listFulfilmentRedemptions = (sessionToken: string) =>
-  call<{ redemptions: any[] }>('/fulfilment/redemptions', { headers: { Authorization: `Bearer ${sessionToken}` } });
-export async function issueTokenStrict(phone: string): Promise<{ token: string }> {
-  const res = await fetch(`${BASE}/tokens`, {
+/** Requester and donor sign-in. Throws an error whose message can be shown as it is. */
+async function signIn<T>(path: string, body: object): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone }),
+    body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error('Backend is not reachable. Please try again in a moment.');
   });
   if (!res.ok) {
+    if (res.status === 401) {
+      throw new Error('That code is wrong or has expired.');
+    }
+    if (res.status === 429) {
+      throw new Error(path.endsWith('/otp/verify')
+        ? 'Too many wrong codes. Try again in 15 minutes.'
+        : 'Too many codes requested. Try again later.');
+    }
+    if (res.status === 502) {
+      throw new Error('The code could not be sent. Check the number and try again.');
+    }
     if (res.status === 422) {
       throw new Error('Please enter a valid phone number (at least 10 digits).');
     }
@@ -298,6 +215,16 @@ export async function issueTokenStrict(phone: string): Promise<{ token: string }
   }
   return res.json();
 }
+
+/** Text a sign-in code to a requester. */
+export const requestRequesterOtp = (phone: string) =>
+  signIn<{ ok: boolean }>('/tokens/otp/request', { phone });
+
+/** With a code from the SMS. Without one only in demo mode: production refuses it. */
+export const signInRequester = (phone: string, code?: string) =>
+  code
+    ? signIn<{ token: string }>('/tokens/otp/verify', { phone, code })
+    : signIn<{ token: string }>('/tokens', { phone });
 export const setHouseholdSize = (token: string, size: number) =>
   call<{ household_size: number; declared_at: string }>(
     '/requests/household',
@@ -376,21 +303,6 @@ export const getPublicLedger = (limit = 20) =>
     last_entries: { id: string; object_hash: string; category: string; amount_pence: number; entry_hash_prefix: string; previous_hash_prefix: string; created_at: string }[];
   }>(`/ledger/public?limit=${limit}`);
 
-export const getPartnerMe = (partnerKey: string) =>
-  call<{ id: string; name: string; type: string; contact_email: string }>(
-    '/partners/me', { headers: { 'X-Partner-Key': partnerKey } },
-  );
-
-export const getPartnerRedemptions = (partnerKey: string) =>
-  call<{ kind: string; redemptions: any[] }>(
-    '/partners/me/redemptions', { headers: { 'X-Partner-Key': partnerKey } },
-  );
-
-export const confirmPartnerRequest = (partnerKey: string, requestId: string, confirmationType: 'delivered' | 'settled' | 'disputed', note = '') =>
-  call<{ ok: boolean; request_id: string; confirmation_type: string }>(
-    `/partners/me/confirm/${requestId}`,
-    { method: 'POST', headers: { 'X-Partner-Key': partnerKey }, body: JSON.stringify({ confirmation_type: confirmationType, note }) },
-  );
 export async function downloadPublicLedgerCsv(): Promise<void> {
   const res = await fetch(`${BASE}/ledger/public.csv`);
   if (!res.ok) throw new Error(`Download failed: ${res.status}`);
@@ -405,37 +317,6 @@ export async function downloadPublicLedgerCsv(): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-export async function downloadAuditCsv(sessionToken: string): Promise<void> {
-  const res = await fetch(`${BASE}/audit/export.csv`, {
-    headers: { Authorization: `Bearer ${sessionToken}` },
-  });
-  if (!res.ok) throw new Error(`Download failed: ${res.status}`);
-  const blob = await res.blob();
-  const link = document.createElement('a');
-  const url = URL.createObjectURL(blob);
-  link.href = url;
-  link.download = `mutual-circle-audit-${new Date().toISOString().slice(0, 10)}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
-
-export async function downloadPartnerStatement(partnerKey: string, partnerId: string): Promise<void> {
-  const res = await fetch(`${BASE}/partners/me/statement.csv`, {
-    headers: { 'X-Partner-Key': partnerKey },
-  });
-  if (!res.ok) throw new Error(`Download failed: ${res.status}`);
-  const blob = await res.blob();
-  const link = document.createElement('a');
-  const url = URL.createObjectURL(blob);
-  link.href = url;
-  link.download = `mutual-circle-statement-${partnerId}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-}
 export const getPublicPartners = () =>
   call<{ partners: { id: string; name: string; type: string; region: string }[] }>(
     '/partners/public',
@@ -556,54 +437,6 @@ export const uploadPoolEvidence = async (
   }
 };
 
-// ═══════════════════════════════════════════════════════════════════════════
-// Tier 2 photo evidence review (Console / audit role)
-// ═══════════════════════════════════════════════════════════════════════════
-
-export const listEvidenceQueue = (sessionToken: string) =>
-  call<{ requests: any[] }>('/audit/evidence-queue', {
-    headers: { Authorization: `Bearer ${sessionToken}` },
-  });
-
-export const approveEvidence = (sessionToken: string, requestId: string) =>
-  call<{ request_id: string; status: string }>(`/audit/evidence/${requestId}/approve`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${sessionToken}` },
-  });
-
-export const rejectEvidence = (sessionToken: string, requestId: string, reason: string) =>
-  call<{ request_id: string; status: string; reason: string }>(
-    `/audit/evidence/${requestId}/reject`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${sessionToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ reason }),
-    },
-  );
-
-export const fetchEvidencePhoto = async (
-  sessionToken: string,
-  requestId: string,
-): Promise<string | null> => {
-  try {
-    const res = await fetch(`${BASE}/audit/evidence/${requestId}/photo`, {
-      headers: { Authorization: `Bearer ${sessionToken}` },
-    });
-    if (!res.ok) {
-      console.error(`[api] evidence-photo HTTP ${res.status}`);
-      return null;
-    }
-    const blob = await res.blob();
-    return URL.createObjectURL(blob);
-  } catch (e) {
-    console.error("[evidence-photo]", e);
-    return null;
-  }
-};
-
 // ── Intake Surveys ────────────────────────────────────────────────────────
 
 export const getBasketPreview = (familySize: number) =>
@@ -620,20 +453,3 @@ export const submitIntake = (token: string, data: { request_id: string | null; f
     headers: { 'X-Token': token, 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
   });
-
-// ── Institutional Payments (KPLC) ─────────────────────────────────────────
-
-export const getInstitutionalQueue = (sessionToken: string) =>
-  call<{ pending: any[]; in_progress: any[]; recent: any[] }>('/admin/institutional-payments/queue', {
-    headers: { Authorization: `Bearer ${sessionToken}` },
-  });
-
-export const confirmInstitutionalPayment = (sessionToken: string, requestId: string, bankRef: string, kplcToken: string) =>
-  call<{ ok: boolean; sms_delivered: boolean; sms_error: string | null }>(
-    `/admin/institutional-payments/${requestId}/confirm`,
-    {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${sessionToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bank_transaction_ref: bankRef, kplc_token: kplcToken }),
-    }
-  );

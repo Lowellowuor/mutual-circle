@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { RequesterView } from '../components/Requester/RequesterView';
 import { AppShell } from '../components/layout/AppShell';
-const ConsoleView = React.lazy(() => import('../components/Console/ConsoleView').then(m => ({ default: m.ConsoleView })));
+import { StaffMoved } from '../components/Shared/StaffMoved';
+import { AppProvider } from '../context/AppContext';
+import { ToastProvider } from '../components/Shared/Toast';
 import { DonorView } from '../components/Donor/DonorView';
 const ArchitectureView = React.lazy(() => import('../components/Architecture/ArchitectureView').then(m => ({ default: m.ArchitectureView })));
 const BenchView = React.lazy(() => import('../components/Bench/BenchView').then(m => ({ default: m.BenchView })));
@@ -34,6 +36,8 @@ export default function PitchHarness() {
   };
 
   return (
+    <AppProvider>
+      <ToastProvider>
           <AppShell 
             currentView={currentView} 
             onViewChange={(id) => setCurrentView(id as View)} 
@@ -53,12 +57,14 @@ export default function PitchHarness() {
                 
             <React.Suspense fallback={<div>Loading...</div>}><WhatsAppSimulator /></React.Suspense>
           )}
-              {currentView === 'console' && <React.Suspense fallback={<div>Loading...</div>}><ConsoleView /></React.Suspense>}
+              {currentView === 'console' && <StaffMoved />}
               {currentView === 'donor' && <DonorView />}
               {currentView === 'architecture' && <React.Suspense fallback={<div>Loading...</div>}><ArchitectureView /></React.Suspense>}
               {currentView === 'bench' && <React.Suspense fallback={<div>Loading...</div>}><BenchView /></React.Suspense>}
             </React.Suspense>
           </AppShell>
+      </ToastProvider>
+    </AppProvider>
         );
 }
 

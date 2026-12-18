@@ -7,7 +7,7 @@ Reference documentation for the Mutual Circle platform (API `v1.0.0`). Each docu
 | [api-guide.md](./api-guide.md) | How to integrate: base URL, auth modes, errors, idempotency, rate limits, typed client |
 | [api.md](./api.md) | Endpoint reference by actor, request lifecycle, payments and evidence |
 | [auth.md](./auth.md) | The four authentication schemes, MFA, sessions, partner request signing, key rotation |
-| [roles.md](./roles.md) | The six roles, what each can do, and the permission matrix |
+| [roles.md](./roles.md) | The eight roles, what each can do, and the permission matrix |
 | [tiers.md](./tiers.md) | Verification tiers and how requests move through them |
 | [payout.md](./payout.md) | Money in and money out: Paystack, dispatch, vouchers, KPLC delivery |
 | [ledger-anchoring.md](./ledger-anchoring.md) | The ledger hash chain, signed anchors, and how to verify one |

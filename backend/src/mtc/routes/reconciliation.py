@@ -7,19 +7,21 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel
 
-from mtc.auth.deps import require_role
+from mtc.audit.log import append_audit
+from mtc.auth.deps import require_any_role, require_role
 from mtc.db.main import get_conn
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin", tags=["admin-finance"])
 require_audit = require_role("audit")
+require_ledger_reader = require_any_role("finance", "audit")
 
 class RefundBody(BaseModel):
     reference: str
 
 @router.get("/reconcile/export")
 async def export_reconciliation(
-    session: dict = Depends(require_audit),
+    session: dict = Depends(require_ledger_reader),
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     rows = await conn.fetch("SELECT * FROM ledger_postings ORDER BY created_at ASC")
@@ -35,6 +37,12 @@ async def export_reconciliation(
             r["created_at"].isoformat()
         ])
         
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Exported reconciliation CSV ({len(rows)} rows)",
+    )
     return Response(
         content=buf.getvalue(),
         media_type="text/csv",
@@ -58,6 +66,12 @@ async def process_refund(
     # We block automated execution until the reversal logic is thoroughly tested.
     logger.warning("Refund requested for %s by %s. Manual processing required.", 
                    body.reference, session.get("staff_id"))
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Asked for a refund of {body.reference} (manual processing)",
+    )
     raise HTTPException(
         501, 
         "Refund validated, but ledger reversal must be handled manually by engineering for now."

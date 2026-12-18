@@ -5,8 +5,8 @@
 ### Core
 
 - Requester auth (HMAC token from phone, never stores raw phone)
-- Donor auth (persistent donor hash, survives logout/refresh)
-- Staff auth (JWT with role claims)
+- Donor auth (SMS code, then a 30-day revocable session)
+- Staff auth (personal accounts with authenticator codes)
 - Partner auth (scoped API keys)
 - Swap request flow with PIN and QR
 - Pool request flow with tier 1-4 assignment

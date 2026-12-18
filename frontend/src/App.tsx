@@ -4,7 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 const PitchHarness = React.lazy(() => import('./apps/PitchHarness'));
 const RequesterApp = React.lazy(() => import('./apps/RequesterApp'));
 const DonorApp = React.lazy(() => import('./apps/DonorApp'));
-const ConsoleApp = React.lazy(() => import('./apps/ConsoleApp'));
+const StaffMovedApp = React.lazy(() => import('./apps/StaffMovedApp'));
 const Landing = React.lazy(() => import('./pages/Landing'));
 const SmsSimulatorApp = React.lazy(() => import('./apps/SmsSimulatorApp'));
 const UssdSimulatorApp = React.lazy(() => import('./apps/UssdSimulatorApp'));
@@ -45,7 +45,7 @@ function App() {
             {route === 'landing' && <Landing />}
             {route === 'donor' && <DonorApp />}
             {route === 'payment-return' && <PaymentReturn />}
-            {route === 'admin' && <ConsoleApp />}
+            {route === 'admin' && <StaffMovedApp />}
             {route === 'requester' && <RequesterApp />}
             {route === 'sms' && <SmsSimulatorApp />}
             {route === 'ussd' && <UssdSimulatorApp />}

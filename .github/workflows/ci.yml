@@ -40,6 +40,37 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+  console:
+    name: Staff console (lint + test + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: console/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
   backend:
     name: Backend (pytest — isolated tests)
     runs-on: ubuntu-latest
@@ -126,8 +157,8 @@ jobs:
       #            PAYSTACK_SECRET_KEY is needed, tests set a dummy one.
       #   real-DB: everything under tests/ (includes the no-DB files again)
       #
-      # Staff credentials are read from env vars by
-      # mtc.auth.staff.authenticate (not from a DB table). The bcrypt
+      # The legacy shared staff logins are read from env vars by
+      # mtc.auth.staff.authenticate, in development and test only. The bcrypt
       # hashes below are for public test PINs and have no secrecy value;
       # they were generated fresh for CI, not copied from any .env file.
       # Plaintext PINs are documented in the comments so readers can

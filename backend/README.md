@@ -31,12 +31,12 @@ Asynchronous **FastAPI + asyncpg** service behind the Mutual Circle platform. It
 
 - **Integer money only.** Amounts are `pence` (1 KES = 100 pence); no floats touch the ledger.
 - **Tamper-evident ledger.** Zero-sum triggers plus an HMAC-SHA256 hash chain, with public head and anchor endpoints.
-- **Three-role staff model.** `enrolment`, `fulfilment` and `audit`, with opt-in TOTP MFA and revocable 8-hour JWT sessions. Roles are enforced in the API layer.
+- **Personal staff accounts.** One working role each (`enrolment`, `fulfilment`, `audit` or `finance`), with or without `admin`. Authenticator codes are required and sessions are revocable cookies. Roles are enforced in the API layer.
 - **Minimal-PII requesters.** Keyed-HMAC tokens; phone numbers are stored only encrypted (Fernet) with a one-way hash for lookup, never in plaintext.
 - **Transactional outbox.** SMS delivery and dispatch events are queued in the same transaction as the state change.
 - **Hardened edges.** Raw-body HMAC verification of Paystack webhooks, a shared-secret check on Chui webhooks, idempotency keys on donation and pledge calls, partner nonce and skew checks, PIN lockout.
 - **Uniform errors.** Every `4xx`/`5xx` returns `{ "ok": false, "reason": "...", "status": <code> }`.
-- **Contract-first.** Versioned OpenAPI 3.1 in [`../docs/openapi.json`](../docs/openapi.json) (179 paths).
+- **Contract-first.** Versioned OpenAPI 3.1 in [`../docs/openapi.json`](../docs/openapi.json) (279 paths).
 
 ## Architecture
 
@@ -166,17 +166,15 @@ python -c "import secrets; print(secrets.token_hex(32))"
 
 ### Staff accounts
 
-Staff log in with an ID and bcrypt-hashed PIN from the environment (no staff table).
+Each person has their own account in the database, with a password and an authenticator. Create the first admin with `PYTHONPATH=src python -m mtc.cli create-admin`, then invite the rest from the console. See [`../docs/deploy.md`](../docs/deploy.md#staff-accounts).
 
-| Variables | Role |
-| :--- | :--- |
-| `STAFF_ENROL_ID`, `STAFF_ENROL_PIN_HASH` | Enrolment |
-| `STAFF_FULF_ID`, `STAFF_FULF_PIN_HASH` | Fulfilment |
-| `STAFF_AUDIT_ID`, `STAFF_AUDIT_PIN_HASH` | Audit |
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `CONSOLE_ORIGIN` | `http://localhost:5180` in development | The staff console's exact origin |
+| `PAYOUT_SECOND_APPROVER_THRESHOLD_PENCE` | `500000` | Payouts above this need a finance or admin approver |
+| `TRUSTED_PROXIES` | *(empty)* | Proxies allowed to name the visitor in `X-Forwarded-For`. Set it behind any proxy: [deploy.md](../docs/deploy.md#visitor-ip-addresses) |
 
-```bash
-python -c "import bcrypt; print(bcrypt.hashpw(b'YOUR_PIN', bcrypt.gensalt()).decode())"
-```
+The shared `STAFF_ENROL_*`, `STAFF_FULF_*` and `STAFF_AUDIT_*` logins (an ID and a bcrypt PIN hash each) work only when `ENVIRONMENT` is `development` or `test`.
 
 ### Integrations
 
@@ -209,7 +207,7 @@ Allowed origins are set in `src/mtc/main.py`: local dev (`localhost`/`127.0.0.1`
 | Actor | Mechanism | Headers |
 | :--- | :--- | :--- |
 | **Requester** | Keyed-HMAC token from `issue_token(phone)`; phone stored only encrypted | `X-Token` (16 hex characters) |
-| **Staff** | PIN, plus RFC 6238 TOTP once MFA is enabled for the account. DB-tracked 8-hour JWT, revoked on `POST /api/v1/staff/logout` | `Authorization: Bearer <jwt>` |
+| **Staff** | Own account: password plus an RFC 6238 authenticator code, or a one-time recovery code. Database-tracked session, ended by sign-out, suspension or an authenticator reset | `__Host-mtc_console` cookie, plus `X-CSRF-Token` and `Origin` on writes |
 | **Partner** | Signed requests with replay protection | `X-Partner-Id`, `X-Key-Id`, `X-Timestamp` (max 300 s skew), `X-Nonce` (single-use), `X-Signature`. A legacy signed `X-Partner-Key` is also accepted. |
 | **Paystack webhook** | HMAC-SHA512 over the raw body, constant-time compare | `X-Paystack-Signature` |
 | **Chui lockers** | Shared secret, constant-time compare | `X-Webhook-Secret` |
@@ -248,7 +246,7 @@ python scripts/run_worker.py --interval 5
 
 - Drains the `outbox` table with `FOR UPDATE SKIP LOCKED`, so multiple workers are safe. Handlers: `sms_delivery` (sends SMS) and `pool_dispatched` (currently logs an acknowledgement). A topic with no handler goes straight to `dead_letter`.
 - Retries with exponential backoff (30 s up to 1 hour, 5 attempts); exhausted messages move to `dead_letter`.
-- Runs `run_maintenance_jobs`: deletes expired partner nonces, expired PIN lockouts, staff sessions 30 days past expiry, and evidence files past retention. Use `--once` for a single cycle.
+- Runs `run_maintenance_jobs`: deletes expired partner nonces, expired PIN lockouts, expired SMS codes and their counts, staff sessions 30 days past expiry, and evidence files past retention. Use `--once` for a single cycle.
 
 Run it as its own process or container (the `worker` process in `fly.toml`, the `worker` line in `Procfile`, the `worker` service in `docker-compose.yml`).
 
@@ -273,7 +271,7 @@ cd backend
 pytest -q
 ```
 
-The suite (250+ tests) covers ledger invariants, concurrency, RBAC, MFA and RLS, Paystack flows, outbox behaviour, ODPC retention, schema and migration integrity, and deployment config.
+The suite (600+ tests) covers ledger invariants, concurrency, RBAC, MFA and RLS, Paystack flows, outbox behaviour, ODPC retention, schema and migration integrity, and deployment config.
 
 Tests need a live Postgres and the secrets below. These are the same dummy values CI uses (never reuse them anywhere real):
 
@@ -298,7 +296,7 @@ pytest tests/test_secret_validation.py tests/test_paystack_client.py \
        tests/test_paystack_pay_routes.py tests/test_paystack_webhook.py -v
 ```
 
-Windows helper: `run-tests.ps1`. End-to-end helper: `../scripts/integration-test.ps1`.
+Windows helper: `run-tests.ps1`. End-to-end check on a private database: `../scripts/integration-test.sh` (Linux, macOS) or `../scripts/integration-test.ps1`.
 
 ## Observability
 
@@ -325,13 +323,13 @@ Use a **persistent volume or S3/R2 mount** for `EVIDENCE_STORAGE_DIR`; container
 ## Production cutover checklist
 
 1. `ENVIRONMENT=production`, and `python scripts/preflight_check.py` exits `0`.
-2. Distinct 64-character secrets for `JWT_SECRET`, `LEDGER_HMAC_KEY`, `TOKEN_HMAC_KEY_CURRENT`, `PARTNER_HMAC_KEY`, `CHUI_WEBHOOK_SECRET` and `MESSAGING_ENCRYPTION_KEY`; bcrypt hashes for all three staff roles; MFA enrolled for each staff account.
+2. Distinct 64-character secrets for `JWT_SECRET`, `LEDGER_HMAC_KEY`, `TOKEN_HMAC_KEY_CURRENT`, `PARTNER_HMAC_KEY`, `CHUI_WEBHOOK_SECRET` and `MESSAGING_ENCRYPTION_KEY`; `CONSOLE_ORIGIN` set; no `STAFF_*` variables left over.
 3. Live Paystack key (`sk_live_...`) and webhook URL `https://<api-host>/api/v1/paystack/webhook`.
 4. Production Africa's Talking credentials (`AT_ENVIRONMENT=production`, `AT_USERNAME`, `AT_API_KEY`, `AT_SENDER_ID`).
 5. PostgreSQL with `?sslmode=require` and point-in-time recovery enabled.
 6. Persistent storage mounted at `EVIDENCE_STORAGE_DIR`.
 7. CORS origins updated for the production frontend.
-8. One-time business data created per [`../DEPLOYMENT.md`](../DEPLOYMENT.md): first partner and opening inventory. **There is deliberately no seed data.**
+8. One-time business data created per [`../DEPLOYMENT.md`](../DEPLOYMENT.md): staff accounts (with a **second admin**), first partner and opening inventory. **There is deliberately no seed data.**
 9. Verify: `GET /health` returns `{"ok": true}`, `alembic current` shows head, a staff login succeeds.
 
 ## Operations and runbooks

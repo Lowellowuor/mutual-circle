@@ -9,10 +9,13 @@ by a separate role that has INSERT-only on this table.
 
 import json
 import logging
+from datetime import datetime
 
 import asyncpg
 
 logger = logging.getLogger(__name__)
+
+ACTOR_ROLES = ("admin", "enrolment", "fulfilment", "audit", "finance", "system")
 
 
 async def append_audit(
@@ -25,7 +28,7 @@ async def append_audit(
     metadata: dict | None = None,
 ) -> str:
     """Insert one audit row. Returns the new row id."""
-    if actor_role not in ("enrolment", "fulfilment", "audit", "system"):
+    if actor_role not in ACTOR_ROLES:
         raise ValueError(f"Invalid actor_role: {actor_role}")
 
     # Auto-resolve hash -> raw display value.
@@ -72,13 +75,34 @@ async def append_audit(
     return str(row["id"])
 
 
-async def list_audit(conn: asyncpg.Connection, *, limit: int = 100) -> list[dict]:
+async def list_audit(
+    conn: asyncpg.Connection,
+    *,
+    limit: int = 100,
+    before: datetime | None = None,
+    actor_role: str | None = None,
+    search: str | None = None,
+) -> list[dict]:
+    """Newest entries first. Staff account ids are resolved to names."""
     rows = await conn.fetch(
-        """SELECT id, actor_role, actor_id, action, target_hash, metadata, created_at
-           FROM audit_log
-           ORDER BY created_at DESC
+        """SELECT l.id, l.actor_role, l.actor_id, l.action, l.target_hash,
+                  l.metadata, l.created_at,
+                  actor.display_name AS actor_name,
+                  target.display_name AS target_name
+           FROM audit_log l
+           LEFT JOIN staff_accounts actor ON actor.id::text = l.actor_id
+           LEFT JOIN staff_accounts target ON target.id::text = l.target_hash
+           WHERE ($2::timestamptz IS NULL OR l.created_at < $2)
+             AND ($3::text IS NULL OR l.actor_role = $3)
+             AND ($4::text IS NULL
+                  OR strpos(lower(l.action), lower($4)) > 0
+                  OR strpos(lower(COALESCE(actor.display_name, l.actor_id, '')), lower($4)) > 0)
+           ORDER BY l.created_at DESC
            LIMIT $1""",
         limit,
+        before,
+        actor_role,
+        search,
     )
 
     def _display(r) -> str | None:
@@ -97,9 +121,10 @@ async def list_audit(conn: asyncpg.Connection, *, limit: int = 100) -> list[dict
             "id": str(r["id"]),
             "actor_role": r["actor_role"],
             "actor_id": r["actor_id"],
+            "actor_name": r["actor_name"],
             "action": r["action"],
             "target_hash": r["target_hash"],
-            "target_display": _display(r),
+            "target_display": _display(r) or r["target_name"],
             "metadata": r["metadata"],
             "created_at": r["created_at"].isoformat(),
         }

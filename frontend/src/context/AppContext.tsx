@@ -1,58 +1,32 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import * as api from '../lib/apiClient';
 import { setSessionExpiredHandler, setDonorSessionExpiredHandler } from '../lib/apiClient';
 import {
-  PoolRequest, SwapRequest, RiskFlag, Campaign, Pledge, AuditLogEntry,
-  DedupItem, LockerStock, DepotCounts, DonorContribution, StaffRole,
-  Voucher, VoucherRedemption, MatchInterest,
+  PoolRequest, SwapRequest, Campaign, Pledge, DonorContribution, Voucher,
 } from '../types';
 
 interface AppContextType {
   tokenHash: string | null;
-  initializeSession: (phone: string, channel?: 'web' | 'sms' | 'ussd') => Promise<string>;
+  initializeSession: (phone: string, code?: string) => Promise<string>;
   logout: () => void;
-
-  staffRole: StaffRole | null;
-  staffId: string | null;
-  loginStaff: (role: StaffRole, id: string, pin: string) => Promise<boolean>;
-  logoutStaff: () => Promise<void>;
 
   swapRequests: SwapRequest[];
   poolRequests: PoolRequest[];
-  riskFlags: RiskFlag[];
   campaigns: Campaign[];
   pledges: Pledge[];
-  auditLog: AuditLogEntry[];
-  dedupItems: DedupItem[];
-  lockerStocks: LockerStock[];
-  depotCounts: DepotCounts;
   donorContributions: DonorContribution[];
   donorSession: string | null;
   setDonorSession: (session: string | null) => void;
   logoutDonor: () => Promise<void>;
   vouchers: Voucher[];
-  voucherRedemptions: VoucherRedemption[];
-  matchInterests: MatchInterest[];
-
-  emptyQueueMode: boolean;
-  setEmptyQueueMode: (v: boolean) => void;
 
   executeSwap: (category: string, location: string, tokenOverride?: string) => Promise<SwapRequest | null>;
   executePool: (category: PoolRequest['category'], objectId: string, amount: number, tokenOverride?: string) => Promise<PoolRequest | null>;
   withdrawRequest: (id: string, type: 'swap' | 'pool') => void;
   collectRequest: (id: string, pin: string) => Promise<boolean>;
-  dispatchRequest: (id: string, type?: 'swap' | 'pool') => Promise<string | null>;
-  issueVoucher: (requestId: string, partnerName: string, partnerType: 'retailer' | 'hospital') => Promise<Voucher | null>;
-  redeemVoucher: (pin: string, amountPence: number, partnerName: string) => Promise<{ ok: boolean; reason?: string }>;
-  completeOcrCheck: (requestId: string) => Promise<{ ok: boolean; reason?: string }>;
-  routeFlagToTier4: (flagId: string) => Promise<{ ok: boolean; reason?: string }>;
-  clearFlagAsFalsePositive: (flagId: string, note: string) => Promise<{ ok: boolean; reason?: string }>;
-  matchPledge: (pledgeId: string, requestId?: string) => Promise<{ ok: boolean; reason?: string }>;
-  closeMatchInterest: (id: string, status: 'contacted' | 'closed') => Promise<{ ok: boolean; reason?: string }>;
   expressInterest: (opportunityId: string, title: string) => void;
   addDonorContribution: (amount: number, isAnonymous: boolean, optInLedger: boolean) => Promise<any>;
   addPledge: (type: 'goods' | 'service_credit', description: string, locality: string, maxValue?: number) => Promise<any>;
-  downloadAuditCsv: () => Promise<boolean>;
 
   refetchAll: () => Promise<void>;
 }
@@ -137,147 +111,37 @@ function mapDonations(r: unknown): DonorContribution[] {
 function mapVouchers(r: unknown): Voucher[] {
   const obj = (r || {}) as { vouchers?: Array<Record<string, unknown>> };
   return (obj.vouchers || []).map((v) => {
-    const voucherId = String(v.voucher_id || v.id || '');
-    const pin = (v.pin as string) || localStorage.getItem('mtc-voucher-pin-' + voucherId) || '';
+    const last4 = String(v.pin_last4 ??  '');
     return {
-      id: voucherId,
+      id: String(v.voucher_id || v.id || ''),
       partnerName: String(v.partner_name ??  ''),
       partnerType: (v.partner_type as Voucher['partnerType']) || 'retailer',
       description: String(v.description ??  ''),
       maxValue: Number(v.max_value_pence ??  0) / 100,
       status: (v.status as Voucher['status']) || 'active',
-      issuedToken: String(v.issued_token ??  ''),
-      pin: pin || '****',
+      pin: last4 ? `•• ${last4}` : '••••',
       expiresAt: String(v.expires_at ??  ''),
     };
   });
-}
-
-function mapRedemptions(r: unknown): VoucherRedemption[] {
-  const obj = (r || {}) as { redemptions?: Array<Record<string, unknown>> };
-  return (obj.redemptions || []).map((x) => ({
-    id: String(x.id ??  ''),
-    voucherId: String(x.voucherId ??  ''),
-    pin: '',
-    amount: Number(x.amount_pence ??  0) / 100,
-    partnerName: String(x.partnerName ??  ''),
-    timestamp: String(x.timestamp ??  ''),
-    status: (x.status as VoucherRedemption['status']) || 'success',
-  }));
-}
-
-function mapFlags(r: unknown): RiskFlag[] {
-  const obj = (r || {}) as { flags?: Array<Record<string, unknown>> };
-  return (obj.flags || []).map((f) => ({
-    id: String(f.id ??  ''),
-    targetHash: (f.target_hash as string) || (f.targetHash as string) || '',
-    severity: (f.severity as RiskFlag['severity']) || 'routine',
-    title: String(f.title ??  ''),
-    description: String(f.description ??  ''),
-    status: (f.status as RiskFlag['status']) || 'pending',
-    timestamp: (f.created_at as string) || (f.timestamp as string) || '',
-    investigationNotes: f.investigation_notes as string | undefined,
-  }));
-}
-
-function mapAuditLog(r: unknown): AuditLogEntry[] {
-  const obj = (r || {}) as { entries?: Array<Record<string, unknown>> };
-  return (obj.entries || []).map((e) => ({
-    id: String(e.id ??  ''),
-    timestamp: (e.created_at as string) || (e.timestamp as string) || '',
-    actorRole: ((e.actor_role || e.actorRole) as AuditLogEntry['actorRole']),
-    action: String(e.action ??  ''),
-    targetHash: (e.target_hash as string) || (e.targetHash as string) || '',
-  }));
-}
-
-function mapMatchInterests(r: unknown): MatchInterest[] {
-  const obj = (r || {}) as { interests?: Array<Record<string, unknown>> };
-  return (obj.interests || []).map((m) => ({
-    id: String(m.id ??  ''),
-    opportunityId: String(m.opportunityId ??  ''),
-    title: String(m.title ??  ''),
-    tokenHash: String(m.tokenHash ??  ''),
-    timestamp: String(m.timestamp ??  ''),
-    status: (m.status as MatchInterest['status']) || 'pending',
-  }));
-}
-
-function mapDedup(r: unknown): DedupItem[] {
-  const obj = (r || {}) as { items?: Array<Record<string, unknown>> };
-  return (obj.items || []).map((d) => ({
-    id: String(d.id ??  ''),
-    hashedObjectId: String(d.hashedObjectId ??  ''),
-    objectType: String(d.objectType ??  ''),
-    firstFundedBy: String(d.firstFundedBy ??  ''),
-    firstFundedDate: String(d.firstFundedDate ??  ''),
-    duplicateAttemptDate: String(d.duplicateAttemptDate ??  ''),
-    status: (d.status as DedupItem['status']) || 'under_review',
-  }));
-}
-
-function mapLockerStocks(r: unknown): LockerStock[] {
-  const obj = (r || {}) as { stocks?: Array<Record<string, unknown>> };
-  return (obj.stocks || []).map((s) => ({
-    location: String(s.location ??  ''),
-    bundleType: String(s.bundleType ??  ''),
-    available: Number(s.available ??  0),
-    capacity: Number(s.capacity ??  0),
-    lowStockThreshold: Number(s.lowStockThreshold ??  0),
-  }));
-}
-
-function mergeById<T extends { id: string }>(a: T[], b: T[]): T[] {
-  const seen = new Set<string>();
-  const out: T[] = [];
-  for (const item of [...a, ...b]) {
-    if (!seen.has(item.id)) {
-      seen.add(item.id);
-      out.push(item);
-    }
-  }
-  return out;
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [tokenHash, setTokenHash] = useState<string | null>(() => {
     try { return localStorage.getItem('mtc-token'); } catch { return null; }
   });
-  const [sessionToken, setSessionToken] = useState<string | null>(null);
-  const [staffRole, setStaffRole] = useState<StaffRole | null>(null);
-  const [staffId, setStaffId] = useState<string | null>(null);
-  const [emptyQueueMode, setEmptyQueueMode] = useState(false);
   const [donorSession, setDonorSessionState] = useState<string | null>(() => { try { return localStorage.getItem('mtc-donor-session'); } catch { return null; } });
   const setDonorSession = useCallback((session: string | null) => { setDonorSessionState(session); try { if (session) localStorage.setItem('mtc-donor-session', session); else localStorage.removeItem('mtc-donor-session'); } catch { /* storage may be unavailable */ } }, []);
 
-  const [myRequests, setMyRequests] = useState<PoolRequest[]>([]);
-  const [mySwaps, setMySwaps] = useState<SwapRequest[]>([]);
-  const [queuePool, setQueuePool] = useState<PoolRequest[]>([]);
-  const [queueSwap, setQueueSwap] = useState<SwapRequest[]>([]);
-  const [myVouchersList, setMyVouchersList] = useState<Voucher[]>([]);
-  const [staffVouchersList, setStaffVouchersList] = useState<Voucher[]>([]);
-  const [myDonationsList, setMyDonationsList] = useState<DonorContribution[]>([]);
-  const [myPledgesList, setMyPledgesList] = useState<Pledge[]>([]);
-  const [staffPledgesList, setStaffPledgesList] = useState<Pledge[]>([]);
-
-  const [riskFlags, setRiskFlags] = useState<RiskFlag[]>([]);
+  const [poolRequests, setPoolRequests] = useState<PoolRequest[]>([]);
+  const [swapRequests, setSwapRequests] = useState<SwapRequest[]>([]);
+  const [vouchers, setVouchers] = useState<Voucher[]>([]);
+  const [donorContributions, setDonorContributions] = useState<DonorContribution[]>([]);
+  const [pledges, setPledges] = useState<Pledge[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
-  const [dedupItems, setDedupItems] = useState<DedupItem[]>([]);
-  const [lockerStocks, setLockerStocks] = useState<LockerStock[]>([]);
-  const [depotCounts, setDepotCounts] = useState<DepotCounts>({ receivedUnits: 0, qualityCheckedUnits: 0, packedBundles: 0, loadedLockerUnits: 0 });
-  const [voucherRedemptions, setVoucherRedemptions] = useState<VoucherRedemption[]>([]);
-  const [matchInterests, setMatchInterests] = useState<MatchInterest[]>([]);
-
-  
-
 
   const refetchAll = useCallback(async () => {
     const c = await api.listCampaigns();
     if (c) setCampaigns(mapCampaigns(c));
-
-    const r = (sessionToken && staffRole === 'fulfilment') ? await api.listFulfilmentRedemptions(sessionToken) : null;
-    if (r) setVoucherRedemptions(mapRedemptions(r));
 
     if (tokenHash) {
       const [reqs, vouchers] = await Promise.all([
@@ -288,97 +152,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const mapped = (reqs.requests || []).map((x: Record<string, unknown>) =>
           (x.type as string) === 'swap' ? null : mapPoolFromBackend(x, tokenHash)
         ).filter(Boolean) as PoolRequest[];
-        setMyRequests(mapped);
+        setPoolRequests(mapped);
         const swaps = (reqs.requests || []).filter((x: Record<string, unknown>) => (x.type as string) === 'swap')
           .map((x: Record<string, unknown>) => mapSwapFromBackend(x, tokenHash));
-        setMySwaps(swaps);
+        setSwapRequests(swaps);
       }
-      if (vouchers) setMyVouchersList(mapVouchers(vouchers));
+      if (vouchers) setVouchers(mapVouchers(vouchers));
 
     } else {
-      setMyRequests([]);
-      setMySwaps([]);
-      setMyVouchersList([]);
+      setPoolRequests([]);
+      setSwapRequests([]);
+      setVouchers([]);
 
     }
 
     if (donorSession) {
       const [donations, donorPledges] = await Promise.all([api.listMyDonations(donorSession), api.listMyPledges(donorSession)]);
-      if (donations) setMyDonationsList(mapDonations(donations));
-      if (donorPledges) setMyPledgesList(mapPledges(donorPledges));
+      if (donations) setDonorContributions(mapDonations(donations));
+      if (donorPledges) setPledges(mapPledges(donorPledges));
     } else {
-      setMyDonationsList([]);
-      setMyPledgesList([]);
+      setDonorContributions([]);
+      setPledges([]);
     }
-
-    if (sessionToken && staffRole) {
-      const common = await Promise.all([
-        api.getDepot(sessionToken),
-        api.getLockerStock(sessionToken),
-        api.getDedupItems(sessionToken),
-      ]);
-      if (common[0]) setDepotCounts(common[0]);
-      if (common[1]) setLockerStocks(mapLockerStocks(common[1]));
-      if (common[2]) setDedupItems(mapDedup(common[2]));
-
-      if (staffRole === 'fulfilment') {
-        const [q, pledges, interests, staffVouchers] = await Promise.all([
-          api.fulfilmentQueue(sessionToken),
-          staffRole === 'fulfilment' ? api.listFulfilmentPledges(sessionToken) : Promise.resolve(null),
-          api.listMatchInterests(sessionToken),
-          api.listAllVouchers(sessionToken),
-        ]);
-        if (q) {
-          setQueuePool((q.pool || []).map((x: Record<string, unknown>) => mapPoolFromBackend(x, (x.token_hash as string) || '')));
-          setQueueSwap((q.swap || []).map((x: Record<string, unknown>) => mapSwapFromBackend(x, (x.token_hash as string) || '')));
-        }
-        if (pledges) setStaffPledgesList(mapPledges(pledges));
-        if (interests) setMatchInterests(mapMatchInterests(interests));
-        if (staffVouchers) setStaffVouchersList(mapVouchers(staffVouchers));
-      } else {
-        setQueuePool([]);
-        setQueueSwap([]);
-        setStaffPledgesList([]);
-        setStaffVouchersList([]);
-      }
-
-      if (staffRole === 'audit') {
-        const [flags, log] = await Promise.all([
-          api.auditFlags(sessionToken),
-          api.auditLog(sessionToken),
-        ]);
-        if (flags) setRiskFlags(mapFlags(flags));
-        if (log) setAuditLog(mapAuditLog(log));
-      } else {
-        setRiskFlags([]);
-        setAuditLog([]);
-      }
-    } else {
-      setQueuePool([]);
-      setQueueSwap([]);
-      setStaffPledgesList([]);
-      setStaffVouchersList([]);
-      setRiskFlags([]);
-      setAuditLog([]);
-      setDepotCounts({ receivedUnits: 0, qualityCheckedUnits: 0, packedBundles: 0, loadedLockerUnits: 0 });
-      setLockerStocks([]);
-      setDedupItems([]);
-      setMatchInterests([]);
-    }
-  }, [tokenHash, sessionToken, staffRole, donorSession]);
+  }, [tokenHash, donorSession]);
 
   useEffect(() => {
     refetchAll();
   }, [refetchAll]);
 
   useEffect(() => {
-    setSessionExpiredHandler(() => {
-      setTokenHash(null);
-      setSessionToken(null);
-      setStaffRole(null);
-      setStaffId(null);
-      try { sessionStorage.removeItem('mtc-session-token'); } catch {   }
-    });
+    setSessionExpiredHandler(() => setTokenHash(null));
     setDonorSessionExpiredHandler(() => setDonorSession(null));
     return () => {
       setSessionExpiredHandler(null);
@@ -386,28 +189,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [setDonorSession]);
 
-  useEffect(() => {
-    const stored = sessionStorage.getItem('mtc-session-token');
-    if (!stored) return;
-    api.staffSession(stored).then(r => {
-      if (r) {
-        setSessionToken(stored);
-        setStaffRole(r.role as StaffRole);
-        setStaffId(r.staff_id);
-      } else {
-        sessionStorage.removeItem('mtc-session-token');
-      }
-    });
-  }, []);
-
-  const poolRequests = useMemo(() => emptyQueueMode ? myRequests : mergeById(myRequests, queuePool), [myRequests, queuePool, emptyQueueMode]);
-  const swapRequests = useMemo(() => emptyQueueMode ? mySwaps : mergeById(mySwaps, queueSwap), [mySwaps, queueSwap, emptyQueueMode]);
-  const vouchers = useMemo(() => mergeById(myVouchersList, staffVouchersList), [myVouchersList, staffVouchersList]);
-  const pledges = useMemo(() => mergeById(myPledgesList, staffPledgesList), [myPledgesList, staffPledgesList]);
-  const donorContributions = myDonationsList;
-
-  const initializeSession = async (phone: string, channel: 'web' | 'sms' | 'ussd' = 'web'): Promise<string> => {
-    const r = await api.issueTokenStrict(phone);
+  const initializeSession = async (phone: string, code?: string): Promise<string> => {
+    const r = await api.signInRequester(phone, code);
     setTokenHash(r.token);
     try { localStorage.setItem('mtc-token', r.token); } catch (e) { console.error('[auth] token persist failed', e); }
     return r.token;
@@ -416,24 +199,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logout = () => {
     setTokenHash(null);
     try { localStorage.removeItem('mtc-token'); } catch {   }
-  };
-
-  const loginStaff = async (role: StaffRole, id: string, pin: string): Promise<boolean> => {
-    const r = await api.staffLogin(role, id, pin);
-    if (!r) return false;
-    try { sessionStorage.setItem('mtc-session-token', r.session_token); } catch (e) { console.error('[auth] session persist failed', e); }
-    setSessionToken(r.session_token);
-    setStaffRole(role);
-    setStaffId(id.toUpperCase());
-    return true;
-  };
-
-  const logoutStaff = async () => {
-    if (sessionToken) await api.staffLogout(sessionToken);
-    try { sessionStorage.removeItem('mtc-session-token'); } catch {   }
-    setSessionToken(null);
-    setStaffRole(null);
-    setStaffId(null);
   };
 
   const executeSwap = async (category: string, location: string, tokenOverride?: string): Promise<SwapRequest | null> => {
@@ -480,81 +245,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return !!(r && r.status === 'collected');
   };
 
-  const dispatchRequest = async (id: string, _type?: 'swap' | 'pool'): Promise<string | null> => {
-    if (!sessionToken) return null;
-    const r = await api.dispatchRequest(sessionToken, id);
-    if (!r) return null;
-    await refetchAll();
-    return r.receipt;
-  };
-
-  const issueVoucher = async (requestId: string, partnerName: string, partnerType: 'retailer' | 'hospital'): Promise<Voucher | null> => {
-    if (!sessionToken) return null;
-    const r = await api.issueVoucher(sessionToken, requestId, partnerName, partnerType);
-    if (!r) return null;
-    try { localStorage.setItem('mtc-voucher-pin-' + r.voucher_id, r.pin); } catch (e) { console.error('[voucher] PIN persist failed', e); }
-    await refetchAll();
-    return {
-      id: r.voucher_id,
-      partnerName: r.partner_name,
-      partnerType,
-      description: '',
-      maxValue: r.max_value_pence / 100,
-      status: 'active',
-      issuedToken: '',
-      pin: r.pin,
-      expiresAt: r.expires_at,
-    };
-  };
-
-  const redeemVoucher = async (pin: string, amountPence: number, partnerName: string): Promise<{ ok: boolean; reason?: string }> => {
-    if (!sessionToken) return { ok: false, reason: 'Session expired' };
-    const r = await api.redeemVoucher(sessionToken, pin, partnerName, amountPence);
-    if (!r) return { ok: false, reason: 'Backend unavailable' };
-    await refetchAll();
-    return { ok: r.ok, reason: r.reason };
-  };
-
-  const completeOcrCheck = async (requestId: string): Promise<{ ok: boolean; reason?: string }> => {
-    if (!sessionToken) return { ok: false, reason: 'Session expired' };
-    const r = await api.completeOcr(sessionToken, requestId).catch((e) => { console.error('[complete-ocr]', e); return null; });
-    if (!r) return { ok: false, reason: 'Backend unreachable' };
-    await refetchAll();
-    return { ok: true };
-  };
-
-  const routeFlagToTier4 = async (flagId: string): Promise<{ ok: boolean; reason?: string }> => {
-    if (!sessionToken) return { ok: false, reason: 'Session expired' };
-    const r = await api.routeFlagToTier4(sessionToken, flagId).catch((e) => { console.error('[route-flag-tier4]', e); return null; });
-    if (!r) return { ok: false, reason: 'Backend unreachable' };
-    await refetchAll();
-    return { ok: true };
-  };
-
-  const clearFlagAsFalsePositive = async (flagId: string, note: string): Promise<{ ok: boolean; reason?: string }> => {
-    if (!sessionToken) return { ok: false, reason: 'Session expired' };
-    const r = await api.clearFlag(sessionToken, flagId, note).catch((e) => { console.error('[clear-flag]', e); return null; });
-    if (!r) return { ok: false, reason: 'Backend unreachable' };
-    await refetchAll();
-    return { ok: true };
-  };
-
-  const matchPledge = async (pledgeId: string, requestId?: string): Promise<{ ok: boolean; reason?: string }> => {
-    if (!sessionToken) return { ok: false, reason: 'Session expired' };
-    const r = await api.matchPledge(sessionToken, pledgeId, requestId).catch((e) => { console.error('[match-pledge]', e); return null; });
-    if (!r) return { ok: false, reason: 'Backend unreachable' };
-    await refetchAll();
-    return { ok: true };
-  };
-
-  const closeMatchInterest = async (id: string, status: 'contacted' | 'closed'): Promise<{ ok: boolean; reason?: string }> => {
-    if (!sessionToken) return { ok: false, reason: 'Session expired' };
-    const r = await api.closeMatchInterest(sessionToken, id, status).catch((e) => { console.error('[close-interest]', e); return null; });
-    if (!r) return { ok: false, reason: 'Backend unreachable' };
-    await refetchAll();
-    return { ok: true };
-  };
-
   const expressInterest = (opportunityId: string, title: string) => {
     if (!tokenHash) return;
     (async () => { await api.expressMatchInterest(tokenHash, 'self', opportunityId, title); await refetchAll(); })().catch((e) => { console.error('[express-interest]', e); });
@@ -584,28 +274,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const downloadAuditCsv = async (): Promise<boolean> => {
-    if (!sessionToken) return false;
-    try {
-      await api.downloadAuditCsv(sessionToken);
-      return true;
-    } catch (e) {
-      console.error("[audit-download] failed", e);
-      return false;
-    }
-  };
-
   return (
     <AppContext.Provider value={{
       tokenHash, initializeSession, logout,
-      staffRole, staffId, loginStaff, logoutStaff,
-      swapRequests, poolRequests, riskFlags, campaigns, pledges, auditLog, dedupItems,
-      lockerStocks, depotCounts, donorContributions, donorSession, setDonorSession, logoutDonor, vouchers, voucherRedemptions, matchInterests,
-      emptyQueueMode, setEmptyQueueMode,
-      executeSwap, executePool, withdrawRequest, dispatchRequest, collectRequest,
-      issueVoucher, redeemVoucher, completeOcrCheck,
-      routeFlagToTier4, clearFlagAsFalsePositive, matchPledge, closeMatchInterest, expressInterest,
-      addDonorContribution, addPledge, downloadAuditCsv,
+      swapRequests, poolRequests, campaigns, pledges, donorContributions, vouchers,
+      donorSession, setDonorSession, logoutDonor,
+      executeSwap, executePool, withdrawRequest, collectRequest, expressInterest,
+      addDonorContribution, addPledge,
       refetchAll,
     }}>
       {children}

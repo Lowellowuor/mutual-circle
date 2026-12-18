@@ -1,16 +1,18 @@
 """Mutual Circle API — main entrypoint."""
 
 import logging
+import os
+import sys
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from mtc.api_v1 import configure_openapi, v1_router
 from mtc.config import settings
+from mtc.cors import RouteCORSMiddleware, origin_allowed
 from mtc.db.main import close_pool, get_pool, health_check
 from mtc.observability.metrics import RequestObservabilityMiddleware
 from mtc.observability.metrics import router as observability_router
@@ -21,6 +23,9 @@ from mtc.routes.admin_payouts import router as admin_payouts_router
 from mtc.routes.admin_staff import router as admin_staff_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
+from mtc.routes.console_auth import router as console_auth_router
+from mtc.routes.console_staff import router as console_staff_router
+from mtc.routes.console_work import router as console_work_router
 from mtc.routes.delivery_reports import router as delivery_reports_router
 from mtc.routes.donor_account import router as donor_account_router
 from mtc.routes.donor_auth import router as donor_auth_router
@@ -51,6 +56,7 @@ from mtc.routes.surveys import router as surveys_router
 from mtc.routes.ussd import router as ussd_router
 from mtc.routes.webhooks import router as webhooks_router
 from mtc.routes.whatsapp_webhook import router as whatsapp_router
+from mtc.utils.client_ip import trusted_networks
 
 logging.basicConfig(level=settings.log_level.upper())
 logger = logging.getLogger(__name__)
@@ -145,6 +151,8 @@ def _log_integration_status() -> None:
 async def lifespan(app: FastAPI):
     logger.info("Starting in %s mode", settings.environment)
     _validate_secrets()
+    _check_console_config()
+    _check_proxy_config()
     _log_integration_status()
     try:
         await get_pool()
@@ -155,31 +163,42 @@ async def lifespan(app: FastAPI):
     logger.info("Shutdown complete")
 
 
-def _check_staff_env_on_startup() -> None:
-    import logging
-    import os
-
-    _logger = logging.getLogger(__name__)
-    required = [
-        ("STAFF_ENROL_ID", "STAFF_ENROL_PIN_HASH", "enrolment"),
-        ("STAFF_FULF_ID", "STAFF_FULF_PIN_HASH", "fulfilment"),
-        ("STAFF_AUDIT_ID", "STAFF_AUDIT_PIN_HASH", "audit"),
-    ]
-    missing = []
-    for id_var, hash_var, role in required:
-        if not os.environ.get(id_var):
-            missing.append(id_var + " (" + role + ")")
-        if not os.environ.get(hash_var):
-            missing.append(hash_var + " (" + role + ")")
-    if missing:
-        env = os.environ.get("ENVIRONMENT", "development")
-        msg = "Missing staff credentials: " + ", ".join(missing)
-        if env in ("production", "staging"):
-            raise RuntimeError(msg)
-        _logger.warning(msg)
+def _check_proxy_config() -> None:
+    """Per-IP limits and AT_ALLOWED_IPS depend on knowing the visitor's address."""
+    networks = trusted_networks(settings.trusted_proxies)  # ValueError stops a bad value
+    if settings.environment not in ("staging", "production"):
+        return
+    if not networks:
+        logger.warning(
+            "TRUSTED_PROXIES is empty, so X-Forwarded-For is ignored. Behind a proxy or a "
+            "hosting platform, everyone then shares one set of IP limits (docs/deploy.md)."
+        )
+    # Uvicorn can rewrite the peer address from the same header before we see it.
+    if os.getenv("FORWARDED_ALLOW_IPS") != "" and "--no-proxy-headers" not in sys.argv:
+        logger.warning(
+            "Uvicorn may be reading X-Forwarded-For itself. Start it with --no-proxy-headers, "
+            "or set FORWARDED_ALLOW_IPS to an empty value."
+        )
 
 
-_check_staff_env_on_startup()
+def _check_console_config() -> None:
+    """Staff sign in with individual accounts; shared env-var IDs are dev/test only."""
+    legacy_ids = (settings.staff_enrol_id, settings.staff_fulf_id, settings.staff_audit_id)
+    if settings.legacy_staff_logins_allowed():
+        return
+    if any(legacy_ids):
+        logger.warning(
+            "STAFF_*_ID / STAFF_*_PIN_HASH are ignored in %s and can be removed. "
+            "Create staff accounts instead (docs/deploy.md).",
+            settings.environment,
+        )
+    origins = settings.console_origins()
+    if not origins:
+        logger.warning("CONSOLE_ORIGIN is not set: the staff console cannot connect.")
+    insecure = [o for o in origins if not o.startswith("https://")]
+    if insecure:
+        raise RuntimeError("CONSOLE_ORIGIN must use https:// outside development")
+
 
 _IS_PROD = settings.environment == "production"
 app = FastAPI(
@@ -197,17 +216,12 @@ app = FastAPI(
 # because the CORSMiddleware's response wrapper runs before this handler. Browsers
 # then report the 500 as a "CORS error", which is misleading. This handler
 # manually adds CORS headers so the client sees the actual HTTP 500.
-import re as _re_for_cors
-
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     origin = request.headers.get("origin")
     cors_headers = {}
-    if origin and _re_for_cors.match(
-        r"^(https://lowellowuor\.github\.io|http://(localhost|127\.0\.0\.1)(:\d+)?)$",
-        origin,
-    ):
+    if origin and origin_allowed(request.url.path, origin):
         cors_headers["Access-Control-Allow-Origin"] = origin
         cors_headers["Access-Control-Allow-Credentials"] = "true"
     # Sentry, when it is on, reports this from the log.
@@ -265,7 +279,10 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
             return {str(k): _safe(x) for k, x in v.items()}
         return str(v)
 
-    errors = [_safe(e) for e in exc.errors()]
+    # Leave out `input`: it repeats what was sent, which may be a password.
+    errors = [
+        _safe({k: v for k, v in e.items() if k != "input"}) for e in exc.errors()
+    ]
     first = errors[0] if errors else {"msg": "Validation failed"}
     reason = first.get("msg", "Validation failed")
     return JSONResponse(
@@ -296,24 +313,14 @@ class SecurityHeadersMiddleware(_SecBaseMiddleware):
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestObservabilityMiddleware)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        # Dev origins — Vite (localhost:3000) and direct access
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
-    allow_origin_regex=r"^(https://lowellowuor\.github\.io|http://(localhost|127\.0\.0\.1)(:\d+)?)$",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(RouteCORSMiddleware)
 
 app.include_router(public_router)
 app.include_router(requester_router)
 app.include_router(staff_router)
+app.include_router(console_auth_router)
+app.include_router(console_staff_router)
+app.include_router(console_work_router)
 app.include_router(fulfilment_router)
 app.include_router(audit_router)
 app.include_router(partner_router)

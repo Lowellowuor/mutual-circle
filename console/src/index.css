@@ -1,0 +1,145 @@
+/* Poppins is bundled (SIL Open Font License 1.1), never fetched at runtime. */
+@import '@fontsource/poppins/latin-400.css';
+@import '@fontsource/poppins/latin-500.css';
+@import '@fontsource/poppins/latin-600.css';
+@import '@fontsource/poppins/latin-700.css';
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Poppins', system-ui, sans-serif;
+  --color-mint: #e3f9e3;
+  --color-leaf: #a0eba0;
+  --color-fresh: #66ec66;
+  --color-accent: #2de62d;
+  --color-vivid: #00dd00;
+  --color-ink: #0b1f0f;
+
+  --color-page: var(--page);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-fill: var(--fill);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+  --radius-card: 28px;
+}
+
+:root {
+  color-scheme: light;
+  --page: #eaf8ea;
+  --text: #0b1f0f;
+  --muted: #44604a;
+  --line: rgb(11 31 15 / 0.1);
+  --fill: rgb(255 255 255 / 0.6);
+  --glass: rgb(255 255 255 / 0.55);
+  --glass-edge: rgb(255 255 255 / 0.85);
+  --glass-solid: rgb(246 253 246 / 0.97);
+  --shadow: rgb(0 120 0 / 0.1);
+  --danger: #b3262b;
+  --warn: #8a5a00;
+  --blob-a: rgb(102 236 102 / 0.5);
+  --blob-b: rgb(160 235 160 / 0.7);
+  --blob-c: rgb(45 230 45 / 0.28);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --page: #06110a;
+  --text: #eafbea;
+  --muted: #a9c4af;
+  --line: rgb(234 251 234 / 0.12);
+  --fill: rgb(255 255 255 / 0.07);
+  --glass: rgb(255 255 255 / 0.07);
+  --glass-edge: rgb(255 255 255 / 0.14);
+  --glass-solid: rgb(14 30 19 / 0.97);
+  --shadow: rgb(0 0 0 / 0.35);
+  --danger: #ff8b8f;
+  --warn: #ffc466;
+  --blob-a: rgb(0 221 0 / 0.22);
+  --blob-b: rgb(45 230 45 / 0.12);
+  --blob-c: rgb(102 236 102 / 0.14);
+}
+
+@layer base {
+  body {
+    background: var(--page);
+    color: var(--text);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.3s ease;
+  }
+  button {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-leaf);
+    color: var(--color-ink);
+  }
+}
+
+@utility glass {
+  background: var(--glass);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 12px 30px -12px var(--shadow);
+  backdrop-filter: blur(28px) saturate(140%);
+}
+
+@utility glass-solid {
+  background: var(--glass-solid);
+  border: 1px solid var(--glass-edge);
+  box-shadow: 0 24px 60px -20px var(--shadow);
+}
+
+@utility rise {
+  animation: rise 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.blobs {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  filter: blur(70px);
+}
+.blobs i {
+  position: absolute;
+  border-radius: 50%;
+  width: 46vw;
+  aspect-ratio: 1;
+}
+.blobs i:nth-child(1) {
+  left: -14vw;
+  top: -10vw;
+  background: var(--blob-a);
+}
+.blobs i:nth-child(2) {
+  right: -12vw;
+  top: 18vh;
+  background: var(--blob-b);
+}
+.blobs i:nth-child(3) {
+  left: 24vw;
+  bottom: -24vw;
+  background: var(--blob-c);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

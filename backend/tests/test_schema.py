@@ -95,6 +95,7 @@ EXPECTED_TABLES = {
         "status",
     },
     "pledges": {"id", "status", "payment_status", "type", "max_value_pence"},
+    "phone_code_limits": {"phone_hash", "sent_at", "wrong_at", "locked_until"},
     "requesters": {"token_hash", "phone_encrypted", "phone_hash", "signed_in_at"},
     "rate_counters": None,
     "requests": {

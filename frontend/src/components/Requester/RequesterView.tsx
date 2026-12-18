@@ -25,7 +25,8 @@ import { MatchTab } from './MatchTab';
 import { BenchTab } from './BenchTab';
 
 import { SettingsTab } from './SettingsTab';
-import { DEMO_MODE } from '../../lib/demo';
+import { DEMO_MODE, OTP_LENGTH } from '../../lib/demo';
+import { requestRequesterOtp } from '../../lib/apiClient';
 
 type Tab = 'home' | 'swap' | 'pool' | 'match' | 'bench' | 'messages' | 'settings';
 type SwapStep = 'bundle' | 'location' | 'success';
@@ -56,7 +57,7 @@ const POOL_CATS: { id: PoolCat; name: string; desc: string; Icon: any; accent: s
 ];
 
 export const RequesterView: React.FC = () => {
-  const { tokenHash, initializeSession, logout, swapRequests, poolRequests, executeSwap, executePool, withdrawRequest, expressInterest, vouchers, voucherRedemptions, collectRequest } = useApp();
+  const { tokenHash, initializeSession, logout, swapRequests, poolRequests, executeSwap, executePool, withdrawRequest, expressInterest, vouchers, collectRequest } = useApp();
   const [showIntakePrompt, setShowIntakePrompt] = useState(false);
   const [showIntakeModal, setShowIntakeModal] = useState(false);
   const [surveyRequestId, setSurveyRequestId] = useState<string | null>(null);
@@ -257,8 +258,9 @@ export const RequesterView: React.FC = () => {
   return prefix + stars + last3;
 };
 
-  const handleSendOtp = (e: React.FormEvent) => {
+  const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (otpProcessing) return;
     const digits = phone.replace(/\D/g, '');
     if (digits.length < 10) {
       setPhoneError('Please enter a valid phone number (at least 10 digits).');
@@ -269,23 +271,37 @@ export const RequesterView: React.FC = () => {
       return;
     }
     setPhoneError(null);
-    const code = generateOtp();
+    setOtpProcessing(true);
+    try {
+      await sendCode();
+      setIntakeStep('otp');
+    } catch (err: any) {
+      setPhoneError(err?.message || 'The code could not be sent. Please try again.');
+    } finally {
+      setOtpProcessing(false);
+    }
+  };
+
+  // In demo mode the code is made up here and shown on screen. Otherwise the
+  // server texts it, and only the server can check it.
+  const sendCode = async () => {
+    const code = DEMO_MODE ? generateOtp() : '';
+    if (!DEMO_MODE) await requestRequesterOtp(phone);
     setGeneratedOtp(code);
-    setOtpInput(DEMO_MODE ? code : '');
+    setOtpInput(code);
     setOtpError(null);
     setOtpAttempts(0);
     setResendCooldown(OTP_RESEND_SECONDS);
-    setIntakeStep('otp');
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (otpInput.length !== 4 || otpProcessing) return;
-    if (otpAttempts >= MAX_OTP_ATTEMPTS) {
+    if (otpInput.length !== OTP_LENGTH || otpProcessing) return;
+    if (DEMO_MODE && otpAttempts >= MAX_OTP_ATTEMPTS) {
       setOtpError('Too many attempts. Resend a new code or use a different number.');
       return;
     }
-    if (otpInput !== generatedOtp) {
+    if (DEMO_MODE && otpInput !== generatedOtp) {
       const remaining = MAX_OTP_ATTEMPTS - otpAttempts - 1;
       setOtpError(remaining > 0 ? `Incorrect code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.` : 'Too many attempts. Resend a new code.');
       setOtpAttempts(a => a + 1);
@@ -295,7 +311,7 @@ export const RequesterView: React.FC = () => {
 
     setOtpProcessing(true);
     try {
-      const tok = await initializeSession(phone, 'web');
+      const tok = await initializeSession(phone, DEMO_MODE ? undefined : otpInput);
       const hh = await apiGetHousehold(tok);
       if (!hh?.declared) {
         setHouseholdStep(true);
@@ -304,18 +320,22 @@ export const RequesterView: React.FC = () => {
       }
     } catch (err: any) {
       setOtpError(err?.message || 'Verification failed. Please try again.');
+      if (!DEMO_MODE) setOtpInput('');
     } finally {
       setOtpProcessing(false);
     }
   };
 
-  const handleResend = () => {
-    const code = generateOtp();
-    setGeneratedOtp(code);
-    setOtpInput(DEMO_MODE ? code : '');
-    setOtpError(null);
-    setOtpAttempts(0);
-    setResendCooldown(OTP_RESEND_SECONDS);
+  const handleResend = async () => {
+    if (otpProcessing) return;
+    setOtpProcessing(true);
+    try {
+      await sendCode();
+    } catch (err: any) {
+      setOtpError(err?.message || 'The code could not be sent. Please try again.');
+    } finally {
+      setOtpProcessing(false);
+    }
   };
 
   const handleBackToPhone = () => {
@@ -431,14 +451,10 @@ export const RequesterView: React.FC = () => {
   const valueRemaining = Math.max(0, MAX_VALUE - rate.value);
   const objectError = poolObject.length > 0 && !objectValid ? 'Object number must contain at least 4 digits.' : null;
 
-  const myVouchers = vouchers.filter(v => v.issuedToken === tokenHash);
-  const myVoucherRedemptions = voucherRedemptions
-    .map(r => ({ redemption: r, voucher: vouchers.find(v => v.id === r.voucherId) }))
-    .filter(x => x.voucher && x.voucher.issuedToken === tokenHash);
-  const unseenRedemptions = myVoucherRedemptions.filter(x => x.redemption.status === 'success' && !seen.includes('R-' + x.redemption.id));
+  const unseenRedemptions = vouchers.filter(v => v.status === 'redeemed' && !seen.includes('R-' + v.id));
   const dismissRedemptions = () => {
     if (!tokenHash) return;
-    const next = [...seen, ...unseenRedemptions.map(x => 'R-' + x.redemption.id)];
+    const next = [...seen, ...unseenRedemptions.map(v => 'R-' + v.id)];
     setSeen(next);
     saveSeen(tokenHash, next);
   };
@@ -462,7 +478,7 @@ export const RequesterView: React.FC = () => {
       MAX_REQUESTS={MAX_REQUESTS}
       rateLimited={rateLimited}
       goTab={goTab}
-      myVouchers={myVouchers}
+      myVouchers={vouchers}
       mergedHistory={mergedHistory}
       swapRequests={swapRequests}
       handleWithdraw={handleWithdraw}

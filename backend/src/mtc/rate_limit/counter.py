@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import asyncpg
 
+from mtc.utils.client_ip import ip_group
+
 MAX_REQUESTS_PER_DAY = 25
 MAX_VALUE_PENCE_PER_DAY = 10_000_000
 
@@ -84,7 +86,7 @@ async def check_ip_rate_limit(
 ) -> None:
     """Enforce per-IP rate limits. Raises RateLimitExceeded if breached."""
     limit = MAX_IP_REQS_PER_DAY.get(endpoint, 100)
-    identifier = f"IP:{ip_address}:{endpoint}"
+    identifier = f"IP:{ip_group(ip_address)}:{endpoint}"
 
     async with conn.transaction():
         row = await conn.fetchrow(

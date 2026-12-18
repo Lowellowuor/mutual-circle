@@ -5,6 +5,7 @@ from httpx import ASGITransport, AsyncClient
 
 from mtc.db.main import get_pool
 from mtc.main import app
+from tests.payout_helpers import approved as grant
 
 
 @pytest_asyncio.fixture
@@ -80,12 +81,16 @@ async def test_flag_clear(client, clean_db):
 _verified_pool_counter = 0
 
 
-async def _create_verified_pool(client, phone="+254700111222", amount=350000):
+async def _create_verified_pool(
+    client, phone="+254700111222", amount=350000, approved=True
+):
     r"""Create a Tier 2 utility pool request via the API, then force verified.
 
     PoolBody validates utility hashed_object_id against ^\d{8,12}$ (R.U.T.H
     4.3 meter-number format). Use a counter so each call produces a unique
     8-digit value, avoiding UNIQUE collisions when a test creates two pools.
+
+    With ``approved``, FULF-08 has asked to pay by voucher and a colleague agreed.
     """
     global _verified_pool_counter
     _verified_pool_counter += 1
@@ -107,7 +112,21 @@ async def _create_verified_pool(client, phone="+254700111222", amount=350000):
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute("UPDATE requests SET status = 'verified' WHERE id = $1", rid)
+        if approved:
+            await grant(conn, rid, "FULF-09", method="voucher", by="FULF-08")
     return tok, rid
+
+
+async def test_voucher_refused_without_a_second_person(client, clean_db):
+    """The development login follows the same rule as the console."""
+    _, request_id = await _create_verified_pool(client, amount=1000, approved=False)
+    r = await client.post(
+        f"/fulfilment/requests/{request_id}/voucher",
+        headers=await _fulf_headers(client),
+        json={"partner_name": "Naivas Kibera", "partner_type": "retailer"},
+    )
+    assert r.status_code == 409
+    assert r.json()["reason"] == "Someone else must approve this voucher first"
 
 
 async def test_issue_voucher(client, clean_db):

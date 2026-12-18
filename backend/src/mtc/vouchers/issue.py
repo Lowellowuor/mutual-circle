@@ -15,6 +15,7 @@ from mtc.audit.log import append_audit
 from mtc.config import settings
 from mtc.db.rls import requester_rls_scope
 from mtc.passwords import hash_secret
+from mtc.payouts.approval import approved_recipient
 
 logger = logging.getLogger(__name__)
 
@@ -31,13 +32,9 @@ async def issue_voucher(
     conn: asyncpg.Connection,
     *,
     request_id: str,
-    partner_name: str,
-    partner_type: str,
     staff_id: str,
 ) -> dict:
-    if partner_type not in ("retailer", "hospital"):
-        raise VoucherConflict("partner_type must be 'retailer' or 'hospital'")
-
+    """Issue the voucher for the shop or hospital that was approved."""
     async with conn.transaction():
         req = await conn.fetchrow(
             "SELECT * FROM requests WHERE id = $1 FOR UPDATE", request_id
@@ -50,6 +47,21 @@ async def issue_voucher(
             raise VoucherConflict(
                 f"Voucher requires status 'verified', got '{req['status']}'"
             )
+
+        # A voucher is money too: whatever the amount, someone else approves first.
+        recipient = await approved_recipient(
+            conn, request_id, staff_id, method="voucher", allow_requester=True
+        )
+        if recipient is None:
+            status = await conn.fetchval(
+                "SELECT status FROM payout_approvals WHERE request_id = $1", request_id
+            )
+            if status == "rejected":
+                raise VoucherConflict("This payout was rejected")
+            if status == "approved":
+                raise VoucherConflict("This approval does not let you issue a voucher")
+            raise VoucherConflict("Someone else must approve this voucher first")
+        partner_name, partner_type = recipient["name"], recipient["type"]
 
         pin = f"{secrets.randbelow(1000000):06d}"
         if settings.environment == "development":

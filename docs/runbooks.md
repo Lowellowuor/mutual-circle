@@ -64,6 +64,19 @@ DELETE FROM pin_lockouts WHERE scope_key = 'locker:<partner_id>:<locker_id>';
 UPDATE vouchers SET locked_until = NULL, failed_attempts = 0 WHERE id = '<voucher_id>';
 ```
 
+**SMS sign-in lockouts** (requesters and donors). Five wrong codes lock a phone for 15 minutes; it also gets at most 5 codes an hour and 10 a day. Waiting is usually enough. To find or clear one phone, work out its keyed hash on the server, with the app's environment. This asks for the number, so it stays out of your shell history:
+
+```bash
+cd backend && PYTHONPATH=src python -c 'from mtc.auth.phone_codes import kenyan_mobile; from mtc.crypto import hash_phone; print(hash_phone(kenyan_mobile(input("Phone: "))))'
+```
+
+```sql
+SELECT sent_at, wrong_at, locked_until FROM phone_code_limits WHERE phone_hash = '<hash>';
+DELETE FROM phone_code_limits WHERE phone_hash = '<hash>';   -- clears the lock and the counts
+```
+
+The audit log entry "Locked SMS sign-in for a phone" holds the first 12 characters of the same hash. Many different phones locked close together suggest an attack.
+
 ## 3. Ledger and anchor verification
 
 **Live check.** `GET /api/v1/ledger/public` recomputes the chain and returns `chain_ok` and `broken_at`. `GET /api/v1/ledger/head` shows the head and the latest anchor. `GET /api/v1/audit/reconcile` (audit role) checks the double-entry balances.
@@ -81,15 +94,19 @@ python verify_ledger_anchor.py anchor.json ledger.csv <HMAC_KEY_B64>
 
 ## 4. Staff device loss (TOTP)
 
-Revoke the member's sessions and clear their MFA record so they can re-enrol with `POST /staff/mfa/enroll` (after signing in with their PIN):
+**They still have a recovery code.** They choose **Use a recovery code instead** when signing in and can keep working. Each code works once. They still need a reset to set up a new phone.
+
+**They need a reset.** Check it is really them first, by phone or in person. Then another admin opens **Staff**, picks the person, and chooses **Reset authenticator**. Their sessions and recovery codes end, and the admin gets a 48-hour link to pass on. The person needs their existing password to use it, and gets 10 new recovery codes.
+
+**The only admin lost their phone.** With a recovery code, they sign in and invite a second admin, who can then reset them. Without one, nobody in the console can help, so it takes database access. Retire the old account and create a new first admin:
 
 ```sql
+UPDATE staff_accounts SET status = 'removed' WHERE email = '<EMAIL>';
 UPDATE staff_sessions SET revoked_at = now()
-WHERE staff_id = '<STAFF_ID>' AND revoked_at IS NULL;
-DELETE FROM staff_mfa WHERE staff_id = '<STAFF_ID>';
+WHERE account_id = (SELECT id FROM staff_accounts WHERE email = '<EMAIL>') AND revoked_at IS NULL;
 ```
 
-Verify the person's identity out of band first. After this the account has no MFA, so have them enrol and verify again immediately.
+Then run `python -m mtc.cli create-admin` (see [deploy.md](./deploy.md#staff-accounts)), and add a second admin.
 
 ## 5. Paystack payment problems
 
@@ -105,11 +122,22 @@ The donor can call `GET /payments/verify/{reference}`, which confirms with Payst
 
 **Webhook returns 401.** `PAYSTACK_SECRET_KEY` does not match the key that signed the event (test versus live mix-up), or a proxy altered the body.
 
+**A transfer to an institution failed or got no answer.** The approver uses **Send again** under **Payouts**. The app first asks Paystack what happened to the last attempt. If that one went through or is still moving, nothing is sent. If Paystack cannot be reached, nothing is sent either: try again later. Do not pay by hand until the transfer is confirmed failed in the Paystack dashboard.
+
+**A transfer was reversed.** The webhook posts the money back to the ledger and the request returns to `verified`. If the institution's details are right, the approver uses **Send again**. If they need correcting, change them and ask for approval again: the change cancels the old approval.
+
+**An approval disappeared.** Something about the payout changed, and the request shows why. Check the recipient and amount, then **Ask again**. To list them:
+
+```sql
+SELECT request_id, cancelled_at, cancel_reason FROM payout_approvals
+WHERE status = 'cancelled' ORDER BY cancelled_at DESC LIMIT 25;
+```
+
 ## 6. Key rotation
 
 | Secret | Procedure |
 | :--- | :--- |
-| `JWT_SECRET` | Change and redeploy. All staff sessions become invalid; everyone signs in again. |
+| `JWT_SECRET` | Change and redeploy. Console sessions are not affected; to end those see [section 8](#8-revoke-staff-sessions). |
 | Partner keys (v2) | Issue a new key for the partner (`issue_partner_key`), have them switch, then set `revoked_at` on the old key in `partner_keys`. Several keys can be active during the overlap. |
 | `PARTNER_HMAC_KEY` | Re-sign legacy partner keys with the new key and distribute them before redeploying. |
 | `CHUI_WEBHOOK_SECRET` | Change it with Chui and in the environment at the same time. |
@@ -131,20 +159,15 @@ FROM job_runs ORDER BY id DESC LIMIT 10;
 
 ## 8. Revoke staff sessions
 
-One person:
+One person: an admin chooses **Suspend** in the console. Every session ends at once, and **Reactivate** undoes it.
 
-```sql
-UPDATE staff_sessions SET revoked_at = now()
-WHERE staff_id = '<STAFF_ID>' AND revoked_at IS NULL;
-```
-
-Everyone (rotating `JWT_SECRET` also does this):
+Everyone, including admins:
 
 ```sql
 UPDATE staff_sessions SET revoked_at = now() WHERE revoked_at IS NULL;
 ```
 
-Revoked sessions are rejected on the next request. If the PIN may be compromised, also change the matching `STAFF_*_PIN_HASH` and redeploy.
+Revoked sessions are rejected on the next request. If a password may be known to someone else, suspend the account until the person has been reached; they can then change it under **My account**.
 
 ## 9. Worker down
 

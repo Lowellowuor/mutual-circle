@@ -64,6 +64,54 @@ async def complete_ocr(
     return {"request_id": request_id, "status": "verified"}
 
 
+async def reject_ocr(
+    conn: asyncpg.Connection,
+    *,
+    request_id: str,
+    staff_id: str,
+    reason: str,
+) -> dict:
+    """Turn down a Tier 3 bill check: pending_check -> rejected."""
+    reason = reason.strip()[:500]
+    if len(reason) < 3:
+        raise OcrConflict("Rejection reason required (min 3 chars)")
+    async with conn.transaction():
+        req = await conn.fetchrow(
+            "SELECT * FROM requests WHERE id = $1 FOR UPDATE", request_id
+        )
+        if req is None:
+            raise LookupError(f"Request not found: {request_id}")
+        if req["type"] != "pool":
+            raise OcrConflict("OCR only applies to pool requests")
+        if req["status"] != "pending_check":
+            raise OcrConflict(f"Cannot reject in status '{req['status']}'")
+        await conn.execute(
+            "UPDATE requests SET status = 'rejected', updated_at = now() WHERE id = $1",
+            request_id,
+        )
+        await append_audit(
+            conn,
+            actor_role="audit",
+            actor_id=staff_id,
+            action=f"Rejected bill check for {request_id}: {reason}",
+            target_hash=req["hashed_object_id"],
+            metadata={
+                "amount_pence": req["amount_pence"],
+                "tier": req["tier"],
+                "reason": reason,
+            },
+        )
+
+    await notify(
+        conn,
+        req["token_hash"],
+        request_id,
+        "evidence_rejected",
+        {"ref": req["hashed_object_id"], "reason": reason},
+    )
+    return {"request_id": request_id, "status": "rejected", "reason": reason}
+
+
 async def list_ocr_queue(conn: asyncpg.Connection) -> list[dict]:
     rows = await conn.fetch(
         """SELECT id, category, hashed_object_id, amount_pence, tier, created_at

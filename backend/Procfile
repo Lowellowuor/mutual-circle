@@ -1,2 +1,2 @@
-web: alembic upgrade head && exec uvicorn mtc.main:app --host 0.0.0.0 --port ${PORT:-8000} --app-dir src
+web: alembic upgrade head && exec uvicorn mtc.main:app --host 0.0.0.0 --port ${PORT:-8000} --app-dir src --no-proxy-headers
 worker: exec python scripts/run_worker.py --interval 5

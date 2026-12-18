@@ -279,7 +279,7 @@ def test_checkout_email_prefers_real_email():
 
 
 def test_checkout_email_placeholder_does_not_contain_donor_hash():
-    """X-Donor-Hash is a credential; it must not be sent to Paystack."""
+    """Our id for a donor stays with us; it must not be sent to Paystack."""
     email = checkout_email("donor-k3yq9x2z", None)
     assert email.endswith("@example.com")
     assert "k3yq9x2z" not in email

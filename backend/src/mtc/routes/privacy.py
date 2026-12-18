@@ -14,6 +14,12 @@ router = APIRouter(prefix="/privacy", tags=["privacy"])
 _IN_FLIGHT_STATUSES = ("verified", "disbursing", "submitted_to_partner")
 
 
+async def _require_token(x_token: str = Header(..., alias="X-Token")) -> str:
+    if not is_valid_token_format(x_token):
+        raise HTTPException(401, "Invalid token format")
+    return x_token
+
+
 @router.get("/export")
 async def export_subject_data(
     token: str = Depends(require_requester),
@@ -151,6 +157,14 @@ async def erase_subject_data(
         # Anonymising moves the rows out of the requester's ownership, which the
         # requester policy forbids by design, so this one step is system work.
         async with system_rls_scope(conn):
+            # The account paid is often the person's own meter or admission number.
+            await conn.execute(
+                """UPDATE payout_approvals
+                   SET recipient_details = recipient_details || '{"account_number": null}'::jsonb
+                   WHERE recipient_details IS NOT NULL
+                     AND request_id IN (SELECT id FROM requests WHERE token_hash = $1)""",
+                token,
+            )
             anon_reqs = await conn.execute(
                 """UPDATE requests
                    SET token_hash = 'REDACTED',

@@ -1,4 +1,8 @@
-"""Staff authentication & TOTP MFA endpoints."""
+"""Legacy shared-ID staff login (ID + PIN), for development and test only.
+
+People sign in to the staff console with their own account instead; see
+routes/console_auth.py.
+"""
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -6,19 +10,18 @@ from pydantic import BaseModel, Field
 
 from mtc.audit.log import append_audit
 from mtc.auth.deps import get_current_session
+from mtc.auth.lockout import check_lockout, clear_failures, record_failure
 from mtc.auth.session import create_session, revoke_session
-from mtc.auth.staff import authenticate
+from mtc.auth.staff import authenticate, require_legacy_logins
 from mtc.auth.totp import (
     build_provisioning_uri,
     generate_totp_secret,
     verify_totp_code,
 )
 from mtc.db.main import get_conn
+from mtc.utils.client_ip import get_client_ip, ip_group
 
 router = APIRouter(prefix="/staff", tags=["staff"])
-
-MAX_STAFF_LOGIN_FAILURES = 5
-STAFF_LOCKOUT_MINUTES = 15
 
 
 class LoginBody(BaseModel):
@@ -32,70 +35,22 @@ class MfaVerifyBody(BaseModel):
     totp_code: str = Field(..., min_length=6, max_length=6)
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
-    return (request.client.host if request.client else "unknown")[:64]
-
-
-async def _check_lockout(conn: asyncpg.Connection, scope_key: str) -> None:
-    row = await conn.fetchrow(
-        """SELECT (locked_until IS NOT NULL AND locked_until > now()) AS is_locked
-           FROM pin_lockouts WHERE scope_key = $1""",
-        scope_key,
-    )
-    if row and row["is_locked"]:
-        raise HTTPException(
-            429, "Too many failed login attempts; account or IP temporarily locked"
-        )
-
-
-async def _record_failure(conn: asyncpg.Connection, scope_key: str) -> None:
-    await conn.execute(
-        """INSERT INTO pin_lockouts (scope_key, failed_attempts, locked_until, updated_at)
-           VALUES (
-               $1,
-               1,
-               CASE WHEN 1 >= $2 THEN now() + make_interval(mins => $3) ELSE NULL END,
-               now()
-           )
-           ON CONFLICT (scope_key) DO UPDATE
-             SET failed_attempts = CASE
-                     WHEN pin_lockouts.locked_until IS NOT NULL AND pin_lockouts.locked_until <= now() THEN 1
-                     ELSE pin_lockouts.failed_attempts + 1
-                 END,
-                 locked_until = CASE
-                     WHEN (
-                         CASE
-                             WHEN pin_lockouts.locked_until IS NOT NULL AND pin_lockouts.locked_until <= now() THEN 1
-                             ELSE pin_lockouts.failed_attempts + 1
-                         END
-                     ) >= $2 THEN now() + make_interval(mins => $3)
-                     ELSE NULL
-                 END,
-                 updated_at = now()""",
-        scope_key,
-        MAX_STAFF_LOGIN_FAILURES,
-        STAFF_LOCKOUT_MINUTES,
-    )
-
-
 @router.post("/login")
 async def login(
     body: LoginBody,
     request: Request,
     conn: asyncpg.Connection = Depends(get_conn),
 ):
-    ip_scope = f"staff_login_ip:{_client_ip(request)}"
+    require_legacy_logins()
+    ip_scope = f"staff_login_ip:{ip_group(get_client_ip(request))}"
     id_scope = f"staff_login_id:{body.staff_id.strip().upper()}"
-    await _check_lockout(conn, ip_scope)
-    await _check_lockout(conn, id_scope)
+    await check_lockout(conn, ip_scope)
+    await check_lockout(conn, id_scope)
 
     cred = await authenticate(conn, body.role, body.staff_id, body.pin)
     if cred is None:
-        await _record_failure(conn, ip_scope)
-        await _record_failure(conn, id_scope)
+        await record_failure(conn, ip_scope)
+        await record_failure(conn, id_scope)
         raise HTTPException(401, "Invalid credentials")
 
     mfa_row = await conn.fetchrow(
@@ -105,7 +60,7 @@ async def login(
     mfa_verified = False
     if mfa_row and mfa_row["enabled"]:
         if not body.totp_code:
-            await _record_failure(conn, id_scope)
+            await record_failure(conn, id_scope)
             raise HTTPException(401, "MFA code required")
         matched_step = verify_totp_code(
             mfa_row["totp_secret"],
@@ -113,7 +68,7 @@ async def login(
             last_used_step=mfa_row["last_used_step"],
         )
         if matched_step is None:
-            await _record_failure(conn, id_scope)
+            await record_failure(conn, id_scope)
             raise HTTPException(401, "Invalid or replayed MFA code")
         await conn.execute(
             "UPDATE staff_mfa SET last_used_step = $2 WHERE staff_id = $1",
@@ -122,10 +77,7 @@ async def login(
         )
         mfa_verified = True
 
-    await conn.execute(
-        "DELETE FROM pin_lockouts WHERE scope_key = ANY($1::text[])",
-        [ip_scope, id_scope],
-    )
+    await clear_failures(conn, ip_scope, id_scope)
 
     session = await create_session(
         conn, staff_id=cred.staff_id, role=cred.role, mfa_verified=mfa_verified
@@ -146,6 +98,7 @@ async def mfa_enroll(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Generate a new TOTP secret for the authenticated staff member (pending verification)."""
+    require_legacy_logins()
     staff_id = session["staff_id"]
     existing = await conn.fetchrow(
         "SELECT enabled FROM staff_mfa WHERE staff_id = $1", staff_id
@@ -179,6 +132,7 @@ async def mfa_verify(
     conn: asyncpg.Connection = Depends(get_conn),
 ):
     """Confirm TOTP setup with a valid 6-digit code and activate MFA enforcement."""
+    require_legacy_logins()
     staff_id = session["staff_id"]
     row = await conn.fetchrow(
         "SELECT totp_secret, last_used_step FROM staff_mfa WHERE staff_id = $1",

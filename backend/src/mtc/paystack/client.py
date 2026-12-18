@@ -29,6 +29,10 @@ class PaystackError(RuntimeError):
         self.status_code = status_code
 
 
+class PaystackNotConfigured(PaystackError):
+    """No secret key, so nothing was sent."""
+
+
 def placeholder_email(donor_id: str) -> str:
     """Paystack requires an email. Donors are anonymous, so mint one."""
     safe = re.sub(r"[^a-z0-9-]", "", donor_id.lower())[:48] or "anonymous"
@@ -43,7 +47,7 @@ def is_plausible_email(value: str | None) -> bool:
 
 def _headers() -> dict[str, str]:
     if not settings.paystack_secret_key:
-        raise PaystackError("PAYSTACK_SECRET_KEY is not configured")
+        raise PaystackNotConfigured("PAYSTACK_SECRET_KEY is not configured")
     return {
         "Authorization": f"Bearer {settings.paystack_secret_key}",
         "Content-Type": "application/json",
@@ -234,8 +238,13 @@ async def initiate_transfer(
     reference: str,
     reason: str,
     currency: str | None = None,
+    account_reference: str | None = None,
 ) -> dict[str, Any]:
-    """Initiate an outbound Paystack Transfer from balance to a verified institutional recipient."""
+    """Initiate an outbound Paystack Transfer from balance to a verified institutional recipient.
+
+    ``account_reference`` is the account number typed at a paybill (a meter or
+    admission number). Paystack requires it for M-PESA paybills.
+    """
     if amount_minor <= 0:
         raise ValueError("amount_minor must be > 0")
     payload = {
@@ -246,6 +255,8 @@ async def initiate_transfer(
         "reason": reason[:100],
         "currency": (currency or settings.paystack_currency).upper(),
     }
+    if account_reference:
+        payload["account_reference"] = account_reference
     try:
         async with _client() as client:
             resp = await client.post("/transfer", json=payload, headers=_headers())
@@ -259,6 +270,33 @@ async def initiate_transfer(
         "reference": data.get("reference") or reference,
         "status": data.get("status") or "pending",
     }
+
+
+async def verify_transfer(reference: str) -> str | None:
+    """What Paystack knows about a transfer: its status, or None if it has none.
+
+    Raises PaystackError when Paystack gives no clear answer. None covers both
+    400 and 404, so send again only with the same reference: Paystack refuses a
+    repeat, whereas a new reference would be a second payment.
+    """
+    try:
+        async with _client() as client:
+            resp = await client.get(
+                f"/transfer/verify/{quote(reference, safe='')}", headers=_headers()
+            )
+    except httpx.HTTPError as exc:
+        raise PaystackError(
+            f"Paystack transfer verify: network error ({type(exc).__name__})"
+        ) from exc
+    if resp.status_code in (400, 404):
+        return None
+    data = _unwrap(resp, "transfer verify")
+    status = data.get("status") if isinstance(data, dict) else None
+    if not isinstance(status, str) or not status:
+        raise PaystackError(
+            "Paystack transfer verify: reply has no status", resp.status_code
+        )
+    return status.lower()
 
 
 async def get_balance() -> list[dict[str, Any]]:

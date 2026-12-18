@@ -1,17 +1,25 @@
-"""Staff Management APIs. Audit role only."""
+"""Legacy ID + PIN staff records. Development and test only.
+
+Real accounts are managed by an admin through routes/console_staff.py.
+"""
 import logging
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from mtc.audit.log import append_audit
 from mtc.auth import staff_db
 from mtc.auth.deps import require_role
-from mtc.auth.staff import hash_pin
+from mtc.auth.staff import hash_pin, require_legacy_logins
 from mtc.db.main import get_conn
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/admin/staff", tags=["admin-staff"])
+router = APIRouter(
+    prefix="/admin/staff",
+    tags=["admin-staff"],
+    dependencies=[Depends(require_legacy_logins)],
+)
 require_audit = require_role("audit")
 
 class CreateStaffBody(BaseModel):
@@ -61,6 +69,12 @@ async def create_staff(
         role=body.role, 
         pin_hash=hash_pin(body.pin)
     )
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Created legacy staff record {row['staff_id']}",
+    )
     logger.info(f"Staff created: {row['staff_id']} by {session['staff_id']}")
     return {"id": str(row["id"]), "staff_id": row["staff_id"]}
 
@@ -83,6 +97,12 @@ async def update_staff(
         name=body.name,
         pin_hash=pin_hash,
         active=body.active,
+    )
+    await append_audit(
+        conn,
+        actor_role=session["role"],
+        actor_id=session["staff_id"],
+        action=f"Updated legacy staff record {row['staff_id']}",
     )
     logger.warning(f"Staff updated: {staff_id} by {session['staff_id']}")
     return {"status": "updated"}

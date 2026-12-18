@@ -83,14 +83,16 @@ async def test_odpc_subject_export_and_erasure_lifecycle(client, clean_p9):
 
 
 @pytest.mark.asyncio
-async def test_odpc_erasure_blocked_while_request_in_flight(client, clean_p9):
+@pytest.mark.parametrize("status", ["verified", "disbursing", "submitted_to_partner"])
+async def test_odpc_erasure_blocked_while_request_in_flight(client, clean_p9, status):
     pool = await get_pool()
     tok = issue_token("+254700888111")
     async with pool.acquire() as conn:
         await conn.execute(
             """INSERT INTO requests (token_hash, type, category, amount_pence, tier, status)
-               VALUES ($1, 'pool', 'utility', 50000, 1, 'verified')""",
+               VALUES ($1, 'pool', 'utility', 50000, 1, $2)""",
             tok,
+            status,
         )
 
     res = await client.post("/privacy/erase", headers={"X-Token": tok})

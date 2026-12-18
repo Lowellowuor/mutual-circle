@@ -12,6 +12,7 @@ from httpx import ASGITransport, AsyncClient
 
 from mtc.db.main import get_pool
 from mtc.main import app
+from tests.payout_helpers import approved
 
 
 @pytest_asyncio.fixture
@@ -132,15 +133,7 @@ async def test_confirm_payment_sends_sms_and_fulfils(client, clean_db):
     # Seed dual approval so the new gate passes
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute(
-            """INSERT INTO payout_approvals
-               (request_id, requested_by, amount_pence, recipient,
-                approved_by, approved_at, status)
-               SELECT id, 'TEST-SETUP', amount_pence, '',
-                      'FULF-08', now(), 'approved'
-               FROM requests WHERE id = $1""",
-            rid,
-        )
+        await approved(conn, rid, method="kplc_token", by="TEST-SETUP")
 
     with patch("mtc.routes.institutional.send_sms", new_callable=AsyncMock) as sms_mock:
         sms_mock.return_value = {"ok": True, "message_id": "ATXid_test_1"}
@@ -263,15 +256,7 @@ async def test_confirm_payment_sms_failure_does_not_rollback(client, clean_db):
     # Seed dual approval so the new gate passes
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute(
-            """INSERT INTO payout_approvals
-               (request_id, requested_by, amount_pence, recipient,
-                approved_by, approved_at, status)
-               SELECT id, 'TEST-SETUP', amount_pence, '',
-                      'FULF-08', now(), 'approved'
-               FROM requests WHERE id = $1""",
-            rid,
-        )
+        await approved(conn, rid, method="kplc_token", by="TEST-SETUP")
 
     with patch("mtc.routes.institutional.send_sms", new_callable=AsyncMock) as sms_mock:
         sms_mock.side_effect = RuntimeError("AT is down")
