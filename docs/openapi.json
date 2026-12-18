@@ -320,6 +320,47 @@
         "title": "ConfirmPaymentBody",
         "type": "object"
       },
+      "CreatePartnerBody": {
+        "properties": {
+          "contact_email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Email"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "partner_id": {
+            "maxLength": 40,
+            "minLength": 2,
+            "pattern": "^[A-Z0-9_-]+$",
+            "title": "Partner Id",
+            "type": "string"
+          },
+          "type": {
+            "pattern": "^(retail|locker|institution)$",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "partner_id",
+          "name",
+          "type"
+        ],
+        "title": "CreatePartnerBody",
+        "type": "object"
+      },
       "CreateStaffBody": {
         "properties": {
           "name": {
@@ -355,6 +396,68 @@
         "title": "CreateStaffBody",
         "type": "object"
       },
+      "DeliveryReportBody": {
+        "properties": {
+          "failureReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failurereason"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "networkCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Networkcode"
+          },
+          "phoneNumber": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phonenumber"
+          },
+          "retryCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retrycount"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ],
+        "title": "DeliveryReportBody",
+        "type": "object"
+      },
       "DonateBody": {
         "properties": {
           "amount_pence": {
@@ -378,6 +481,44 @@
           "amount_pence"
         ],
         "title": "DonateBody",
+        "type": "object"
+      },
+      "DonorPhoneBody": {
+        "properties": {
+          "phone": {
+            "maxLength": 20,
+            "minLength": 10,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "DonorPhoneBody",
+        "type": "object"
+      },
+      "DonorVerifyBody": {
+        "properties": {
+          "code": {
+            "maxLength": 6,
+            "minLength": 6,
+            "pattern": "^\\d{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 20,
+            "minLength": 10,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "code"
+        ],
+        "title": "DonorVerifyBody",
         "type": "object"
       },
       "FollowupBody": {
@@ -909,6 +1050,19 @@
         "title": "RedeemBody",
         "type": "object"
       },
+      "RefundBody": {
+        "properties": {
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference"
+        ],
+        "title": "RefundBody",
+        "type": "object"
+      },
       "RejectBody": {
         "properties": {
           "reason": {
@@ -941,6 +1095,17 @@
       },
       "RequestBody": {
         "properties": {
+          "institution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution Id"
+          },
           "note": {
             "default": "",
             "maxLength": 500,
@@ -1030,6 +1195,48 @@
         "title": "TokenResponse",
         "type": "object"
       },
+      "UpdatePartnerBody": {
+        "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "contact_email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Email"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "UpdatePartnerBody",
+        "type": "object"
+      },
       "UpdateStaffBody": {
         "properties": {
           "active": {
@@ -1115,6 +1322,11 @@
       }
     },
     "securitySchemes": {
+      "DonorSessionAuth": {
+        "in": "header",
+        "name": "X-Donor-Session",
+        "type": "apiKey"
+      },
       "PartnerHmacAuth": {
         "in": "header",
         "name": "X-Partner-Signature",
@@ -1581,6 +1793,355 @@
         ]
       }
     },
+    "/admin/partners": {
+      "get": {
+        "description": "List all partners with key status.",
+        "operationId": "list_partners_admin_partners_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Partners",
+        "tags": [
+          "admin-partners"
+        ]
+      },
+      "post": {
+        "description": "Create a partner and issue their first v2 HMAC key.\n\nThe returned secret_material is shown ONCE and cannot be retrieved again.",
+        "operationId": "create_partner_admin_partners_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePartnerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Partner",
+        "tags": [
+          "admin-partners"
+        ]
+      }
+    },
+    "/admin/partners/{partner_id}": {
+      "patch": {
+        "operationId": "update_partner_admin_partners__partner_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePartnerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Partner",
+        "tags": [
+          "admin-partners"
+        ]
+      }
+    },
+    "/admin/partners/{partner_id}/keys": {
+      "get": {
+        "description": "List all keys for a partner. Secret material is NEVER returned.",
+        "operationId": "list_partner_keys_admin_partners__partner_id__keys_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Partner Keys",
+        "tags": [
+          "admin-partners"
+        ]
+      }
+    },
+    "/admin/partners/{partner_id}/revoke": {
+      "post": {
+        "description": "Deactivate a partner and revoke all their keys immediately.",
+        "operationId": "revoke_partner_admin_partners__partner_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Partner",
+        "tags": [
+          "admin-partners"
+        ]
+      }
+    },
+    "/admin/partners/{partner_id}/rotate": {
+      "post": {
+        "description": "Issue a new key and set old keys to expire in ROTATION_GRACE_DAYS days.\n\nOld keys continue to work during the grace window so the partner can\ndeploy the new key without downtime. After the window, old keys auto-reject.",
+        "operationId": "rotate_partner_key_admin_partners__partner_id__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "partner_id",
+            "required": true,
+            "schema": {
+              "title": "Partner Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Partner Key",
+        "tags": [
+          "admin-partners"
+        ]
+      }
+    },
+    "/admin/payments/refund": {
+      "post": {
+        "operationId": "process_refund_admin_payments_refund_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Process Refund",
+        "tags": [
+          "admin-finance"
+        ]
+      }
+    },
     "/admin/payouts/pending": {
       "get": {
         "operationId": "list_pending_payouts_admin_payouts_pending_get",
@@ -1672,7 +2233,6 @@
     },
     "/admin/payouts/{request_id}/approve": {
       "post": {
-        "description": "Second party: approve and dispatch the payout in one atomic step.",
         "operationId": "approve_payout_admin_payouts__request_id__approve_post",
         "parameters": [
           {
@@ -1715,6 +2275,55 @@
           }
         },
         "summary": "Approve Payout",
+        "tags": [
+          "admin-payouts"
+        ]
+      }
+    },
+    "/admin/payouts/{request_id}/approve-and-disburse": {
+      "post": {
+        "operationId": "approve_and_disburse_admin_payouts__request_id__approve_and_disburse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve And Disburse",
         "tags": [
           "admin-payouts"
         ]
@@ -1781,7 +2390,6 @@
     },
     "/admin/payouts/{request_id}/request": {
       "post": {
-        "description": "First party: request payout approval for a verified request.",
         "operationId": "request_payout_approval_admin_payouts__request_id__request_post",
         "parameters": [
           {
@@ -1836,6 +2444,46 @@
         "summary": "Request Payout Approval",
         "tags": [
           "admin-payouts"
+        ]
+      }
+    },
+    "/admin/reconcile/export": {
+      "get": {
+        "operationId": "export_reconciliation_admin_reconcile_export_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Reconciliation",
+        "tags": [
+          "admin-finance"
         ]
       }
     },
@@ -4364,10 +5012,10 @@
           },
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -4576,10 +5224,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -4676,10 +5324,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -4774,10 +5422,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -4910,10 +5558,10 @@
           },
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -5018,6 +5666,304 @@
         "summary": "Pay Donation",
         "tags": [
           "donors"
+        ]
+      }
+    },
+    "/api/v1/donor-auth/logout": {
+      "post": {
+        "operationId": "logout_donor_api_v1_donor_auth_logout_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Donor-Session",
+            "required": true,
+            "schema": {
+              "title": "X-Donor-Session",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Logout Donor",
+        "tags": [
+          "donor-auth"
+        ]
+      }
+    },
+    "/api/v1/donor-auth/otp/request": {
+      "post": {
+        "operationId": "request_donor_otp_api_v1_donor_auth_otp_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DonorPhoneBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Request Donor Otp",
+        "tags": [
+          "donor-auth"
+        ]
+      }
+    },
+    "/api/v1/donor-auth/otp/verify": {
+      "post": {
+        "operationId": "verify_donor_otp_api_v1_donor_auth_otp_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DonorVerifyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Insufficient role permissions"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "State conflict or duplicate settlement"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Validation error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit or PIN lockout active"
+          }
+        },
+        "summary": "Verify Donor Otp",
+        "tags": [
+          "donor-auth"
         ]
       }
     },
@@ -8670,10 +9616,10 @@
           },
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -8893,10 +9839,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -9003,10 +9949,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -9129,10 +10075,10 @@
           },
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -12478,7 +13424,7 @@
     },
     "/api/v1/tokens/otp/verify": {
       "post": {
-        "description": "Verify the 6-digit SMS OTP and return the anonymous requester X-Token.",
+        "description": "Verify the 6-digit SMS OTP and return the anonymous requester X-Token.\n\nFailure-status pattern: the attempts increment happens INSIDE the\ntransaction and must COMMIT. If we raised HTTPException inside the\ntransaction, the increment would roll back \u2014 that was the bug that\nmade N wrong attempts look like 0.",
         "operationId": "verify_token_otp_api_v1_tokens_otp_verify_post",
         "requestBody": {
           "content": {
@@ -13019,6 +13965,56 @@
         ]
       }
     },
+    "/audit/evidence/{request_id}/signed-url": {
+      "get": {
+        "description": "Mint a short-lived URL for viewing evidence stored in S3.\n\nReturns 404 if the request has no evidence, or if evidence is stored\nlocally (legacy path - use the existing local viewer instead).\nReturns 500 if the storage backend is misconfigured.",
+        "operationId": "get_evidence_signed_url_audit_evidence__request_id__signed_url_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": true,
+            "schema": {
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Evidence Signed Url",
+        "tags": [
+          "audit-evidence"
+        ]
+      }
+    },
     "/audit/export.csv": {
       "get": {
         "operationId": "export_csv_audit_export_csv_get",
@@ -13444,10 +14440,10 @@
           },
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -13536,10 +14532,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -13576,10 +14572,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -13614,10 +14610,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -13690,10 +14686,10 @@
           },
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -15626,10 +16622,10 @@
           },
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -15729,10 +16725,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -15779,10 +16775,10 @@
         "parameters": [
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -15845,10 +16841,10 @@
           },
           {
             "in": "header",
-            "name": "X-Donor-Hash",
+            "name": "X-Donor-Session",
             "required": true,
             "schema": {
-              "title": "X-Donor-Hash",
+              "title": "X-Donor-Session",
               "type": "string"
             }
           }
@@ -17320,7 +18316,7 @@
     },
     "/tokens/otp/verify": {
       "post": {
-        "description": "Verify the 6-digit SMS OTP and return the anonymous requester X-Token.",
+        "description": "Verify the 6-digit SMS OTP and return the anonymous requester X-Token.\n\nFailure-status pattern: the attempts increment happens INSIDE the\ntransaction and must COMMIT. If we raised HTTPException inside the\ntransaction, the increment would roll back \u2014 that was the bug that\nmade N wrong attempts look like 0.",
         "operationId": "verify_token_otp_tokens_otp_verify_post",
         "requestBody": {
           "content": {
@@ -17479,6 +18475,56 @@
           }
         },
         "summary": "Chui Collection Webhook",
+        "tags": [
+          "webhooks"
+        ]
+      }
+    },
+    "/webhooks/sms-delivery": {
+      "post": {
+        "operationId": "sms_delivery_webhook_webhooks_sms_delivery_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-At-Webhook-Secret",
+            "required": false,
+            "schema": {
+              "title": "X-At-Webhook-Secret",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeliveryReportBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sms Delivery Webhook",
         "tags": [
           "webhooks"
         ]
