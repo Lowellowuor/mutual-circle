@@ -1,4 +1,4 @@
-"""Aggregate stats — driven entirely by database state.
+"""Aggregate stats Ã¢â‚¬â€ driven entirely by database state.
 
 Every number here is computed from real tables. If the ledger is empty,
 returns zeros. If donations exist, sums reflect them. No mocks.
@@ -9,7 +9,7 @@ returned by ``GET /stats/donated`` to a signed-in donor or audit staff.
 """
 
 import asyncpg
-from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
 from mtc.auth.deps import get_current_session, require_role
 from mtc.auth.donor import require_donor_session
@@ -22,6 +22,7 @@ DONATED_TOTAL_STAFF_ROLE = "audit"
 
 
 async def require_donor_or_staff(
+    request: Request,
     x_donor_session: str | None = Header(None, alias="X-Donor-Session"),
     authorization: str | None = Header(None, alias="Authorization"),
     conn: asyncpg.Connection = Depends(get_conn),
@@ -35,7 +36,7 @@ async def require_donor_or_staff(
         await require_donor_session(x_donor_session=x_donor_session, conn=conn)
         return "donor"
     if authorization:
-        session = await get_current_session(authorization=authorization, conn=conn)
+        session = await get_current_session(request=request, authorization=authorization, conn=conn)
         await require_role(DONATED_TOTAL_STAFF_ROLE)(session=session)
         return "staff"
     raise HTTPException(401, "Sign in as a donor or staff member to see this figure")

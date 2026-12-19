@@ -14,11 +14,6 @@ router = APIRouter(prefix="/privacy", tags=["privacy"])
 _IN_FLIGHT_STATUSES = ("verified", "disbursing", "submitted_to_partner")
 
 
-async def _require_token(x_token: str = Header(..., alias="X-Token")) -> str:
-    if not is_valid_token_format(x_token):
-        raise HTTPException(401, "Invalid token format")
-    return x_token
-
 
 @router.get("/export")
 async def export_subject_data(

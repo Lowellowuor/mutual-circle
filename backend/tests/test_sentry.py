@@ -159,8 +159,16 @@ def test_a_worker_crash_is_reported_before_the_process_ends(tmp_path):
     class FakeSentry(BaseHTTPRequestHandler):
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"]))
-            if self.headers.get("Content-Encoding") == "gzip":
+            enc = (self.headers.get("Content-Encoding") or "").lower()
+            print(f"Sentry POST: Content-Encoding={enc!r} len={len(body)}", file=sys.stderr)
+            if "gzip" in enc:
                 body = gzip.decompress(body)
+            elif "br" in enc or "brotli" in enc:
+                import brotli
+                body = brotli.decompress(body)
+            elif "deflate" in enc:
+                import zlib
+                body = zlib.decompress(body)
             received.append(body)
             self.send_response(200)
             self.end_headers()

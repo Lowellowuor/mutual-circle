@@ -144,7 +144,7 @@ async def test_one_phone_is_one_requester_however_it_is_typed():
     phone = "+254711556677"
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute("DELETE FROM requesters WHERE phone_hash = $1", hash_phone(phone))
+        await conn.execute("DELETE FROM requesters WHERE phone_hash = $1 OR token_hash = $2", hash_phone(phone), issue_token(phone))
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         replies = [
@@ -164,4 +164,4 @@ async def test_one_phone_is_one_requester_however_it_is_typed():
         assert again.json()["token"] == "aaaabbbbccccdddd"
 
     async with pool.acquire() as conn:
-        await conn.execute("DELETE FROM requesters WHERE phone_hash = $1", hash_phone(phone))
+        await conn.execute("DELETE FROM requesters WHERE phone_hash = $1 OR token_hash = $2", hash_phone(phone), issue_token(phone))

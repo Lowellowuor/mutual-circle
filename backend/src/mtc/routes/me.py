@@ -67,14 +67,14 @@ async def _limit_ip(conn: asyncpg.Connection, request: Request, endpoint: str) -
 
 
 def _masked(phone_encrypted: str | None) -> str:
-    """+254 712 ••• 678. The full number never leaves the server."""
+    """+254 712 *** 678. The full number never leaves the server."""
     if not phone_encrypted:
         return ""
     try:
         digits = kenyan_mobile(decrypt_phone(phone_encrypted))
     except (ValueError, HTTPException):
         return ""
-    return f"+254 {digits[4:7]} ••• {digits[-3:]}"
+    return f"+254 {digits[4:7]} *** {digits[-3:]}"
 
 
 async def _profile(conn: asyncpg.Connection, token_hash: str) -> dict:

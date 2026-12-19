@@ -1,6 +1,7 @@
 """Public routes -- OTP-verified requester token issuance."""
 
 import logging
+from datetime import UTC, datetime, timedelta
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -18,7 +19,7 @@ from mtc.auth.phone_codes import (
 from mtc.config import settings
 from mtc.crypto import encrypt_phone, hash_phone, international
 from mtc.db.main import get_conn
-from mtc.tokens.hmac import issue_token
+from mtc.tokens.hmac import resolve_requester_token
 from mtc.utils.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
@@ -56,10 +57,9 @@ async def _upsert_requester_and_issue(conn: asyncpg.Connection, phone: str) -> s
 
     Someone already registered keeps the token they have.
     """
+    phone = kenyan_mobile(phone)
     phone_hash = hash_phone(phone)
-    token = await conn.fetchval(
-        "SELECT token_hash FROM requesters WHERE phone_hash = $1", phone_hash
-    ) or issue_token(international(phone))
+    token = await resolve_requester_token(conn, phone)
     await conn.execute(
         """
         INSERT INTO requesters (token_hash, phone_encrypted, phone_hash)
