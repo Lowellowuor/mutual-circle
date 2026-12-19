@@ -10,11 +10,11 @@ from mtc.routes.admin_payouts import router as admin_payouts_router
 from mtc.routes.admin_staff import router as admin_staff_router
 from mtc.routes.audit import router as audit_router
 from mtc.routes.campaigns import router as campaigns_router
-from mtc.routes.donor_account import router as donor_account_router
 from mtc.routes.console_auth import router as console_auth_router
 from mtc.routes.console_staff import router as console_staff_router
 from mtc.routes.console_work import router as console_work_router
 from mtc.routes.delivery_reports import router as delivery_reports_router
+from mtc.routes.donor_account import router as donor_account_router
 from mtc.routes.donor_auth import router as donor_auth_router
 from mtc.routes.donors import router as donors_router
 from mtc.routes.enrolment import router as enrolment_router

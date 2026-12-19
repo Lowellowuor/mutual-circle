@@ -1,13 +1,12 @@
 """Public routes -- OTP-verified requester token issuance."""
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 
 import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from mtc.auth.requester import allow_derived_token, start_session
 from mtc.auth.phone_codes import (
     CODE_MINUTES,
     REQUESTER,
@@ -16,8 +15,9 @@ from mtc.auth.phone_codes import (
     send_code,
     use_code,
 )
+from mtc.auth.requester import allow_derived_token, start_session
 from mtc.config import settings
-from mtc.crypto import encrypt_phone, hash_phone, international
+from mtc.crypto import encrypt_phone, hash_phone
 from mtc.db.main import get_conn
 from mtc.tokens.hmac import resolve_requester_token
 from mtc.utils.client_ip import get_client_ip
