@@ -1,4 +1,4 @@
-﻿"""SMS Webhook for Africa's Talking - Menu-Driven State Machine."""
+"""SMS Webhook for Africa's Talking - Menu-Driven State Machine."""
 
 import json
 import logging
@@ -31,7 +31,7 @@ class SMSReplyResponse(Response):
     def render(self, content: Any) -> bytes:
         if isinstance(content, dict) and "reply" in content:
             return str(content["reply"]).encode("utf-8")
-        if isinstance(content, (bytes, memoryview)):
+        if isinstance(content, bytes):
             return content
         return str(content).encode("utf-8")
 
