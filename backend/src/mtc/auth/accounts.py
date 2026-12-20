@@ -9,7 +9,7 @@ import secrets
 import asyncpg
 
 from mtc.audit.log import append_audit
-from mtc.auth import console_session, recovery_codes
+from mtc.auth import console_session, recovery_codes, sms_codes
 from mtc.auth.passwords_policy import password_problem
 from mtc.auth.totp import build_provisioning_uri, generate_totp_secret, verify_totp_code
 from mtc.config import settings
@@ -376,6 +376,7 @@ async def authenticate(
     password: str,
     totp_code: str | None,
     recovery_code: str | None = None,
+    sms_code: str | None = None,
 ) -> asyncpg.Record | None:
     """Password plus an authenticator code or a recovery code, or nothing.
 
@@ -416,6 +417,8 @@ async def authenticate(
         accepted = False
     elif recovery_code is not None:
         accepted = await recovery_codes.use(conn, str(current["id"]), recovery_code)
+    elif sms_code is not None:
+        accepted = await sms_codes.use(conn, str(current["id"]), sms_code)
     else:
         accepted = await _use_totp(conn, current, totp_code or "")
     if not accepted:

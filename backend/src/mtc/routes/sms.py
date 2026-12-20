@@ -1,34 +1,46 @@
-"""SMS Webhook for Africa's Talking - Menu-Driven State Machine."""
+﻿"""SMS Webhook for Africa's Talking - Menu-Driven State Machine."""
 
 import json
 import logging
 from typing import Any
 
 import asyncpg
-from fastapi import APIRouter, Depends, Form
+from fastapi import APIRouter, BackgroundTasks, Depends, Form
+from fastapi.responses import Response
 
+from mtc.config import settings
 from mtc.crypto import encrypt_phone, hash_phone
 from mtc.db.main import get_conn
 from mtc.db.rls import requester_rls_scope
 from mtc.money import kes_to_pence
 from mtc.requests_.pool import create_pool
 from mtc.requests_.swap import create_swap
+from mtc.sms.service import send_sms
 from mtc.sms.webhook_guard import mask_phone, verify_at_webhook
 from mtc.tokens.hmac import resolve_requester_token
 
 logger = logging.getLogger(__name__)
+
+class SMSReplyResponse(Response):
+    """Africa's Talking SMS callback expects the reply as plain text in
+    the response body. The handler returns {"reply": str} — this unwraps
+    it so AT forwards a clean message back to the sender."""
+
+    media_type = "text/plain"
+
+    def render(self, content: Any) -> bytes:
+        if isinstance(content, dict) and "reply" in content:
+            return str(content["reply"]).encode("utf-8")
+        if isinstance(content, (bytes, memoryview)):
+            return content
+        return str(content).encode("utf-8")
+
 router = APIRouter(
     prefix="/sms", tags=["sms"], dependencies=[Depends(verify_at_webhook)]
 )
 
 
-@router.post("")
-async def sms_inbound(
-    from_: str = Form(..., alias="from"),
-    text: str = Form(...),
-    conn: asyncpg.Connection = Depends(get_conn),
-):
-    """Stateful SMS menu. Users reply with numbers to navigate."""
+async def _handle_sms(from_: str, text: str, conn: asyncpg.Connection):
     logger.info("SMS received from %s (len=%d)", mask_phone(from_), len(text))
 
     token = await resolve_requester_token(conn, from_)
@@ -266,3 +278,28 @@ async def sms_inbound(
     # Fallback
     await clear_state()
     return {"reply": "Session expired. Reply MENU to start over."}
+
+
+async def _send_reply(phone: str, reply: str) -> None:
+    try:
+        res = await send_sms(phone=phone, message=reply)
+        logger.info("SMS reply sent ok=%s status=%s", res.get("ok"), res.get("status"))
+    except Exception as exc:
+        logger.warning("SMS reply send failed: %s", type(exc).__name__)
+
+
+@router.post("", response_class=SMSReplyResponse)
+async def sms_inbound(
+    background: BackgroundTasks,
+    from_: str = Form(..., alias="from"),
+    text: str = Form(...),
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    result = await _handle_sms(from_, text, conn)
+    # Dev only: the AT sandbox simulator shows API-sent messages, not callback bodies.
+    # In production AT forwards the response body itself, so this would double-send.
+    if settings.environment == "development" and isinstance(result, dict):
+        background.add_task(_send_reply, from_, result["reply"])
+    return result
+
+

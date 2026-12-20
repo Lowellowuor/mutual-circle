@@ -1,5 +1,6 @@
 """Staff console: sign-in, invitation links and "my account"."""
 
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Self, TypeVar
 from uuid import UUID
@@ -9,10 +10,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, model_validator
 
 from mtc.audit.log import append_audit
-from mtc.auth import accounts, console_session, recovery_codes
+from mtc.auth import accounts, console_session, recovery_codes, sms_codes
 from mtc.auth.deps import check_origin, get_console_session
 from mtc.auth.lockout import check_lockout, clear_failures, record_failure
 from mtc.db.main import get_conn
+from mtc.passwords import hash_secret, verify_secret
+from mtc.sms.service import send_sms
 from mtc.utils.client_ip import get_client_ip, ip_group
 
 router = APIRouter(
@@ -47,11 +50,13 @@ class LoginBody(BaseModel):
     password: Password
     totp_code: TotpCode | None = None
     recovery_code: str | None = Field(None, min_length=8, max_length=40)
+    sms_code: TotpCode | None = None
 
     @model_validator(mode="after")
     def _one_second_factor(self) -> Self:
-        if (self.totp_code is None) == (self.recovery_code is None):
-            raise ValueError("Send an authenticator code or a recovery code")
+        given = [self.totp_code, self.recovery_code, self.sms_code]
+        if sum(v is not None for v in given) != 1:
+            raise ValueError("Send one sign-in code")
         return self
 
 
@@ -74,7 +79,12 @@ async def login(
     session: dict | None = None
     async with conn.transaction():
         account = await accounts.authenticate(
-            conn, body.identifier, body.password, body.totp_code, body.recovery_code
+            conn,
+            body.identifier,
+            body.password,
+            body.totp_code,
+            body.recovery_code,
+            sms_code=body.sms_code,
         )
         if account is not None:
             cookie = await console_session.create(
@@ -340,3 +350,53 @@ async def sign_out_sessions(
     if body.include_current:
         console_session.clear_cookie(response)
     return {"ok": True, "sessions_ended": ended}
+
+logger = logging.getLogger(__name__)
+
+
+class SmsCodeBody(BaseModel):
+    identifier: str = Field(..., min_length=3, max_length=254)
+    password: Password
+
+
+@router.post("/auth/sms-code")
+async def request_sms_code(
+    body: SmsCodeBody,
+    request: Request,
+    conn: asyncpg.Connection = Depends(get_conn),
+):
+    """Text a sign-in code to the account's phone. The answer never says whether it worked."""
+    ip = get_client_ip(request)
+    scopes = (
+        f"console_login_ip:{ip_group(ip)}",
+        f"console_login_id:{accounts.lockout_name(body.identifier)}",
+    )
+    for scope in scopes:
+        await check_lockout(conn, scope)
+    account = await conn.fetchrow(
+        """SELECT id, phone, password_hash, status, totp_enabled FROM staff_accounts
+           WHERE (lower(email) = $1 OR phone = $1) AND status <> 'removed'""",
+        accounts._identifier(body.identifier),
+    )
+    password_ok = False
+    if account is None or not account["password_hash"]:
+        await verify_secret(body.password, await hash_secret("not-a-real-password"))
+    else:
+        password_ok = await verify_secret(body.password, account["password_hash"])
+    if not password_ok:
+        for scope in scopes:
+            await record_failure(conn, scope)
+        return {"ok": True}
+    if account["status"] == "active" and account["totp_enabled"] and account["phone"]:
+        async with conn.transaction():
+            code = await sms_codes.issue(conn, str(account["id"]))
+        if code:
+            try:
+                await send_sms(
+                    phone=account["phone"],
+                    message=f"Mutual Circle staff sign-in code: {code}. Expires in {sms_codes.TTL_MINUTES} minutes. Do not share it.",
+                )
+            except Exception as exc:
+                logger.warning("Staff SMS code not sent: %s", type(exc).__name__)
+    return {"ok": True}
+
