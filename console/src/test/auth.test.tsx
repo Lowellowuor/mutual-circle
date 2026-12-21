@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+﻿import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from '../App';
@@ -8,16 +8,17 @@ const NO_SESSION = { 'GET /console/auth/session': refused(401, 'Sign in again') 
 
 async function typeDetails() {
   const user = userEvent.setup();
-  await user.type(await screen.findByLabelText('Email or phone'), ' wanjiru@example.org ');
+  await user.type(await screen.findByLabelText('Phone number or email'), ' wanjiru@example.org ');
   await user.type(screen.getByLabelText('Password'), 'Correct-horse-9-battery');
-  await user.click(screen.getByRole('button', { name: 'Continue' }));
-  await user.type(await screen.findByLabelText('Authenticator code'), '12a3456');
+  await user.click(screen.getByRole('button', { name: 'Send SMS code' }));
+  await user.type(await screen.findByLabelText('Authenticator code'), '123456');
   return user;
 }
 
 describe('sign in', () => {
   it('sends the password and code together, then opens the console', async () => {
-    const { calls } = fakeServer({ ...NO_SESSION, 'POST /console/auth/login': signedIn('audit'), 'GET /console/home': { body: {} } });
+    const { calls } = fakeServer({ ...NO_SESSION, 'POST /console/auth/sms-code': { body: { ok: true } },
+      'POST /console/auth/login': signedIn('audit'), 'GET /console/home': { body: {} } });
     render(<App />);
     const user = await typeDetails();
     expect(calls.some((c) => c.path === '/console/auth/login')).toBe(false);
@@ -25,16 +26,17 @@ describe('sign in', () => {
 
     expect(await screen.findByRole('heading', { name: 'Hello, Wanjiru' })).toBeVisible();
     const login = calls.find((c) => c.path === '/console/auth/login');
-    expect(login?.body).toEqual({ identifier: 'wanjiru@example.org', password: 'Correct-horse-9-battery', totp_code: '123456' });
+    expect(login?.body).toEqual({ identifier: 'wanjiru@example.org', password: 'Correct-horse-9-battery', sms_code: '123456' });
     expect(login?.credentials).toBe('include');
   });
 
   it('does not say which detail was wrong, and asks for a new code', async () => {
-    fakeServer({ ...NO_SESSION, 'POST /console/auth/login': refused(401, 'Invalid credentials') });
+    fakeServer({ ...NO_SESSION, 'POST /console/auth/sms-code': { body: { ok: true } },
+      'POST /console/auth/login': refused(401, 'Invalid credentials') });
     render(<App />);
     const user = await typeDetails();
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('email, password or code');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/phone, password or SMS code/i);
     expect(screen.getByLabelText('Authenticator code')).toHaveValue('');
   });
 
@@ -42,6 +44,7 @@ describe('sign in', () => {
     const reply = signedIn('audit').body as object;
     const { calls } = fakeServer({
       ...NO_SESSION,
+      'POST /console/auth/sms-code': { body: { ok: true } },
       'POST /console/auth/login': { body: { ...reply, recovery_codes_left: 3 } },
       'GET /console/home': { body: {} },
     });
@@ -64,7 +67,8 @@ describe('sign in', () => {
   });
 
   it('shows the locked state after too many attempts', async () => {
-    fakeServer({ ...NO_SESSION, 'POST /console/auth/login': refused(429, 'Too many attempts') });
+    fakeServer({ ...NO_SESSION, 'POST /console/auth/sms-code': { body: { ok: true } },
+      'POST /console/auth/login': refused(429, 'Too many attempts') });
     render(<App />);
     const user = await typeDetails();
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
@@ -86,14 +90,14 @@ describe('session', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Your session has ended' })).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }));
-    expect(await screen.findByLabelText('Email or phone')).toBeVisible();
+    expect(await screen.findByLabelText('Phone number or email')).toBeVisible();
   });
 
   it('sends the CSRF token when changing something, and keeps nothing in browser storage', async () => {
     const { calls } = fakeServer({ 'GET /console/auth/session': signedIn('audit'), 'GET /console/home': { body: {} }, 'POST /console/auth/logout': {} });
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
-    expect(await screen.findByLabelText('Email or phone')).toBeVisible();
+    expect(await screen.findByLabelText('Phone number or email')).toBeVisible();
     expect(calls.find((c) => c.path === '/console/auth/logout')?.headers['X-CSRF-Token']).toBe('csrf-1');
     expect(calls.find((c) => c.path === '/console/home')?.headers['X-CSRF-Token']).toBeUndefined();
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('csrf');

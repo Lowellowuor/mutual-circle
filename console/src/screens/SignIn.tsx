@@ -60,28 +60,59 @@ export function Offline() {
   );
 }
 
+type Factor = 'sms' | 'totp' | 'recovery';
+
 export function SignIn() {
-  const { signIn } = useSession();
+  const { requestSmsCode, signIn } = useSession();
   const [step, setStep] = useState<'details' | 'code' | 'locked'>('details');
+  const [factor, setFactor] = useState<Factor>('sms');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
-  const [recovering, setRecovering] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const sendSms = async () => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await requestSmsCode(identifier.trim(), password);
+      setFactor('sms');
+      setCode('');
+      setStep('code');
+      setNotice('If those details are right, a 6-digit code has been texted to your phone.');
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.status === 429) {
+        setPassword('');
+        setStep('locked');
+      } else {
+        setError(messageOf(problem));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // Password and code go to the server together, so a reply never says which was wrong.
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (step === 'details') {
-      setError(null);
-      setStep('code');
+      await sendSms();
       return;
     }
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      await signIn(identifier.trim(), password, recovering ? { recovery_code: code.trim() } : { totp_code: code });
+      const second =
+        factor === 'recovery'
+          ? { recovery_code: code.trim() }
+          : factor === 'totp'
+            ? { totp_code: code }
+            : { sms_code: code };
+      await signIn(identifier.trim(), password, second);
     } catch (problem) {
       setCode('');
       setBusy(false);
@@ -90,9 +121,11 @@ export function SignIn() {
         setStep('locked');
       } else if (problem instanceof ApiError && problem.status === 401) {
         setError(
-          recovering
+          factor === 'recovery'
             ? 'Your email, password or recovery code is not right. Each code works only once.'
-            : 'Your email, password or code is not right. Wait for a new code before trying again.',
+            : factor === 'sms'
+              ? 'Your phone, password or SMS code is not right. Request a new code if it expired.'
+              : 'Your email, password or code is not right. Wait for a new code before trying again.',
         );
       } else {
         setError(messageOf(problem));
@@ -105,23 +138,29 @@ export function SignIn() {
       <Notice
         icon={LockKeyhole}
         title="Too many attempts"
-        note="Signing in is locked for 15 minutes. If you have lost your authenticator and your recovery codes, ask an admin to reset it."
+        note="Signing in is locked for 15 minutes. If you have lost your phone and your recovery codes, ask an admin to reset it."
         action="Back to sign in"
         onAction={() => setStep('details')}
       />
     );
   }
 
-  const switchFactor = () => {
-    setRecovering(!recovering);
+  const switchFactor = (next: Factor) => {
+    setFactor(next);
     setCode('');
     setError(null);
+    setNotice(null);
   };
-  const ready = step === 'details' || (recovering ? code.trim().length >= 16 : code.length === 6);
+
+  const ready = step === 'details' || (factor === 'recovery' ? code.trim().length >= 16 : code.length === 6);
   const [title, note] =
-    step === 'details' ? ['Staff console', 'Sign in with your own account.']
-    : recovering ? ['Use a recovery code', 'One of the ten codes you saved. It works once.']
-    : ['Enter your code', 'Open your authenticator app for Mutual Circle.'];
+    step === 'details'
+      ? ['Staff console', 'Sign in with your phone number and password.']
+      : factor === 'recovery'
+        ? ['Use a recovery code', 'One of the ten codes you saved. It works once.']
+        : factor === 'totp'
+          ? ['Enter your code', 'Open your authenticator app for Mutual Circle.']
+          : ['Enter SMS code', 'Enter the 6-digit code sent to your phone.'];
 
   return (
     <AuthCard title={title} note={note}>
@@ -129,7 +168,7 @@ export function SignIn() {
         {step === 'details' ? (
           <>
             <Field
-              label="Email or phone"
+              label="Phone number or email"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
               autoComplete="username"
@@ -148,7 +187,7 @@ export function SignIn() {
               required
             />
           </>
-        ) : recovering ? (
+        ) : factor === 'recovery' ? (
           <Field
             label="Recovery code"
             value={code}
@@ -163,18 +202,38 @@ export function SignIn() {
         ) : (
           <CodeField value={code} onChange={setCode} />
         )}
+        {notice && <p className="text-[13px] text-muted">{notice}</p>}
         {error && <Problem>{error}</Problem>}
         <Button type="submit" busy={busy} disabled={!ready} className="w-full">
-          {step === 'details' ? 'Continue' : 'Sign in'}
+          {step === 'details' ? 'Send SMS code' : 'Sign in'}
         </Button>
         {step === 'code' && (
           <>
+            {factor === 'sms' && (
+              <Button tone="quiet" className="w-full" disabled={busy} onClick={() => void sendSms()}>
+                Resend SMS code
+              </Button>
+            )}
             <Button tone="quiet" icon={ArrowLeft} className="w-full" onClick={() => setStep('details')}>
               Back
             </Button>
-            <button type="button" onClick={switchFactor} className="w-full rounded-full py-1 text-[13px] text-muted underline underline-offset-4 hover:text-text">
-              {recovering ? 'Use your authenticator instead' : 'Use a recovery code instead'}
-            </button>
+            <div className="flex flex-col gap-1">
+              {factor !== 'sms' && (
+                <button type="button" onClick={() => switchFactor('sms')} className="w-full rounded-full py-1 text-[13px] text-muted underline underline-offset-4 hover:text-text">
+                  Use SMS code instead
+                </button>
+              )}
+              {factor !== 'totp' && (
+                <button type="button" onClick={() => switchFactor('totp')} className="w-full rounded-full py-1 text-[13px] text-muted underline underline-offset-4 hover:text-text">
+                  Use your authenticator instead
+                </button>
+              )}
+              {factor !== 'recovery' && (
+                <button type="button" onClick={() => switchFactor('recovery')} className="w-full rounded-full py-1 text-[13px] text-muted underline underline-offset-4 hover:text-text">
+                  Use a recovery code instead
+                </button>
+              )}
+            </div>
           </>
         )}
       </form>

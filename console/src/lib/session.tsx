@@ -15,13 +15,17 @@ interface SessionReply {
   recovery_codes_left?: number | null;
 }
 /** The second step of signing in: one or the other. */
-export type SecondFactor = { totp_code: string } | { recovery_code: string };
+export type SecondFactor =
+  | { totp_code: string }
+  | { recovery_code: string }
+  | { sms_code: string };
 type State =
   | { name: 'loading' | 'offline' | 'signed-out' | 'expired' }
   | { name: 'signed-in'; account: Account; idleMinutes: number };
 
 interface Session {
   state: State;
+  requestSmsCode: (identifier: string, password: string) => Promise<void>;
   signIn: (identifier: string, password: string, second: SecondFactor) => Promise<void>;
   signOut: (everywhere?: boolean) => Promise<void>;
   dismissExpired: () => void;
@@ -72,6 +76,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       refresh,
       codesLeft,
       dismissCodesLeft: () => setCodesLeft(null),
+      requestSmsCode: async (identifier, password) => {
+        await api('/console/auth/sms-code', {
+          method: 'POST',
+          body: { identifier, password },
+          anonymous: true,
+        });
+      },
       signIn: async (identifier, password, second) => {
         const reply = await api<SessionReply>('/console/auth/login', {
           method: 'POST',
