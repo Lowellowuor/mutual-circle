@@ -1,3 +1,7 @@
 
 [tool.ruff.lint]
 ignore = ["B008", "BLE001", "S110"]
+
+[[tool.mypy.overrides]]
+module = "asyncpg.*"
+ignore_missing_imports = true
