@@ -1,3 +1,4 @@
+﻿import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:url_launcher/url_launcher.dart';
 
 /// Opens checkout and sign-in pages. Only https links are ever opened.
@@ -6,6 +7,9 @@ abstract final class Browser {
   static Future<bool> openInApp(Uri url) async {
     if (url.scheme != 'https') return false;
     try {
+      if (kIsWeb) {
+        return await launchUrl(url, webOnlyWindowName: '_blank');
+      }
       return await launchUrl(url, mode: LaunchMode.inAppBrowserView);
     } on Exception {
       return false;
@@ -38,3 +42,4 @@ abstract final class Browser {
   static Future<bool> call(String number) =>
       openExternal(Uri(scheme: 'tel', path: number.replaceAll(RegExp(r'[^\d+]'), '')));
 }
+

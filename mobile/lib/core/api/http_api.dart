@@ -1,6 +1,8 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:http_parser/http_parser.dart' show MediaType;
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
@@ -499,7 +501,7 @@ class HttpApi implements Api {
     final j = _map(await _send('GET', '/payments/verify/${Uri.encodeComponent(reference)}'));
     final status = switch (j['status']) {
       'paid' => PaymentStatus.paid,
-      'failed' || 'abandoned' || 'reversed' => PaymentStatus.failed,
+      'failed' || 'reversed' => PaymentStatus.failed,
       _ => PaymentStatus.pending,
     };
     return PaymentResult(reference: reference, status: status, amount: _ksh(j['amount_pence']));
@@ -789,7 +791,7 @@ class HttpApi implements Api {
       );
       up
         ..headers.addAll(_headers(json: false))
-        ..files.add(await http.MultipartFile.fromPath('file', photo));
+        ..files.add(kIsWeb ? http.MultipartFile.fromBytes('file', (await http.get(Uri.parse(photo))).bodyBytes, filename: 'photo.jpg', contentType: MediaType('image', 'jpeg')) : await http.MultipartFile.fromPath('file', photo));
       try {
         await _run(up);
       } on ApiException catch (e) {
@@ -984,3 +986,5 @@ class HttpApi implements Api {
     ];
   }
 }
+
+

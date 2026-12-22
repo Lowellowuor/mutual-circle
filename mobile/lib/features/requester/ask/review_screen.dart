@@ -1,4 +1,5 @@
-import 'dart:io';
+﻿import 'dart:io';
+import '../../../core/photo_image.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -113,12 +114,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
               index: 2,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(24),
-                child: Image.file(
-                  File(d.photoPath!),
-                  height: 160,
-                  fit: BoxFit.cover,
-                  cacheWidth: 800,
-                ),
+                child: photoImage(d.photoPath!, height: 160),
               ),
             ),
           ],
@@ -143,3 +139,4 @@ class _ReviewScreenState extends State<ReviewScreen> {
     );
   }
 }
+
