@@ -374,7 +374,7 @@ async def request_sms_code(
     for scope in scopes:
         await check_lockout(conn, scope)
     account = await conn.fetchrow(
-        """SELECT id, phone, password_hash, status, totp_enabled FROM staff_accounts
+        """SELECT id, phone, password_hash, status, totp_enabled, sms_enabled FROM staff_accounts
            WHERE (lower(email) = $1 OR phone = $1) AND status <> 'removed'""",
         accounts._identifier(body.identifier),
     )
@@ -387,7 +387,11 @@ async def request_sms_code(
         for scope in scopes:
             await record_failure(conn, scope)
         return {"ok": True}
-    if account["status"] == "active" and account["totp_enabled"] and account["phone"]:
+    if (
+        account["status"] == "active"
+        and (account["totp_enabled"] or account["sms_enabled"])
+        and account["phone"]
+    ):
         async with conn.transaction():
             code = await sms_codes.issue(conn, str(account["id"]))
         if code:
@@ -400,3 +404,36 @@ async def request_sms_code(
                 logger.warning("Staff SMS code not sent: %s", type(exc).__name__)
     return {"ok": True}
 
+
+class FinishSmsSetupBody(LinkBody):
+    sms_code: TotpCode
+
+
+@router.post("/invites/sms-code")
+async def invite_sms_code(
+    body: LinkBody, conn: asyncpg.Connection = Depends(get_conn)
+):
+    """Text a setup code to the phone on the invitation."""
+    phone, code = await _guarded(
+        conn, body.token, lambda: accounts.issue_setup_sms(conn, body.token)
+    )
+    try:
+        await send_sms(
+            phone=phone,
+            message=f"Mutual Circle setup code: {code}. Expires in {sms_codes.TTL_MINUTES} minutes. Do not share it.",
+        )
+    except Exception as exc:
+        logger.warning("Setup SMS not sent: %s", type(exc).__name__)
+        raise HTTPException(502, "The code could not be sent. Try again.") from exc
+    return {"ok": True}
+
+
+@router.post("/invites/confirm-sms")
+async def confirm_invite_sms(
+    body: FinishSmsSetupBody, conn: asyncpg.Connection = Depends(get_conn)
+):
+    """Activate with a texted code. There are no recovery codes for this kind of account."""
+    await _guarded(
+        conn, body.token, lambda: accounts.finish_setup_sms(conn, body.token, body.sms_code)
+    )
+    return {"ok": True, "recovery_codes": []}

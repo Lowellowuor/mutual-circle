@@ -286,6 +286,9 @@ async def describe_link(conn: asyncpg.Connection, token: str) -> dict:
         "display_name": row["display_name"],
         "roles": list(row["roles"]),
         "expires_at": row["link_expires_at"].isoformat(),
+        "sms_available": row["purpose"] == "invite"
+        and bool(row["phone"])
+        and set(row["roles"]) <= SMS_SETUP_ROLES,
     }
 
 
@@ -400,7 +403,8 @@ async def authenticate(
         return None
 
     password_ok = await verify_secret(password, account["password_hash"])
-    if not password_ok or account["status"] != "active" or not account["totp_enabled"]:
+    can_sign_in = account["totp_enabled"] or account["sms_enabled"]
+    if not password_ok or account["status"] != "active" or not can_sign_in:
         await _failed_sign_in(conn, account)
         return None
 
@@ -408,7 +412,8 @@ async def authenticate(
     # changed meanwhile; from here two sign-ins cannot use the same code.
     current = await conn.fetchrow(
         """SELECT * FROM staff_accounts
-           WHERE id = $1 AND status = 'active' AND totp_enabled AND password_hash = $2
+           WHERE id = $1 AND status = 'active' AND (totp_enabled OR sms_enabled)
+             AND password_hash = $2
            FOR UPDATE""",
         account["id"],
         account["password_hash"],
@@ -416,11 +421,15 @@ async def authenticate(
     if current is None:
         accepted = False
     elif recovery_code is not None:
-        accepted = await recovery_codes.use(conn, str(current["id"]), recovery_code)
+        accepted = bool(current["totp_enabled"]) and await recovery_codes.use(
+            conn, str(current["id"]), recovery_code
+        )
     elif sms_code is not None:
         accepted = await sms_codes.use(conn, str(current["id"]), sms_code)
-    else:
+    elif current["totp_enabled"]:
         accepted = await _use_totp(conn, current, totp_code or "")
+    else:
+        accepted = False
     if not accepted:
         await _failed_sign_in(conn, account)
         return None
@@ -711,3 +720,64 @@ async def create_first_admin(
         )
         codes = await recovery_codes.replace(conn, account_id)
     return account_id, codes
+
+
+# -- Texted setup codes (roles that may skip the authenticator app) --
+
+SMS_SETUP_ROLES = frozenset({"enrolment", "fulfilment", "audit", "finance"})
+
+
+def _sms_setup_problem(row: asyncpg.Record) -> str | None:
+    if row["purpose"] != "invite":
+        return "Text codes can only be used when you first join"
+    if row["started_at"] is None:
+        return "Set your password first"
+    if not row["phone"]:
+        return "This account has no phone number"
+    if not set(row["roles"]) <= SMS_SETUP_ROLES:
+        return "Your role needs an authenticator app"
+    return None
+
+
+async def issue_setup_sms(conn: asyncpg.Connection, token: str) -> tuple[str, str]:
+    """A fresh code for the phone on the invitation. Returns (phone, code)."""
+    async with conn.transaction():
+        row = await _open_link(conn, token)
+        problem = _sms_setup_problem(row)
+        if problem:
+            raise AccountError(problem, 409)
+        code = await sms_codes.issue(conn, str(row["id"]))
+        if code is None:
+            raise AccountError("Wait a minute before asking for another code", 429)
+        return row["phone"], code
+
+
+async def finish_setup_sms(conn: asyncpg.Connection, token: str, sms_code: str) -> None:
+    """Activate the account with a texted code instead of an authenticator."""
+    accepted = False
+    async with conn.transaction():
+        row = await _open_link(conn, token)
+        problem = _sms_setup_problem(row)
+        if problem:
+            raise AccountError(problem, 409)
+        # A wrong try is counted and committed; do not raise inside this block.
+        if await sms_codes.use(conn, str(row["id"]), sms_code):
+            accepted = True
+            await conn.execute(
+                """UPDATE staff_accounts
+                   SET status = 'active', sms_enabled = TRUE,
+                       activated_at = COALESCE(activated_at, now()), updated_at = now()
+                   WHERE id = $1""",
+                row["id"],
+            )
+            await conn.execute(
+                "UPDATE staff_invites SET used_at = now() WHERE id = $1", row["invite_id"]
+            )
+            await _audit(
+                conn,
+                _self(row),
+                "Accepted invitation and set up SMS sign-in",
+                str(row["id"]),
+            )
+    if not accepted:
+        raise AccountError("That code is not right. Ask for a new one.", 401)
