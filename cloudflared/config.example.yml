@@ -1,0 +1,9 @@
+﻿# Template only. Copy to %USERPROFILE%\.cloudflared\config.yml and fill in.
+tunnel: <TUNNEL-ID>
+credentials-file: C:\Users\<you>\.cloudflared\<TUNNEL-ID>.json   # never commit this file
+ingress:
+  - hostname: api.<yourdomain>
+    service: http://127.0.0.1:8000
+  - hostname: console.<yourdomain>
+    service: http://127.0.0.1:5180
+  - service: http_status:404
