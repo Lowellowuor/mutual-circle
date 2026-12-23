@@ -14,6 +14,7 @@ interface Invite {
   purpose: 'invite' | 'totp_reset';
   display_name: string;
   roles: Role[];
+  sms_available?: boolean;
 }
 interface Setup {
   secret: string;
@@ -36,6 +37,7 @@ export function AcceptInvite() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<'app' | 'sms'>('app');
 
   useEffect(() => {
     if (!token) return;
@@ -80,7 +82,7 @@ export function AcceptInvite() {
   }
   if (done) {
     return (
-      <AuthCard title="You are all set" note="Sign in with your password and the next code from your app.">
+      <AuthCard title="You are all set" note={mode === 'sms' ? 'Sign in with your phone number and password. We will text you a code.' : 'Sign in with your password and the next code from your app.'}>
         <Button className="w-full" onClick={toSignIn}>
           Go to sign in
         </Button>
@@ -99,16 +101,33 @@ export function AcceptInvite() {
   const isInvite = invite.purpose === 'invite';
   if (setup) {
     const confirm = run(async () => {
-      const reply = await post<{ recovery_codes: string[] }>('/console/invites/confirm', { token, totp_code: code });
-      setCodes(reply.recovery_codes);
+      const reply =
+        mode === 'sms'
+          ? await post<{ recovery_codes: string[] }>('/console/invites/confirm-sms', { token, sms_code: code })
+          : await post<{ recovery_codes: string[] }>('/console/invites/confirm', { token, totp_code: code });
+      if (reply.recovery_codes.length === 0) setDone(true);
+      else setCodes(reply.recovery_codes);
     });
+    const textMe = async () => {
+      setBusy(true);
+      setError(null);
+      try {
+        await post('/console/invites/sms-code', { token });
+        setMode('sms');
+        setCode('');
+      } catch (problem) {
+        setError(messageOf(problem));
+      } finally {
+        setBusy(false);
+      }
+    };
     return (
-      <AuthCard title="Set up your authenticator" note="Scan this with an authenticator app. It is shown only once.">
+      <AuthCard title={mode === 'sms' ? 'Enter the SMS code' : 'Set up your authenticator'} note={mode === 'sms' ? 'We texted a 6-digit code to your phone.' : 'Scan this with an authenticator app. It is shown only once.'}>
         <form onSubmit={confirm} className="space-y-4">
-          <div className="mx-auto w-fit rounded-3xl bg-white p-4">
+          <div className={mode === 'sms' ? 'hidden' : 'mx-auto w-fit rounded-3xl bg-white p-4'}>
             <QRCodeSVG value={setup.provisioning_uri} size={176} fgColor="#0B1F0F" title="Authenticator QR code" />
           </div>
-          <details className="text-center text-[13px] text-muted">
+          <details className={mode === 'sms' ? 'hidden' : 'text-center text-[13px] text-muted'}>
             <summary className="cursor-pointer">Cannot scan it?</summary>
             <p className="mt-2">Enter this key in the app:</p>
             <code className="mt-1 block font-mono break-all text-text select-all">{setup.secret}</code>
@@ -118,6 +137,24 @@ export function AcceptInvite() {
           <Button type="submit" busy={busy} disabled={code.length !== 6} className="w-full">
             Confirm
           </Button>
+          {invite.sms_available && (
+            <Button tone="quiet" className="w-full" disabled={busy} onClick={() => void textMe()}>
+              {mode === 'sms' ? 'Resend SMS code' : 'Text me a code instead'}
+            </Button>
+          )}
+          {mode === 'sms' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('app');
+                setCode('');
+                setError(null);
+              }}
+              className="w-full rounded-full py-1 text-[13px] text-muted underline underline-offset-4 hover:text-text"
+            >
+              Use an authenticator app instead
+            </button>
+          )}
         </form>
       </AuthCard>
     );

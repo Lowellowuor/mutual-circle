@@ -1,4 +1,5 @@
-import 'dart:io';
+﻿import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -101,7 +102,7 @@ class PhotoField extends StatelessWidget {
                   : Stack(
                       fit: StackFit.expand,
                       children: [
-                        Image.file(File(picked), fit: BoxFit.cover, cacheWidth: 800),
+                        kIsWeb ? Image.network(picked, fit: BoxFit.cover, cacheWidth: 800) : Image.file(File(picked), fit: BoxFit.cover, cacheWidth: 800),
                         Positioned(
                           right: 10,
                           top: 10,
@@ -145,3 +146,4 @@ class PhotoField extends StatelessWidget {
     );
   }
 }
+

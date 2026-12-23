@@ -7,10 +7,13 @@ export default defineConfig({
   server: {
     port: 5180,
     proxy: {
-      '/console': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: false,
-      },
+      '/console': { target: 'http://127.0.0.1:8000', changeOrigin: false },
+      '/admin': { target: 'http://127.0.0.1:8000', changeOrigin: false },
+      '/fulfilment': { target: 'http://127.0.0.1:8000', changeOrigin: false },
+      '/audit': { target: 'http://127.0.0.1:8000', changeOrigin: false },
+      '/enrolment': { target: 'http://127.0.0.1:8000', changeOrigin: false },
+      '/staff': { target: 'http://127.0.0.1:8000', changeOrigin: false },
     },
   },
 });
+
