@@ -1,8 +1,9 @@
 import { CircleUserRound, KeyRound, LogOut, Moon, Sun } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useEffect } from 'react';
 import { messageOf } from '../lib/api';
-import { canOpen, ROLE_LABEL, visibleNav } from '../lib/roles';
-import { Link } from '../lib/router';
+import { canOpen, landingPath, ROLE_LABEL, rolesFor, visibleNav } from '../lib/roles';
+import { Link, navigate } from '../lib/router';
 import { useSession, type Account } from '../lib/session';
 import { Button, cx, Empty, Logo } from '../ui/kit';
 import { useToast } from '../ui/Toast';
@@ -19,9 +20,22 @@ import { Staff } from './Staff';
 export function Shell({ account, path, theme, onToggleTheme }: { account: Account; path: string; theme: 'light' | 'dark'; onToggleTheme: () => void }) {
   const { signOut } = useSession();
   const toast = useToast();
-  const leave = () => signOut().catch((error) => toast(messageOf(error)));
+  const landedKey = `mc-landed:${account.display_name}`;
+  const leave = () => {
+    sessionStorage.removeItem(landedKey);
+    return signOut().catch((error) => toast(messageOf(error)));
+  };
   const isCurrent = (href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
   const ThemeIcon = theme === 'dark' ? Sun : Moon;
+
+  // Once per sign-in, send each role to the page it works in. Home stays one click away.
+  useEffect(() => {
+    if (path !== '/' || sessionStorage.getItem(landedKey)) return;
+    sessionStorage.setItem(landedKey, '1');
+    const target = landingPath(account.roles);
+    if (target !== '/') navigate(target, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-[1440px] gap-6 p-4 lg:p-6">
@@ -115,7 +129,12 @@ function CodesLeftNotice() {
 
 function Page({ path, account }: { path: string; account: Account }) {
   if (!canOpen(path, account.roles)) {
-    return <Empty icon={CircleUserRound}>This page does not exist, or your role does not include it.</Empty>;
+    const who = rolesFor(path);
+    return (
+      <Empty icon={CircleUserRound}>
+        {who ? `This page is for ${who}. Your role does not include it.` : 'This page does not exist.'}
+      </Empty>
+    );
   }
   if (path.startsWith('/requests/')) return <RequestDetail id={path.split('/')[2]!} />;
   switch (path) {

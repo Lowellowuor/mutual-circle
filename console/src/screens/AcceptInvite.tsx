@@ -1,4 +1,4 @@
-import { Check, Circle } from 'lucide-react';
+﻿import { Check, Circle } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, messageOf } from '../lib/api';
@@ -132,7 +132,7 @@ export function AcceptInvite() {
             <p className="mt-2">Enter this key in the app:</p>
             <code className="mt-1 block font-mono break-all text-text select-all">{setup.secret}</code>
           </details>
-          <CodeField label="Code from the app" value={code} onChange={setCode} />
+          <CodeField label={mode === 'sms' ? 'SMS code' : 'Code from the app'} value={code} onChange={setCode} />
           {error && <Problem>{error}</Problem>}
           <Button type="submit" busy={busy} disabled={code.length !== 6} className="w-full">
             Confirm
@@ -216,3 +216,4 @@ export function PasswordRules({ password }: { password: string }) {
     </ul>
   );
 }
+
