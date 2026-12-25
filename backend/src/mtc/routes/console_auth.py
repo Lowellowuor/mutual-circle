@@ -15,6 +15,7 @@ from mtc.auth.deps import check_origin, get_console_session
 from mtc.auth.lockout import check_lockout, clear_failures, record_failure
 from mtc.db.main import get_conn
 from mtc.passwords import hash_secret, verify_secret
+from mtc.rate_limit.counter import RateLimitExceeded, check_ip_rate_limit
 from mtc.sms.service import send_sms
 from mtc.utils.client_ip import get_client_ip, ip_group
 
@@ -373,6 +374,10 @@ async def request_sms_code(
     )
     for scope in scopes:
         await check_lockout(conn, scope)
+    try:
+        await check_ip_rate_limit(conn, ip_address=ip, endpoint="staff_sms")
+    except RateLimitExceeded as exc:
+        raise HTTPException(429, exc.reason) from exc
     account = await conn.fetchrow(
         """SELECT id, phone, password_hash, status, totp_enabled, sms_enabled FROM staff_accounts
            WHERE (lower(email) = $1 OR phone = $1) AND status <> 'removed'""",

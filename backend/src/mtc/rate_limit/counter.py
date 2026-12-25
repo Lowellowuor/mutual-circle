@@ -75,6 +75,7 @@ MAX_IP_REQS_PER_DAY = {
     "redeem": 50,
     "otp_request": 20,
     "otp_verify": 30,
+    "staff_sms": 60,
 }
 
 
